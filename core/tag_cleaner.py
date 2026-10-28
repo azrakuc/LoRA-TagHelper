@@ -1,0 +1,154 @@
+from typing import List, Dict, Set, Any
+from .dataset import DatasetModel, ImageItem
+from .tag_parser import remove_exact_tag, deduplicate_tags, parse_tags
+
+
+class CheckTagSummary:
+    def __init__(self, tag: str):
+        self.tag: str = tag
+        self.matching_items: List[ImageItem] = []
+        self.action: str = "keep"  # 'keep', 'delete_all', 'delete_checked'
+
+    @property
+    def total_count(self) -> int:
+        return len(self.matching_items)
+
+    @property
+    def checked_count(self) -> int:
+        return sum(1 for item in self.matching_items if item.is_checked)
+
+    @property
+    def unchecked_count(self) -> int:
+        return self.total_count - self.checked_count
+
+    @property
+    def status_display(self) -> str:
+        if self.action == "delete_all":
+            return "全削除"
+        elif self.action == "delete_checked":
+            return "確認済のみ削除"
+        return "保留"
+
+
+class TagCleaner:
+    def __init__(self, dataset: DatasetModel):
+        self.dataset: Dataset = dataset
+        self.tag_summaries: Dict[str, CheckTagSummary] = {}
+        self.always_removed_count: int = 0
+
+    def auto_clean(self, always_delete_tags: List[str], check_before_delete_tags: List[str]) -> None:
+        """
+        要件6: 自動整理処理
+        1. txt解析 (dataset読み込み済み)
+        2. 問答無用の削除タグを削除
+           (同一タグが両方にあれば問答無用の削除タグを優先)
+        3. 削除前要チェックタグを検出
+        4. タグごとの該当画像数を集計
+        """
+        always_set: Set[str] = set(always_delete_tags)
+        # 両方にある場合は問答無用が優先されるため、要チェックリストから除外
+        check_list: List[str] = [t for t in check_before_delete_tags if t not in always_set]
+
+        # 1 & 2: 問答無用削除タグの自動削除（メモリ上）
+        self.always_removed_count = 0
+        for item in self.dataset.items:
+            if not item.has_txt:
+                continue
+            
+            new_tags = []
+            for tag in item.current_tags:
+                if tag in always_set:
+                    self.always_removed_count += 1
+                    if tag not in item.removed_always_tags:
+                        item.removed_always_tags.append(tag)
+                    if tag not in item.deleted_tags:
+                        item.deleted_tags.append(tag)
+                else:
+                    new_tags.append(tag)
+            item.current_tags = new_tags
+
+        # 3 & 4: 削除前要チェックタグの検出と集計
+        self.update_summaries(check_list)
+
+    def update_summaries(self, check_before_delete_tags: List[str]) -> None:
+        """現在の各画像のタグ状態から要チェックタグの集計を更新"""
+        self.tag_summaries.clear()
+        for tag in check_before_delete_tags:
+            summary = CheckTagSummary(tag)
+            for item in self.dataset.items:
+                if item.has_txt and tag in item.current_tags:
+                    summary.matching_items.append(item)
+            if summary.total_count > 0:
+                self.tag_summaries[tag] = summary
+
+    def get_summaries(self) -> List[CheckTagSummary]:
+        return list(self.tag_summaries.values())
+
+    def apply_action_to_tag(self, tag: str, action: str) -> List[Dict[str, Any]]:
+        """
+        タグに対するアクションを実行（メモリ上のtagsに反映）し、履歴用のレコード一覧を返す。
+        action: 'delete_all', 'delete_checked', 'keep'
+        """
+        if tag not in self.tag_summaries:
+            return []
+
+        summary = self.tag_summaries[tag]
+        summary.action = action
+        history_records = []
+
+        for item in summary.matching_items:
+            should_remove = False
+            if action == "delete_all":
+                should_remove = True
+            elif action == "delete_checked" and item.is_checked:
+                should_remove = True
+
+            if should_remove and tag in item.current_tags:
+                before_caption = item.current_caption
+                item.current_tags = remove_exact_tag(item.current_tags, tag)
+                if tag not in item.deleted_tags:
+                    item.deleted_tags.append(tag)
+
+                history_records.append({
+                    "filename": item.filename,
+                    "deleted_tag": tag,
+                    "before_caption": before_caption,
+                    "after_caption": item.current_caption,
+                    "is_checked": item.is_checked
+                })
+
+        return history_records
+
+    def deduplicate_dataset_tags(self) -> int:
+        """データセット内の全画像の重複タグを整理し、整理したタグ数を返す"""
+        dedup_count = 0
+        for item in self.dataset.items:
+            if not item.has_txt:
+                continue
+            original_len = len(item.current_tags)
+            item.current_tags = deduplicate_tags(item.current_tags)
+            dedup_count += (original_len - len(item.current_tags))
+        return dedup_count
+
+    def add_tags_to_items(self, tags_text: str, target_items: List[ImageItem]) -> int:
+        """
+        指定された画像アイテム群に新しいタグ（カンマ区切り可）を追加する。
+        既に含まれているタグは重複追加しない。
+        変更のあった画像数を返す。
+        """
+        new_tags = parse_tags(tags_text)
+        if not new_tags:
+            return 0
+
+        modified_count = 0
+        for item in target_items:
+            current_set = set(item.current_tags)
+            tags_to_add = [t for t in new_tags if t not in current_set]
+            if tags_to_add:
+                item.current_tags.extend(tags_to_add)
+                item.has_txt = True  # 明示的にタグが付与されたためtxtありとして扱う
+                modified_count += 1
+
+        return modified_count
+
+

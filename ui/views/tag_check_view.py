@@ -1,0 +1,429 @@
+from typing import List, Optional, Dict
+from pathlib import Path
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+    QTableWidget, QTableWidgetItem, QHeaderView, QSplitter,
+    QMessageBox, QGroupBox, QTextEdit, QFrame, QLineEdit
+)
+
+from core.dataset import DatasetModel, ImageItem
+from core.tag_cleaner import TagCleaner, CheckTagSummary
+from core.tag_parser import parse_tags, format_tags
+from core.backup_manager import BackupManager
+from core.history_manager import HistoryManager
+from ui.widgets.thumbnail_grid import ThumbnailGrid
+from ui.views.image_detail_view import ImageDetailDialog
+
+
+class TagCheckView(QWidget):
+    data_changed = Signal()  # データやステータスが変更されたときのシグナル
+
+    def __init__(
+        self,
+        dataset: DatasetModel,
+        cleaner: TagCleaner,
+        backup_mgr: BackupManager,
+        history_mgr: HistoryManager,
+        parent=None
+    ):
+        super().__init__(parent)
+        self.dataset = dataset
+        self.cleaner = cleaner
+        self.backup_mgr = backup_mgr
+        self.history_mgr = history_mgr
+
+        self.current_tag: Optional[str] = None
+        self.current_item: Optional[ImageItem] = None
+
+        self._init_ui()
+
+    def _init_ui(self):
+        main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(10, 10, 10, 10)
+        main_layout.setSpacing(10)
+
+        # メインスプリッター（左：タグ一覧＆操作、右：サムネイルグリッド＆個別タグ編集）
+        splitter = QSplitter(Qt.Horizontal)
+
+        # ===== 左ペイン：要チェックタグ一覧 =====
+        left_widget = QWidget()
+        left_layout = QVBoxLayout(left_widget)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setSpacing(8)
+
+        lbl_tags_header = QLabel("要チェックタグ一覧 (該当画像数)")
+        lbl_tags_header.setStyleSheet("font-weight: bold; font-size: 14px; color: #60a5fa;")
+        left_layout.addWidget(lbl_tags_header)
+
+        # テーブル
+        self.table_tags = QTableWidget()
+        self.table_tags.setColumnCount(5)
+        self.table_tags.setHorizontalHeaderLabels(["タグ名", "該当", "確認済", "未確認", "処理状態"])
+        self.table_tags.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.table_tags.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.table_tags.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        self.table_tags.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        self.table_tags.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        self.table_tags.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table_tags.setSelectionMode(QTableWidget.SingleSelection)
+        self.table_tags.itemSelectionChanged.connect(self._on_tag_selected)
+        left_layout.addWidget(self.table_tags)
+
+        # タグ一括処理グループボックス
+        action_group = QGroupBox("選択中タグの一括処理 (要件10)")
+        action_layout = QVBoxLayout(action_group)
+        action_layout.setSpacing(6)
+
+        self.lbl_selected_tag_info = QLabel("タグを選択してください")
+        self.lbl_selected_tag_info.setStyleSheet("color: #a1a1aa; font-weight: bold;")
+        action_layout.addWidget(self.lbl_selected_tag_info)
+
+        btn_grid = QHBoxLayout()
+        self.btn_del_all = QPushButton("全該当画像から削除")
+        self.btn_del_all.setObjectName("dangerBtn")
+        self.btn_del_all.setToolTip("未確認画像がある場合は警告が表示されます")
+        self.btn_del_all.clicked.connect(self._action_delete_all)
+        btn_grid.addWidget(self.btn_del_all)
+
+        self.btn_del_checked = QPushButton("確認済画像だけ削除")
+        self.btn_del_checked.setObjectName("warningBtn")
+        self.btn_del_checked.clicked.connect(self._action_delete_checked)
+        btn_grid.addWidget(self.btn_del_checked)
+
+        self.btn_keep = QPushButton("保留 (削除しない)")
+        self.btn_keep.clicked.connect(self._action_keep)
+        btn_grid.addWidget(self.btn_keep)
+        action_layout.addLayout(btn_grid)
+
+        # 全画像確認状態の一括切替
+        check_all_layout = QHBoxLayout()
+        self.btn_check_all = QPushButton("このタグの全画像を『確認済』にする")
+        self.btn_check_all.clicked.connect(lambda: self._set_all_checked(True))
+        check_all_layout.addWidget(self.btn_check_all)
+
+        self.btn_uncheck_all = QPushButton("全画像を『未確認』にする")
+        self.btn_uncheck_all.clicked.connect(lambda: self._set_all_checked(False))
+        check_all_layout.addWidget(self.btn_uncheck_all)
+        action_layout.addLayout(check_all_layout)
+
+        left_layout.addWidget(action_group)
+        splitter.addWidget(left_widget)
+
+        # ===== 右ペイン：サムネイルグリッド & 画像個別タグ編集 =====
+        right_widget = QWidget()
+        right_layout = QVBoxLayout(right_widget)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(8)
+
+        # グリッド上部バー（全選択・全解除ボタン + 選択件数表示）
+        grid_top_bar = QHBoxLayout()
+        self.lbl_grid_header = QLabel("該当画像サムネイル一覧")
+        self.lbl_grid_header.setStyleSheet("font-weight: bold; font-size: 14px; color: #60a5fa;")
+        grid_top_bar.addWidget(self.lbl_grid_header)
+
+        grid_top_bar.addSpacing(12)
+
+        self.btn_select_all = QPushButton("☑ 全選択")
+        self.btn_select_all.setStyleSheet("padding: 3px 8px; font-size: 11px;")
+        self.btn_select_all.clicked.connect(lambda: self.thumb_grid.set_all_action_selected(True))
+        grid_top_bar.addWidget(self.btn_select_all)
+
+        self.btn_unselect_all = QPushButton("☐ 全解除")
+        self.btn_unselect_all.setStyleSheet("padding: 3px 8px; font-size: 11px;")
+        self.btn_unselect_all.clicked.connect(lambda: self.thumb_grid.set_all_action_selected(False))
+        grid_top_bar.addWidget(self.btn_unselect_all)
+
+        self.lbl_selection_count = QLabel("選択中: 0 / 0 枚")
+        self.lbl_selection_count.setStyleSheet("color: #60a5fa; font-weight: bold; font-size: 11px; padding-left: 4px;")
+        grid_top_bar.addWidget(self.lbl_selection_count)
+
+        grid_top_bar.addStretch()
+
+        lbl_hint = QLabel("※ サムネイルクリックで選択、ダブルクリックまたは 🔍 で拡大表示")
+        lbl_hint.setStyleSheet("color: #71717a; font-size: 11px;")
+        grid_top_bar.addWidget(lbl_hint)
+        right_layout.addLayout(grid_top_bar)
+
+        # サムネイルグリッド
+        self.thumb_grid = ThumbnailGrid(thumb_size=130)
+        self.thumb_grid.item_selected.connect(self._on_image_selected)
+        self.thumb_grid.item_double_clicked.connect(self._on_image_double_clicked)
+        self.thumb_grid.item_checked_changed.connect(self._on_image_checked_changed)
+        self.thumb_grid.action_selection_changed.connect(self._update_selection_count)
+        right_layout.addWidget(self.thumb_grid, stretch=3)
+
+        # タグ追加バー（編集対象のキャプションパネルの直上）
+        add_tag_frame = QFrame()
+        add_tag_frame.setStyleSheet("""
+            QFrame {
+                background-color: #1a1a20;
+                border: 1px solid #3f3f46;
+                border-radius: 6px;
+                padding: 4px;
+            }
+        """)
+        add_tag_layout = QHBoxLayout(add_tag_frame)
+        add_tag_layout.setContentsMargins(6, 4, 6, 4)
+        add_tag_layout.setSpacing(8)
+
+        lbl_add_title = QLabel("➕ 追加タグ:")
+        lbl_add_title.setStyleSheet("font-weight: bold; color: #34d399; font-size: 12px;")
+        add_tag_layout.addWidget(lbl_add_title)
+
+        self.txt_add_tag = QLineEdit()
+        self.txt_add_tag.setPlaceholderText("追加するタグを入力 (カンマ区切り可)...")
+        self.txt_add_tag.returnPressed.connect(self._action_add_tags)
+        add_tag_layout.addWidget(self.txt_add_tag)
+
+        self.btn_add_tag = QPushButton("選択した画像に追加")
+        self.btn_add_tag.setObjectName("primaryBtn")
+        self.btn_add_tag.setStyleSheet("font-size: 12px; padding: 6px 14px;")
+        self.btn_add_tag.clicked.connect(self._action_add_tags)
+        add_tag_layout.addWidget(self.btn_add_tag)
+
+        right_layout.addWidget(add_tag_frame)
+
+        # 下部：選択中画像のキャプション編集パネル
+        edit_group = QGroupBox("選択中画像の個別キャプション編集 (要件11)")
+        edit_layout = QVBoxLayout(edit_group)
+        edit_layout.setSpacing(6)
+
+        self.lbl_edit_file = QLabel("画像を選択してください")
+        self.lbl_edit_file.setStyleSheet("color: #3b82f6; font-weight: bold;")
+        edit_layout.addWidget(self.lbl_edit_file)
+
+        self.txt_item_caption = QTextEdit()
+        self.txt_item_caption.setMaximumHeight(80)
+        self.txt_item_caption.setPlaceholderText("タグはカンマ区切りで入力します...")
+        self.txt_item_caption.textChanged.connect(self._on_caption_text_changed)
+        edit_layout.addWidget(self.txt_item_caption)
+
+        right_layout.addWidget(edit_group, stretch=1)
+        splitter.addWidget(right_widget)
+
+        # スプリッター比率
+        splitter.setStretchFactor(0, 2)
+        splitter.setStretchFactor(1, 3)
+
+        main_layout.addWidget(splitter)
+
+    def refresh_views(self):
+        """タグテーブルとグリッドの表示を最新データに更新"""
+        summaries = self.cleaner.get_summaries()
+
+        # テーブルの行数を合わせる
+        self.table_tags.blockSignals(True)
+        self.table_tags.setRowCount(len(summaries))
+
+        current_row = -1
+        for row, s in enumerate(summaries):
+            item_tag = QTableWidgetItem(s.tag)
+            item_tag.setData(Qt.UserRole, s.tag)
+            item_total = QTableWidgetItem(str(s.total_count))
+            item_total.setTextAlignment(Qt.AlignCenter)
+            item_checked = QTableWidgetItem(str(s.checked_count))
+            item_checked.setTextAlignment(Qt.AlignCenter)
+            item_checked.setForeground(Qt.green)
+            item_unchecked = QTableWidgetItem(str(s.unchecked_count))
+            item_unchecked.setTextAlignment(Qt.AlignCenter)
+            if s.unchecked_count > 0:
+                item_unchecked.setForeground(Qt.yellow)
+
+            item_status = QTableWidgetItem(s.status_display)
+            item_status.setTextAlignment(Qt.AlignCenter)
+
+            self.table_tags.setItem(row, 0, item_tag)
+            self.table_tags.setItem(row, 1, item_total)
+            self.table_tags.setItem(row, 2, item_checked)
+            self.table_tags.setItem(row, 3, item_unchecked)
+            self.table_tags.setItem(row, 4, item_status)
+
+            if s.tag == self.current_tag:
+                current_row = row
+
+        self.table_tags.blockSignals(False)
+
+        if current_row >= 0:
+            self.table_tags.selectRow(current_row)
+        elif summaries:
+            self.table_tags.selectRow(0)
+        else:
+            self.thumb_grid.clear()
+            self.lbl_selected_tag_info.setText("要チェックタグはありません")
+
+    def _on_tag_selected(self):
+        selected_rows = self.table_tags.selectionModel().selectedRows()
+        if not selected_rows:
+            return
+
+        row = selected_rows[0].row()
+        tag_item = self.table_tags.item(row, 0)
+        if not tag_item:
+            return
+
+        self.current_tag = tag_item.data(Qt.UserRole)
+        summary = self.cleaner.tag_summaries.get(self.current_tag)
+        if not summary:
+            return
+
+        self.lbl_selected_tag_info.setText(
+            f"対象タグ:「{summary.tag}」 (計 {summary.total_count} 枚 / 未確認 {summary.unchecked_count} 枚)"
+        )
+        self.lbl_grid_header.setText(f"「{summary.tag}」が含まれる画像 ({summary.total_count} 枚)")
+
+        # サムネイルグリッドに該当画像をセット
+        self.thumb_grid.set_items(summary.matching_items, target_tag=summary.tag)
+        self._update_selection_count()
+
+    def _on_image_selected(self, item: ImageItem):
+        self.current_item = item
+        self.lbl_edit_file.setText(f"編集対象: {item.filename}")
+        self.txt_item_caption.blockSignals(True)
+        self.txt_item_caption.setPlainText(item.current_caption)
+        self.txt_item_caption.blockSignals(False)
+
+    def _on_image_double_clicked(self, item: ImageItem):
+        summary = self.cleaner.tag_summaries.get(self.current_tag)
+        all_items = summary.matching_items if summary else self.dataset.items
+        dlg = ImageDetailDialog(item, all_items=all_items, parent=self)
+        dlg.caption_changed.connect(self._on_detail_caption_changed)
+        dlg.exec()
+
+    def _on_detail_caption_changed(self, item: ImageItem):
+        if self.current_item == item:
+            self.txt_item_caption.blockSignals(True)
+            self.txt_item_caption.setPlainText(item.current_caption)
+            self.txt_item_caption.blockSignals(False)
+        self.refresh_views()
+        self.data_changed.emit()
+
+    def _on_image_checked_changed(self):
+        self.refresh_views()
+        self.data_changed.emit()
+
+    def _on_caption_text_changed(self):
+        if not self.current_item:
+            return
+        # Undoスナップショット用
+        new_tags = parse_tags(self.txt_item_caption.toPlainText())
+        self.current_item.current_tags = new_tags
+        self.data_changed.emit()
+
+    def _set_all_checked(self, checked: bool):
+        if not self.current_tag:
+            return
+        self.backup_mgr.push_undo_state(self.dataset)
+        self.thumb_grid.set_all_checked(checked)
+        self.refresh_views()
+        self.data_changed.emit()
+
+    def _action_delete_all(self):
+        """全該当画像から削除 (要件10: 未確認画像がある場合は警告)"""
+        if not self.current_tag or self.current_tag not in self.cleaner.tag_summaries:
+            return
+
+        summary = self.cleaner.tag_summaries[self.current_tag]
+        if summary.unchecked_count > 0:
+            res = QMessageBox.warning(
+                self,
+                "未確認画像が含まれています",
+                f"タグ「{summary.tag}」には未確認の画像が {summary.unchecked_count} 枚残っています。\n\n"
+                "未確認の画像も含め、すべての該当画像からこのタグを削除しますか？",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No
+            )
+            if res != QMessageBox.Yes:
+                return
+
+        self.backup_mgr.push_undo_state(self.dataset)
+        records = self.cleaner.apply_action_to_tag(self.current_tag, "delete_all")
+        if records and self.dataset.folder_path:
+            self.history_mgr.add_records(str(self.dataset.folder_path), records)
+
+        self.refresh_views()
+        self.data_changed.emit()
+
+    def _action_delete_checked(self):
+        """確認済み画像だけ削除"""
+        if not self.current_tag or self.current_tag not in self.cleaner.tag_summaries:
+            return
+
+        summary = self.cleaner.tag_summaries[self.current_tag]
+        if summary.checked_count == 0:
+            QMessageBox.information(
+                self,
+                "確認済み画像がありません",
+                "確認済みの画像が0枚です。確認済みチェックボックスをオンにしてから実行してください。"
+            )
+            return
+
+        self.backup_mgr.push_undo_state(self.dataset)
+        records = self.cleaner.apply_action_to_tag(self.current_tag, "delete_checked")
+        if records and self.dataset.folder_path:
+            self.history_mgr.add_records(str(self.dataset.folder_path), records)
+
+        self.refresh_views()
+        self.data_changed.emit()
+
+    def _action_keep(self):
+        """保留（削除しない）"""
+        if not self.current_tag or self.current_tag not in self.cleaner.tag_summaries:
+            return
+
+        self.backup_mgr.push_undo_state(self.dataset)
+        self.cleaner.apply_action_to_tag(self.current_tag, "keep")
+        self.refresh_views()
+        self.data_changed.emit()
+
+    def _update_selection_count(self):
+        """選択中画像件数ラベルの更新"""
+        total = self.thumb_grid.total_count
+        selected = self.thumb_grid.selected_count
+        self.lbl_selection_count.setText(f"選択中: {selected} / {total} 枚")
+        self.btn_add_tag.setEnabled(selected > 0)
+
+    def _action_add_tags(self):
+        """選択された画像群に入力されたタグを一括追加"""
+        tags_text = self.txt_add_tag.text().strip()
+        if not tags_text:
+            return
+
+        target_items = self.thumb_grid.get_action_selected_items()
+        if not target_items:
+            QMessageBox.information(
+                self,
+                "画像未選択",
+                "タグを追加する対象の画像がチェック選択されていません。\n画像カードの「選択」チェックボックスをオンにしてください。"
+            )
+            return
+
+        self.backup_mgr.push_undo_state(self.dataset)
+        modified_count = self.cleaner.add_tags_to_items(tags_text, target_items)
+        self.txt_add_tag.clear()
+
+        # 対象画像のうち1枚をフォーカスして個別編集エリアに即座に反映
+        if target_items:
+            self._on_image_selected(target_items[0])
+
+        # サムネイルカードのツールチップと表示を最新化
+        for card in self.thumb_grid.cards:
+            card.update_tooltip()
+
+        self.data_changed.emit()
+
+        if modified_count > 0:
+            QMessageBox.information(
+                self,
+                "タグ追加完了",
+                f"選択された {modified_count} 枚の画像にタグを追加しました:\n「{tags_text}」\n\n"
+                "※ 変更内容は「3. プレビュー & 保存」タブから確定して保存できます。"
+            )
+        else:
+            QMessageBox.information(
+                self,
+                "追加対象なし",
+                f"指定されたタグ「{tags_text}」は、選択された画像に既に含まれていたため変更はありませんでした。"
+            )
+

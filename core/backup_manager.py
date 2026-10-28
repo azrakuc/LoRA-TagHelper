@@ -1,0 +1,143 @@
+import shutil
+from datetime import datetime
+from pathlib import Path
+from typing import List, Dict, Any, Tuple, Optional
+from .dataset import DatasetModel, ImageItem
+
+BACKUP_DIR_NAME = ".lora_taghelper_backups"
+
+
+class SaveResult:
+    def __init__(self):
+        self.success_count: int = 0
+        self.fail_count: int = 0
+        self.failed_files: List[Tuple[str, str]] = []  # (filename, error_message)
+        self.backup_path: Optional[Path] = None
+
+
+class BackupManager:
+    def __init__(self):
+        # Undo用スタック (データセットのスナップショットを保持)
+        self._undo_stack: List[Dict[str, Any]] = []
+        self._max_undo_depth: int = 30
+
+    def push_undo_state(self, dataset: DatasetModel) -> None:
+        """操作前の状態をUndoスタックに積む"""
+        snapshot = dataset.create_snapshot()
+        self._undo_stack.append(snapshot)
+        if len(self._undo_stack) > self._max_undo_depth:
+            self._undo_stack.pop(0)
+
+    @property
+    def can_undo(self) -> bool:
+        return len(self._undo_stack) > 0
+
+    def undo(self, dataset: DatasetModel) -> bool:
+        """直前の状態を復元"""
+        if not self._undo_stack:
+            return False
+        snapshot = self._undo_stack.pop()
+        dataset.restore_snapshot(snapshot)
+        return True
+
+    def clear_undo(self) -> None:
+        self._undo_stack.clear()
+
+    # ---------------- 物理バックアップ & 保存 ----------------
+
+    def create_backup(self, dataset: DatasetModel) -> Optional[Path]:
+        """
+        txtを書き換える前に、既存の全txtファイルをタイムスタンプ付きフォルダにバックアップ
+        """
+        if not dataset.folder_path or not dataset.folder_path.is_dir():
+            return None
+
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        backup_dir = dataset.folder_path / BACKUP_DIR_NAME / timestamp
+        backup_dir.mkdir(parents=True, exist_ok=True)
+
+        copied_count = 0
+        for item in dataset.items:
+            if item.has_txt and item.txt_path.exists():
+                dest = backup_dir / item.txt_path.name
+                shutil.copy2(item.txt_path, dest)
+                copied_count += 1
+
+        if copied_count == 0:
+            try:
+                backup_dir.rmdir()
+            except OSError:
+                pass
+            return None
+
+        return backup_dir
+
+    def save_changes(self, dataset: DatasetModel) -> SaveResult:
+        """
+        要件15: 確定後にtxtを更新
+        - 画像ファイルは変更しない
+        - txtが存在しない画像にはtxtを勝手に生成しない
+        - 保存直前にバックアップ作成
+        - 保存失敗時はエラー、処理済み件数と失敗件数を集計
+        """
+        result = SaveResult()
+        if not dataset.folder_path:
+            return result
+
+        # バックアップ作成
+        result.backup_path = self.create_backup(dataset)
+
+        for item in dataset.items:
+            # txtが存在せず、タグ編集も行われていない画像はスキップ
+            if not item.has_txt and not item.is_modified:
+                continue
+
+            # 変更がある場合のみ書き込み
+            if item.is_modified:
+                try:
+                    # UTF-8 で保存
+                    with open(item.txt_path, "w", encoding="utf-8") as f:
+                        f.write(item.current_caption)
+                    # 元のキャプションを更新
+                    item.original_caption = item.current_caption
+                    item.original_tags = list(item.current_tags)
+                    item.has_txt = True
+                    result.success_count += 1
+                except Exception as e:
+                    result.fail_count += 1
+                    result.failed_files.append((item.filename, str(e)))
+
+        return result
+
+    def list_backups(self, folder_path: Path) -> List[Path]:
+        """指定データセット内のバックアップ一覧を取得（降順）"""
+        backup_root = folder_path / BACKUP_DIR_NAME
+        if not backup_root.exists():
+            return []
+        dirs = [p for p in backup_root.iterdir() if p.is_dir()]
+        dirs.sort(key=lambda p: p.name, reverse=True)
+        return dirs
+
+    def restore_from_backup(self, backup_dir: Path, dataset: DatasetModel) -> Tuple[int, int]:
+        """
+        指定したバックアップフォルダからtxtを復元し、datasetを再読込
+        戻り値: (復元成功ファイル数, 失敗ファイル数)
+        """
+        if not backup_dir.is_dir() or not dataset.folder_path:
+            return (0, 0)
+
+        success = 0
+        fail = 0
+        for txt_file in backup_dir.glob("*.txt"):
+            dest = dataset.folder_path / txt_file.name
+            try:
+                shutil.copy2(txt_file, dest)
+                success += 1
+            except Exception as e:
+                print(f"復元エラー ({txt_file.name}): {e}")
+                fail += 1
+
+        # データセットを再読み込み
+        dataset.load()
+        self.clear_undo()
+        return (success, fail)

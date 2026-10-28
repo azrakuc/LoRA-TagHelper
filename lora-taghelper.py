@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+LoRA-TagHelper - LoRA学習画像タグ整理・削除支援ツール
+"""
+
+import sys
+import os
+from pathlib import Path
+
+# アプリケーションのルートパスを通す
+ROOT_DIR = Path(__file__).resolve().parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication
+from PySide6.QtGui import QIcon
+
+from ui.main_window import MainWindow
+from ui.style import DARK_STYLE
+
+
+def main():
+    # 高DPI対応
+    QApplication.setHighDpiScaleFactorRoundingPolicy(
+        Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
+    )
+
+    app = QApplication(sys.argv)
+    app.setApplicationName("LoRA-TagHelper")
+    app.setStyle("Fusion")
+    app.setStyleSheet(DARK_STYLE)
+
+    window = MainWindow()
+
+    # コマンドライン引数にフォルダが渡された場合は自動読込
+    if len(sys.argv) > 1:
+        target_dir = sys.argv[1]
+        if os.path.isdir(target_dir):
+            window.dataset_view.load_folder(target_dir)
+
+    window.show()
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()
