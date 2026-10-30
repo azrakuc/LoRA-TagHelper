@@ -4,6 +4,13 @@ from pathlib import Path
 from typing import List, Dict, Any, Tuple
 
 from .default_tag_dict import DEFAULT_GROUP_ORDER
+from .tag_dictionary import (
+    load_tag_dictionary,
+    build_custom_tag_dict,
+    build_group_order,
+    build_legacy_group_map,
+    normalize_tag,
+)
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.json"
 
@@ -33,7 +40,12 @@ DEFAULT_CONFIG = {
     },
     "fixed_tag_count": 1,
     "tag_group_order": DEFAULT_GROUP_ORDER,
-    "custom_tag_groups": {}
+    "custom_tag_groups": {},
+    "tag_dictionary_path": "",
+    "tag_dictionary_mode": "legacy",
+    "tag_dictionary_group_order": [],
+    "other_position": "keep",
+    "fixed_tag_positions": {},
 }
 
 
@@ -92,6 +104,10 @@ class ConfigManager:
         self.config["recent_folders"] = folders[:10]
         self.save()
 
+    def clear_recent_folders(self) -> None:
+        self.config["recent_folders"] = []
+        self.save()
+
     @property
     def ui_settings(self) -> Dict[str, Any]:
         return self.config.get("ui_settings", {})
@@ -105,7 +121,33 @@ class ConfigManager:
         self.config["fixed_tag_count"] = max(0, int(count))
 
     @property
+    def fixed_tag_positions(self) -> Dict[str, int]:
+        return self.config.get("fixed_tag_positions", {})
+
+    @fixed_tag_positions.setter
+    def fixed_tag_positions(self, positions: Dict[str, int]) -> None:
+        self.config["fixed_tag_positions"] = dict(positions)
+
+    def get_fixed_tag_positions(self) -> Dict[str, int]:
+        """Return normalized fixed positions as zero-based indexes for TagSorter."""
+        result: Dict[str, int] = {}
+        for tag, position in self.fixed_tag_positions.items():
+            normalized_tag = normalize_tag(tag)
+            if not normalized_tag:
+                continue
+            numeric_position = int(position)
+            if numeric_position < 1:
+                raise ValueError(f"タグ '{tag}' の固定位置は1以上で指定してください")
+            result[normalized_tag] = numeric_position - 1
+        return result
+
+    @property
     def tag_group_order(self) -> List[str]:
+        if self.tag_dictionary_path:
+            try:
+                return self.get_tag_dictionary_group_order()
+            except Exception:
+                pass
         return self.config.get("tag_group_order", DEFAULT_GROUP_ORDER)
 
     @tag_group_order.setter
@@ -129,6 +171,82 @@ class ConfigManager:
                 if cleaned:
                     result[cleaned] = group_id
         return result
+
+    @property
+    def tag_dictionary_path(self) -> str:
+        return self.config.get("tag_dictionary_path", "")
+
+    @tag_dictionary_path.setter
+    def tag_dictionary_path(self, path: str) -> None:
+        self.config["tag_dictionary_path"] = str(path or "")
+
+    @property
+    def tag_dictionary_mode(self) -> str:
+        return self.config.get("tag_dictionary_mode", "legacy")
+
+    @tag_dictionary_mode.setter
+    def tag_dictionary_mode(self, mode: str) -> None:
+        self.config["tag_dictionary_mode"] = str(mode or "legacy")
+
+    @property
+    def other_position(self) -> str:
+        return self.config.get("other_position", "keep")
+
+    @other_position.setter
+    def other_position(self, value: str) -> None:
+        self.config["other_position"] = str(value or "keep")
+
+    def load_tag_dictionary_data(self) -> Dict[str, Any]:
+        path = self.tag_dictionary_path
+        if not path:
+            return {}
+        return load_tag_dictionary(Path(path))
+
+    def get_tag_dictionary_custom_dict(self) -> Dict[str, str]:
+        path = self.tag_dictionary_path
+        if not path:
+            return self.get_custom_tag_dict()
+        dictionary = self.load_tag_dictionary_data()
+        if not dictionary:
+            return self.get_custom_tag_dict()
+        return build_custom_tag_dict(dictionary)
+
+    def get_tag_dictionary_group_order(self) -> List[str]:
+        path = self.tag_dictionary_path
+        if not path:
+            return list(self.config.get("tag_group_order", DEFAULT_GROUP_ORDER))
+        dictionary = self.load_tag_dictionary_data()
+        if not dictionary:
+            return list(self.config.get("tag_group_order", DEFAULT_GROUP_ORDER))
+
+        dictionary_order = build_group_order(dictionary)
+        configured_order = self.config.get("tag_dictionary_group_order", [])
+        if not isinstance(configured_order, list) or not configured_order:
+            return dictionary_order
+
+        available = set(dictionary_order)
+        ordered = []
+        for category in configured_order:
+            if isinstance(category, str) and category in available and category not in ordered and category != "other":
+                ordered.append(category)
+        ordered.extend(category for category in dictionary_order if category not in ordered and category != "other")
+        if "other" in available:
+            ordered.append("other")
+        return ordered
+
+    @property
+    def tag_dictionary_group_order(self) -> List[str]:
+        return list(self.config.get("tag_dictionary_group_order", []))
+
+    @tag_dictionary_group_order.setter
+    def tag_dictionary_group_order(self, order: List[str]) -> None:
+        self.config["tag_dictionary_group_order"] = list(order)
+
+    def get_tag_dictionary_legacy_group_map(self) -> Dict[str, str]:
+        if not self.tag_dictionary_path:
+            return {}
+        dictionary = self.load_tag_dictionary_data()
+        return build_legacy_group_map(dictionary) if dictionary else {}
 
     def get_duplicate_tags(self) -> List[str]:
         """両方のリストに重複登録されているタグ一覧を返す"""

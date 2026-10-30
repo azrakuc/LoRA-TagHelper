@@ -3,7 +3,7 @@ import tempfile
 import shutil
 from pathlib import Path
 
-from core.tag_parser import parse_tags, format_tags, deduplicate_tags, remove_exact_tag
+from core.tag_parser import parse_tags, format_tags, deduplicate_tags, remove_exact_tag, strip_tag_weight
 from core.dataset import DatasetModel, ImageItem
 from core.tag_cleaner import TagCleaner
 from core.config_manager import ConfigManager
@@ -33,6 +33,38 @@ class TestCoreLogic(unittest.TestCase):
         dup_tags = ["1girl", "solo", "1girl", "smile", "solo"]
         deduped = deduplicate_tags(dup_tags)
         self.assertEqual(deduped, ["1girl", "solo", "smile"])
+
+    def test_strip_tag_weight_syntax(self):
+        self.assertEqual(strip_tag_weight("(upper body)"), "upper body")
+        self.assertEqual(strip_tag_weight("(upper body:1.2)"), "upper body")
+        self.assertEqual(strip_tag_weight("((blue eyes:1.4))"), "blue eyes")
+        self.assertEqual(strip_tag_weight("plain tag"), "plain tag")
+
+    def test_strip_weighted_tags_across_dataset_without_writing_files(self):
+        captions = {
+            "001": "(upper body), (smile:1.2), ((blue eyes:1.4)), 1girl",
+            "002": "((upper body)), (blush:0.8), solo",
+        }
+        for stem, caption in captions.items():
+            (self.test_dir / f"{stem}.png").write_bytes(b"image")
+            (self.test_dir / f"{stem}.txt").write_text(caption, encoding="utf-8")
+
+        dataset = DatasetModel(str(self.test_dir))
+        cleaner = TagCleaner(dataset)
+
+        changed_count = cleaner.strip_weighted_tags()
+
+        self.assertEqual(changed_count, 2)
+        items = {item.image_path.stem: item for item in dataset.items}
+        self.assertEqual(
+            items["001"].current_tags,
+            ["upper body", "smile", "blue eyes", "1girl"],
+        )
+        self.assertEqual(items["001"].original_tags[0], "(upper body)")
+        self.assertEqual(
+            (self.test_dir / "001.txt").read_text(encoding="utf-8"),
+            captions["001"],
+        )
 
     def test_natural_sort(self):
         # (1), (2), ..., (10), (11) 形式のファイルを作成
@@ -132,6 +164,50 @@ class TestCoreLogic(unittest.TestCase):
         succ, fail = backup_mgr.restore_from_backup(backups[0], dataset)
         self.assertEqual(succ, 1)
         self.assertEqual(txt1.read_text(encoding="utf-8"), "masterpiece, 1girl")
+
+    def test_project_restore_keeps_safety_point_and_removes_new_txt(self):
+        img1 = self.test_dir / "001.png"
+        img1.write_bytes(b"image")
+        txt1 = self.test_dir / "001.txt"
+        txt1.write_text("original caption", encoding="utf-8")
+        img2 = self.test_dir / "002.png"
+        img2.write_bytes(b"image")
+
+        dataset = DatasetModel(str(self.test_dir))
+        backup_mgr = BackupManager()
+        original_point = backup_mgr.create_backup(dataset)
+        self.assertIsNotNone(original_point)
+
+        txt1.write_text("new caption", encoding="utf-8")
+        txt2 = self.test_dir / "002.txt"
+        txt2.write_text("new file caption", encoding="utf-8")
+        dataset.items[1].has_txt = True
+
+        success, fail = backup_mgr.restore_from_backup(original_point, dataset)
+
+        self.assertEqual((success, fail), (1, 0))
+        self.assertEqual(txt1.read_text(encoding="utf-8"), "original caption")
+        self.assertFalse(txt2.exists())
+        restore_points = backup_mgr.list_backups(self.test_dir)
+        self.assertEqual(len(restore_points), 2)
+        safety_point = next(point for point in restore_points if point != original_point)
+        self.assertEqual((safety_point / "001.txt").read_text(encoding="utf-8"), "new caption")
+        self.assertEqual((safety_point / "002.txt").read_text(encoding="utf-8"), "new file caption")
+
+    def test_restore_rejects_point_outside_project(self):
+        img = self.test_dir / "001.png"
+        img.write_bytes(b"image")
+        txt = self.test_dir / "001.txt"
+        txt.write_text("keep me", encoding="utf-8")
+        dataset = DatasetModel(str(self.test_dir))
+        outside = self.test_dir.parent / f"outside_restore_point_{self.test_dir.name}"
+        outside.mkdir()
+        (outside / "001.txt").write_text("wrong project", encoding="utf-8")
+
+        success, fail = BackupManager().restore_from_backup(outside, dataset)
+
+        self.assertEqual((success, fail), (0, 1))
+        self.assertEqual(txt.read_text(encoding="utf-8"), "keep me")
 
     def test_priority_conflict(self):
         # 同じタグが両方にある場合

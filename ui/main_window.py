@@ -62,7 +62,13 @@ class MainWindow(QMainWindow):
         self.preview_view = PreviewView(self.dataset, self.backup_mgr, self.config_mgr, parent=self)
         self.preview_view.save_completed.connect(self._on_save_completed)
 
-        self.history_view = HistoryView(self.history_mgr, self.dataset, parent=self)
+        self.history_view = HistoryView(
+            self.history_mgr,
+            self.dataset,
+            self.backup_mgr,
+            parent=self,
+        )
+        self.history_view.restore_requested.connect(self._on_history_restore_requested)
 
         self.settings_view = SettingsView(self.config_mgr, parent=self)
         self.settings_view.settings_saved.connect(self._on_settings_saved)
@@ -133,6 +139,14 @@ class MainWindow(QMainWindow):
             self.dataset_view.load_folder(folder)
 
     def _on_folder_loaded(self, folder_path: str):
+        self.backup_mgr.clear_undo()
+        self.cleaner.tag_summaries.clear()
+        self.cleaner.always_removed_count = 0
+        self.cleaner.strip_weighted_tags()
+        self.tag_check_view.refresh_views()
+        self.preview_view.reset_for_dataset()
+        self.history_mgr.register_project(folder_path)
+        self.history_view.refresh_history()
         self._update_status_bar()
         if self.config_mgr.ui_settings.get("auto_clean_on_load", True):
             self.run_auto_clean()
@@ -169,7 +183,50 @@ class MainWindow(QMainWindow):
         self.history_view.refresh_history()
         self._update_status_bar()
 
+    def _on_history_restore_requested(self, folder_path: str, backup_path: str):
+        project_path = Path(folder_path)
+        if not project_path.is_dir():
+            QMessageBox.warning(self, "プロジェクトが見つかりません", f"フォルダーが存在しません:\n{project_path}")
+            return
+
+        is_active_project = bool(
+            self.dataset.folder_path
+            and self.dataset.folder_path.resolve() == project_path.resolve()
+        )
+        target_dataset = self.dataset if is_active_project else DatasetModel(str(project_path))
+        success_count, fail_count = self.backup_mgr.restore_from_backup(
+            Path(backup_path),
+            target_dataset,
+        )
+        if success_count == 0 and fail_count:
+            QMessageBox.critical(
+                self,
+                "復元できませんでした",
+                "選択した復元ポイントを読み込めません。内容と対象プロジェクトを確認してください。",
+            )
+            return
+
+        if is_active_project:
+            check_tags = [
+                tag
+                for tag in self.config_mgr.check_before_delete_tags
+                if tag not in set(self.config_mgr.always_delete_tags)
+            ]
+            self.cleaner.always_removed_count = 0
+            self.cleaner.update_summaries(check_tags)
+            self.tag_check_view.refresh_views()
+            self.preview_view.refresh_preview()
+            self._update_status_bar()
+
+        self.history_view.refresh_history()
+        message = f"復元したtxt: {success_count}件"
+        if fail_count:
+            message += f"\n失敗: {fail_count}件"
+        message += "\n復元直前の状態も新しい復元ポイントとして保存しました。"
+        QMessageBox.information(self, "復元完了", message)
+
     def _on_settings_saved(self):
+        self.preview_view.refresh_category_order()
         self.status_bar.showMessage("設定を保存しました。", 3000)
 
     def _on_tab_changed(self, index: int):

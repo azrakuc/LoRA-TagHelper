@@ -148,6 +148,15 @@ QPushButton#warningBtn:hover {
     background-color: #f59e0b;
 }
 
+/* 高コントラストのツールチップ */
+QToolTip {
+    background-color: #f4f4f5;
+    color: #18181b;
+    border: 1px solid #a1a1aa;
+    border-radius: 4px;
+    padding: 5px 8px;
+}
+
 /* 入力欄 */
 QLineEdit, QTextEdit, QPlainTextEdit {
     background-color: #121215;

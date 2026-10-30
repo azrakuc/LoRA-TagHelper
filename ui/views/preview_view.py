@@ -5,12 +5,15 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QTableWidget, QTableWidgetItem, QHeaderView, QSplitter,
-    QTextBrowser, QMessageBox, QGroupBox, QFrame, QSpinBox
+    QTextBrowser, QMessageBox, QGroupBox, QFrame, QSpinBox,
+    QListWidget, QListWidgetItem, QListView
 )
 
 from core.dataset import DatasetModel, ImageItem
 from core.backup_manager import BackupManager
 from core.config_manager import ConfigManager
+from core.default_tag_dict import DEFAULT_GROUP_ORDER, DEFAULT_TAG_GROUPS
+from core.tag_dictionary import build_group_order
 from core.tag_sorter import TagSorter
 
 
@@ -29,74 +32,93 @@ class PreviewView(QWidget):
         self.backup_mgr = backup_mgr
         self.config_mgr = config_mgr
         self.modified_items: List[ImageItem] = []
+        self.visible_items: List[ImageItem] = []
+        self._sort_source_tags: dict[str, List[str]] = {}
+        self._last_sorted_tags: dict[str, List[str]] = {}
 
         self._init_ui()
 
     def _init_ui(self):
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(12, 12, 12, 12)
-        main_layout.setSpacing(10)
+        main_layout.setContentsMargins(8, 8, 8, 8)
+        main_layout.setSpacing(6)
 
-        # 上部サマリー＆操作フレーム
+        # Compact toolbar keeps the file list and diff area dominant.
         summary_frame = QFrame()
-        summary_frame.setStyleSheet("background-color: #202026; border-radius: 8px; padding: 10px;")
-        summary_layout = QVBoxLayout(summary_frame)
-        summary_layout.setSpacing(10)
+        summary_frame.setObjectName("previewToolbar")
+        summary_frame.setMaximumHeight(58)
+        summary_layout = QHBoxLayout(summary_frame)
+        summary_layout.setContentsMargins(10, 6, 10, 6)
+        summary_layout.setSpacing(8)
 
-        top_row = QHBoxLayout()
         self.lbl_summary = QLabel("変更対象画像数: 0 枚 | 削除タグ数: 0 個")
-        self.lbl_summary.setStyleSheet("font-size: 15px; font-weight: bold; color: #60a5fa;")
-        top_row.addWidget(self.lbl_summary)
-
-        top_row.addStretch()
+        self.lbl_summary.setStyleSheet("font-size: 13px; font-weight: bold; color: #93c5fd;")
+        summary_layout.addWidget(self.lbl_summary)
+        summary_layout.addStretch(1)
 
         self.btn_save = QPushButton("💾 確定して保存 (txtを更新)")
         self.btn_save.setObjectName("successBtn")
-        self.btn_save.setStyleSheet("font-size: 14px; padding: 8px 24px;")
+        self.btn_save.setStyleSheet("font-size: 12px; padding: 5px 12px;")
+        self.btn_save.setToolTip("現在の差分をバックアップ後、txtファイルへ保存します")
         self.btn_save.clicked.connect(self._on_save_clicked)
-        top_row.addWidget(self.btn_save)
-        summary_layout.addLayout(top_row)
+        summary_layout.addWidget(self.btn_save)
 
-        # オートソート操作行
-        sort_row = QHBoxLayout()
-        sort_row.setContentsMargins(0, 0, 0, 0)
-        sort_row.setSpacing(8)
-
-        lbl_sort_desc = QLabel("タグ整列:")
-        lbl_sort_desc.setStyleSheet("font-weight: bold; color: #34d399;")
-        sort_row.addWidget(lbl_sort_desc)
-
-        lbl_fixed = QLabel("先頭固定タグ数:")
+        lbl_fixed = QLabel("先頭固定")
         lbl_fixed.setStyleSheet("color: #d4d4d8; font-size: 12px;")
-        sort_row.addWidget(lbl_fixed)
+        summary_layout.addWidget(lbl_fixed)
 
         self.spin_fixed = QSpinBox()
         self.spin_fixed.setRange(0, 20)
         default_fixed = self.config_mgr.fixed_tag_count if self.config_mgr else 1
         self.spin_fixed.setValue(default_fixed)
-        self.spin_fixed.setFixedWidth(60)
-        self.spin_fixed.setToolTip("トリガーワードやキャラ名など、並べ替えない先頭タグの個数を指定します")
-        sort_row.addWidget(self.spin_fixed)
+        self.spin_fixed.setFixedWidth(54)
+        self.spin_fixed.setToolTip("この数だけ先頭のタグを並べ替えずに残します")
+        summary_layout.addWidget(self.spin_fixed)
 
-        lbl_units = QLabel("個")
-        lbl_units.setStyleSheet("color: #a1a1aa; font-size: 12px;")
-        sort_row.addWidget(lbl_units)
-
-        sort_row.addSpacing(10)
-
-        self.btn_auto_sort = QPushButton("🔀 タグを自動整列 (オートソート)")
+        self.btn_auto_sort = QPushButton("↕ タグを整列")
         self.btn_auto_sort.setObjectName("primaryBtn")
-        self.btn_auto_sort.setStyleSheet("font-size: 12px; padding: 6px 14px;")
-        self.btn_auto_sort.setToolTip("設定されたルール (顔パーツ > 衣装 > ポーズ > 表情 > 風景 > その他) に従って並べ替えます")
+        self.btn_auto_sort.setStyleSheet("font-size: 12px; padding: 5px 12px;")
+        self.btn_auto_sort.setToolTip("設定中の辞書カテゴリ順でタグを並べ替えます")
         self.btn_auto_sort.clicked.connect(self._on_auto_sort_clicked)
-        sort_row.addWidget(self.btn_auto_sort)
-
-        sort_row.addStretch()
-        summary_layout.addLayout(sort_row)
+        summary_layout.addWidget(self.btn_auto_sort)
 
         main_layout.addWidget(summary_frame)
 
-        # スプリッター（左：変更対象ファイル一覧、右：変更前後の差分詳細）
+        category_order_row = QHBoxLayout()
+        category_order_label = QLabel("カテゴリ順")
+        category_order_label.setStyleSheet("font-weight: bold; color: #d4d4d8;")
+        category_order_row.addWidget(category_order_label)
+
+        self.list_category_order = QListWidget()
+        self.list_category_order.setFlow(QListView.LeftToRight)
+        self.list_category_order.setWrapping(False)
+        self.list_category_order.setFixedHeight(46)
+        self.list_category_order.setSelectionMode(QListWidget.SingleSelection)
+        self.list_category_order.setToolTip("カテゴリを選択し、矢印ボタンでソート順を変更します")
+        category_order_row.addWidget(self.list_category_order, stretch=1)
+
+        self.btn_category_up = QPushButton("↑")
+        self.btn_category_up.setToolTip("選択カテゴリを前へ移動")
+        self.btn_category_up.clicked.connect(lambda: self._move_category_order(-1))
+        category_order_row.addWidget(self.btn_category_up)
+
+        self.btn_category_down = QPushButton("↓")
+        self.btn_category_down.setToolTip("選択カテゴリを後ろへ移動")
+        self.btn_category_down.clicked.connect(lambda: self._move_category_order(1))
+        category_order_row.addWidget(self.btn_category_down)
+
+        self.btn_category_reset = QPushButton("初期順")
+        self.btn_category_reset.setToolTip("選択中の辞書に定義された初期順へ戻します")
+        self.btn_category_reset.clicked.connect(self._reset_category_order)
+        category_order_row.addWidget(self.btn_category_reset)
+
+        self.lbl_category_order_status = QLabel()
+        self.lbl_category_order_status.setStyleSheet("color: #a1a1aa; font-size: 11px;")
+        category_order_row.addWidget(self.lbl_category_order_status)
+        main_layout.addLayout(category_order_row)
+        self.refresh_category_order()
+
+        # スプリッター（左：データセット一覧、右：変更前後のキャプション）
         splitter = QSplitter(Qt.Horizontal)
 
         # 左：変更対象ファイル一覧テーブル
@@ -105,16 +127,17 @@ class PreviewView(QWidget):
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(6)
 
-        lbl_files = QLabel("変更対象ファイル一覧")
+        lbl_files = QLabel("データセットファイル一覧")
         lbl_files.setStyleSheet("font-weight: bold; color: #e4e4e7;")
         left_layout.addWidget(lbl_files)
 
         self.table_files = QTableWidget()
-        self.table_files.setColumnCount(3)
-        self.table_files.setHorizontalHeaderLabels(["ファイル名", "元タグ数", "新タグ数"])
+        self.table_files.setColumnCount(4)
+        self.table_files.setHorizontalHeaderLabels(["ファイル名", "元タグ数", "現在", "状態"])
         self.table_files.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.table_files.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
         self.table_files.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        self.table_files.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeToContents)
         self.table_files.setSelectionBehavior(QTableWidget.SelectRows)
         self.table_files.setSelectionMode(QTableWidget.SingleSelection)
         self.table_files.itemSelectionChanged.connect(self._on_file_selected)
@@ -140,10 +163,103 @@ class PreviewView(QWidget):
         splitter.setStretchFactor(0, 2)
         splitter.setStretchFactor(1, 3)
 
-        main_layout.addWidget(splitter)
+        main_layout.addWidget(splitter, stretch=1)
+
+    def refresh_category_order(self):
+        if self.config_mgr:
+            order = self.config_mgr.get_tag_dictionary_group_order()
+            if self.config_mgr.tag_dictionary_path:
+                dictionary = self.config_mgr.load_tag_dictionary_data()
+                categories = dictionary.get("categories", {})
+                labels = {
+                    category: data.get("label", category)
+                    for category, data in categories.items()
+                    if isinstance(data, dict)
+                }
+            else:
+                labels = {group_id: label for group_id, label, _ in DEFAULT_TAG_GROUPS}
+        else:
+            order = list(DEFAULT_GROUP_ORDER)
+            labels = {group_id: label for group_id, label, _ in DEFAULT_TAG_GROUPS}
+
+        self.list_category_order.blockSignals(True)
+        self.list_category_order.clear()
+        for index, category in enumerate(order, start=1):
+            label = labels.get(category, category)
+            item = QListWidgetItem(f"{index}. {label}")
+            item.setData(Qt.UserRole, category)
+            item.setToolTip(category)
+            self.list_category_order.addItem(item)
+        self.list_category_order.blockSignals(False)
+        self.lbl_category_order_status.setText(f"{len(order)}カテゴリ")
+
+    def get_category_order(self) -> List[str]:
+        return [
+            self.list_category_order.item(index).data(Qt.UserRole)
+            for index in range(self.list_category_order.count())
+        ]
+
+    def _move_category_order(self, delta: int):
+        row = self.list_category_order.currentRow()
+        target_row = row + delta
+        if row < 0 or target_row < 0 or target_row >= self.list_category_order.count():
+            return
+        current = self.list_category_order.item(row)
+        target = self.list_category_order.item(target_row)
+        if current.data(Qt.UserRole) == "other" or target.data(Qt.UserRole) == "other":
+            return
+
+        item = self.list_category_order.takeItem(row)
+        self.list_category_order.insertItem(target_row, item)
+        self.list_category_order.setCurrentRow(target_row)
+        for index in range(self.list_category_order.count()):
+            entry = self.list_category_order.item(index)
+            category = entry.data(Qt.UserRole)
+            entry.setText(f"{index + 1}. {entry.text().split('. ', 1)[-1]}")
+            entry.setToolTip(category)
+
+        self._save_category_order()
+        self.lbl_category_order_status.setText("順序を保存しました。『タグを整列』で適用できます")
+
+    def _save_category_order(self):
+        if not self.config_mgr:
+            return
+        order = self.get_category_order()
+        if self.config_mgr.tag_dictionary_path:
+            self.config_mgr.tag_dictionary_group_order = order
+        else:
+            self.config_mgr.tag_group_order = order
+        self.config_mgr.save()
+
+    def _reset_category_order(self):
+        if self.config_mgr and self.config_mgr.tag_dictionary_path:
+            dictionary = self.config_mgr.load_tag_dictionary_data()
+            self.config_mgr.tag_dictionary_group_order = []
+            self.config_mgr.save()
+            order = build_group_order(dictionary)
+            labels = {
+                category: data.get("label", category)
+                for category, data in dictionary.get("categories", {}).items()
+                if isinstance(data, dict)
+            }
+        else:
+            order = list(DEFAULT_GROUP_ORDER)
+            labels = {group_id: label for group_id, label, _ in DEFAULT_TAG_GROUPS}
+            if self.config_mgr:
+                self.config_mgr.tag_group_order = order
+                self.config_mgr.save()
+
+        self.list_category_order.clear()
+        for index, category in enumerate(order, start=1):
+            item = QListWidgetItem(f"{index}. {labels.get(category, category)}")
+            item.setData(Qt.UserRole, category)
+            item.setToolTip(category)
+            self.list_category_order.addItem(item)
+        self.lbl_category_order_status.setText("初期順へ戻しました")
 
     def refresh_preview(self):
-        """現在の変更状況を集計してプレビュー表示を更新"""
+        """Show every dataset file while keeping the save list limited to changes."""
+        self.visible_items = list(self.dataset.items)
         self.modified_items = [
             item for item in self.dataset.items
             if item.is_modified
@@ -162,25 +278,36 @@ class PreviewView(QWidget):
 
         # テーブル更新
         self.table_files.blockSignals(True)
-        self.table_files.setRowCount(len(self.modified_items))
+        self.table_files.setRowCount(len(self.visible_items))
 
-        for row, item in enumerate(self.modified_items):
+        for row, item in enumerate(self.visible_items):
             item_name = QTableWidgetItem(item.filename)
             item_orig = QTableWidgetItem(str(len(item.original_tags)))
             item_orig.setTextAlignment(Qt.AlignCenter)
-            item_new = QTableWidgetItem(str(len(item.current_tags)))
-            item_new.setTextAlignment(Qt.AlignCenter)
+            item_current = QTableWidgetItem(str(len(item.current_tags)))
+            item_current.setTextAlignment(Qt.AlignCenter)
+            item_state = QTableWidgetItem("変更あり" if item.is_modified else "未変更")
+            item_state.setTextAlignment(Qt.AlignCenter)
+            item_state.setForeground(Qt.green if item.is_modified else Qt.gray)
 
             self.table_files.setItem(row, 0, item_name)
             self.table_files.setItem(row, 1, item_orig)
-            self.table_files.setItem(row, 2, item_new)
+            self.table_files.setItem(row, 2, item_current)
+            self.table_files.setItem(row, 3, item_state)
 
         self.table_files.blockSignals(False)
 
-        if self.modified_items:
+        if self.visible_items:
             self.table_files.selectRow(0)
+            self._render_diff(self.visible_items[0])
         else:
-            self.browser_diff.setHtml("<p style='color: #71717a;'>変更のある画像はありません。</p>")
+            self.browser_diff.setHtml("<p style='color: #a1a1aa;'>画像フォルダーを読み込んでください。</p>")
+
+    def reset_for_dataset(self):
+        """Drop per-dataset sort state and render the newly loaded dataset."""
+        self._sort_source_tags.clear()
+        self._last_sorted_tags.clear()
+        self.refresh_preview()
 
     def _on_file_selected(self):
         selected_rows = self.table_files.selectionModel().selectedRows()
@@ -188,7 +315,7 @@ class PreviewView(QWidget):
             return
 
         row = selected_rows[0].row()
-        item = self.modified_items[row]
+        item = self.visible_items[row]
         self._render_diff(item)
 
     def _render_diff(self, item: ImageItem):
@@ -264,6 +391,8 @@ class PreviewView(QWidget):
             return
 
         result = self.backup_mgr.save_changes(self.dataset)
+        self._sort_source_tags.clear()
+        self._last_sorted_tags.clear()
 
         msg = f"保存が完了しました。\n\n・成功: {result.success_count} 件\n・失敗: {result.fail_count} 件\n"
         if result.backup_path:
@@ -286,16 +415,40 @@ class PreviewView(QWidget):
             return
 
         fixed_count = self.spin_fixed.value()
-        group_order = self.config_mgr.tag_group_order if self.config_mgr else None
-        custom_dict = self.config_mgr.get_custom_tag_dict() if self.config_mgr else None
+        try:
+            group_order = self.get_category_order() if self.config_mgr else None
+            custom_dict = self.config_mgr.get_tag_dictionary_custom_dict() if self.config_mgr else None
+            legacy_group_map = (
+                self.config_mgr.get_tag_dictionary_legacy_group_map() if self.config_mgr else None
+            )
+            fixed_positions = (
+                self.config_mgr.get_fixed_tag_positions() if self.config_mgr else None
+            )
+        except Exception as error:
+            QMessageBox.critical(self, "辞書読み込みエラー", f"タグ辞書を読み込めませんでした:\n{error}")
+            return
+
+        source_tags_by_path = {}
+        for item in self.dataset.items:
+            path = str(item.image_path)
+            current_tags = list(item.current_tags)
+            last_sorted_tags = self._last_sorted_tags.get(path)
+            if last_sorted_tags is None or current_tags != last_sorted_tags:
+                self._sort_source_tags[path] = current_tags
+            source_tags_by_path[path] = self._sort_source_tags.get(path, current_tags)
 
         self.backup_mgr.push_undo_state(self.dataset)
         modified_count = TagSorter.sort_dataset(
             self.dataset,
             fixed_count=fixed_count,
             group_order=group_order,
-            custom_dict=custom_dict
+            custom_dict=custom_dict,
+            legacy_group_map=legacy_group_map,
+            fixed_positions=fixed_positions,
+            source_tags_by_path=source_tags_by_path,
         )
+        for item in self.dataset.items:
+            self._last_sorted_tags[str(item.image_path)] = list(item.current_tags)
 
         self.refresh_preview()
         if modified_count > 0:

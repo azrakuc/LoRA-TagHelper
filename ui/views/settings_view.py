@@ -6,11 +6,13 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QListWidget, QListWidgetItem, QLineEdit, QFileDialog,
     QMessageBox, QGroupBox, QSplitter, QInputDialog, QFrame,
-    QTabWidget, QSpinBox, QComboBox
+    QTabWidget, QSpinBox, QComboBox, QPlainTextEdit
 )
 
 from core.config_manager import ConfigManager
 from core.default_tag_dict import DEFAULT_TAG_GROUPS, DEFAULT_GROUP_ORDER
+from core.tag_dictionary import build_custom_tag_dict, build_group_order, load_tag_dictionary
+from core.tag_sorter import parse_fixed_tag_positions
 
 
 class TagListEditor(QGroupBox):
@@ -196,37 +198,83 @@ class TagSortSettingsWidget(QWidget):
 
         top_layout.addStretch()
 
-        btn_reset = QPushButton("🔄 デフォルト順に戻す")
-        btn_reset.clicked.connect(self._reset_to_default)
-        top_layout.addWidget(btn_reset)
+        self.btn_reset = QPushButton("🔄 デフォルト順に戻す")
+        self.btn_reset.clicked.connect(self._reset_to_default)
+        top_layout.addWidget(self.btn_reset)
 
         layout.addWidget(top_box)
 
+        position_box = QGroupBox("タグの個別位置指定")
+        position_layout = QVBoxLayout(position_box)
+        position_help = QLabel(
+            "1始まりの位置を指定します。例: swimsuit = 5。指定したタグは先頭固定数とカテゴリ順より優先されます。"
+        )
+        position_help.setWordWrap(True)
+        position_help.setStyleSheet("color: #a1a1aa; font-size: 11px;")
+        position_layout.addWidget(position_help)
+
+        self.txt_fixed_positions = QPlainTextEdit()
+        self.txt_fixed_positions.setPlaceholderText("# 1タグにつき1行\nswimsuit = 5\n1girl = 1")
+        self.txt_fixed_positions.setMaximumHeight(82)
+        self.txt_fixed_positions.textChanged.connect(self._on_fixed_positions_changed)
+        position_layout.addWidget(self.txt_fixed_positions)
+
+        self.lbl_fixed_positions_status = QLabel()
+        self.lbl_fixed_positions_status.setWordWrap(True)
+        self.lbl_fixed_positions_status.setStyleSheet("color: #a1a1aa; font-size: 11px;")
+        position_layout.addWidget(self.lbl_fixed_positions_status)
+        layout.addWidget(position_box)
+
+        dictionary_box = QGroupBox("使用するJSON辞書")
+        dictionary_layout = QVBoxLayout(dictionary_box)
+        dictionary_path_row = QHBoxLayout()
+        self.dictionary_path_edit = QLineEdit()
+        self.dictionary_path_edit.setReadOnly(True)
+        self.dictionary_path_edit.setPlaceholderText("未選択時は従来の組み込み/カスタム辞書を使用")
+        dictionary_path_row.addWidget(self.dictionary_path_edit, stretch=1)
+
+        self.btn_browse_dictionary = QPushButton("JSONを選択...")
+        self.btn_browse_dictionary.clicked.connect(self._browse_dictionary)
+        dictionary_path_row.addWidget(self.btn_browse_dictionary)
+
+        self.btn_clear_dictionary = QPushButton("解除")
+        self.btn_clear_dictionary.setToolTip("JSON辞書を解除して従来の辞書に戻します")
+        self.btn_clear_dictionary.clicked.connect(self._clear_dictionary)
+        dictionary_path_row.addWidget(self.btn_clear_dictionary)
+        dictionary_layout.addLayout(dictionary_path_row)
+
+        self.lbl_dictionary_status = QLabel()
+        self.lbl_dictionary_status.setWordWrap(True)
+        self.lbl_dictionary_status.setStyleSheet("color: #a1a1aa; font-size: 11px;")
+        dictionary_layout.addWidget(self.lbl_dictionary_status)
+        layout.addWidget(dictionary_box)
+
         # メインスプリッター（左：グループ優先順位、右：グループ別カスタム辞書）
-        splitter = QSplitter(Qt.Horizontal)
+        self.legacy_controls_splitter = QSplitter(Qt.Horizontal)
+        splitter = self.legacy_controls_splitter
 
         # 左：グループ順位
-        group_order_box = QGroupBox("グルーピング優先順位 (上から順に整列)")
-        order_layout = QVBoxLayout(group_order_box)
+        self.group_order_box = QGroupBox("カテゴリ順 (上から順にソート)")
+        order_layout = QVBoxLayout(self.group_order_box)
 
         self.list_group_order = QListWidget()
         order_layout.addWidget(self.list_group_order)
 
         order_btn_layout = QHBoxLayout()
-        btn_up = QPushButton("▲ 上へ")
-        btn_up.clicked.connect(self._move_group_up)
-        order_btn_layout.addWidget(btn_up)
+        self.btn_move_group_up = QPushButton("▲ 上へ")
+        self.btn_move_group_up.clicked.connect(self._move_group_up)
+        order_btn_layout.addWidget(self.btn_move_group_up)
 
-        btn_down = QPushButton("▼ 下へ")
-        btn_down.clicked.connect(self._move_group_down)
-        order_btn_layout.addWidget(btn_down)
+        self.btn_move_group_down = QPushButton("▼ 下へ")
+        self.btn_move_group_down.clicked.connect(self._move_group_down)
+        order_btn_layout.addWidget(self.btn_move_group_down)
 
         order_layout.addLayout(order_btn_layout)
-        splitter.addWidget(group_order_box)
+        splitter.addWidget(self.group_order_box)
 
         # 右：グループ別カスタム辞書エディタ
-        dict_box = QGroupBox("ユーザーカスタム辞書登録 (独自タグ・Danbooru外タグの分類)")
-        dict_layout = QVBoxLayout(dict_box)
+        self.custom_dictionary_box = QGroupBox("ユーザーカスタム辞書登録 (独自タグ・Danbooru外タグの分類)")
+        dict_layout = QVBoxLayout(self.custom_dictionary_box)
         dict_layout.setSpacing(8)
 
         grp_select_layout = QHBoxLayout()
@@ -246,23 +294,28 @@ class TagSortSettingsWidget(QWidget):
         self.custom_tag_editor.tags_changed.connect(self._on_custom_tags_edited)
         dict_layout.addWidget(self.custom_tag_editor)
 
-        splitter.addWidget(dict_box)
+        splitter.addWidget(self.custom_dictionary_box)
         splitter.setStretchFactor(0, 2)
         splitter.setStretchFactor(1, 3)
 
         layout.addWidget(splitter)
 
     def load_data(self):
-        # グループ名マッピング
-        group_names = {gid: name for gid, name, _ in DEFAULT_TAG_GROUPS}
+        saved_positions = self.config_mgr.fixed_tag_positions
+        self.txt_fixed_positions.setPlainText(
+            "\n".join(
+                f"{tag} = {position}"
+                for tag, position in sorted(
+                    saved_positions.items(), key=lambda entry: (int(entry[1]), entry[0])
+                )
+            )
+        )
+        self.validate_fixed_positions()
 
-        # 順序リストの構築
-        self.list_group_order.clear()
-        for gid in self.config_mgr.tag_group_order:
-            name = group_names.get(gid, gid)
-            item = QListWidgetItem(f"{name} ({gid})")
-            item.setData(Qt.UserRole, gid)
-            self.list_group_order.addItem(item)
+        self.dictionary_path_edit.setText(self.config_mgr.tag_dictionary_path)
+        self._update_dictionary_status()
+
+        self._populate_group_order(self.config_mgr.tag_group_order)
 
         # コンボボックスの構築
         self.combo_groups.blockSignals(True)
@@ -280,6 +333,106 @@ class TagSortSettingsWidget(QWidget):
 
         self._on_group_selected()
 
+    def _populate_group_order(self, group_order: List[str]):
+        group_names = {gid: name for gid, name, _ in DEFAULT_TAG_GROUPS}
+        self.list_group_order.clear()
+        for gid in group_order:
+            name = group_names.get(gid, gid)
+            item = QListWidgetItem(f"{name} ({gid})")
+            item.setData(Qt.UserRole, gid)
+            self.list_group_order.addItem(item)
+
+    def _browse_dictionary(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "タグ辞書JSONを選択",
+            self.dictionary_path_edit.text(),
+            "JSONファイル (*.json)",
+        )
+        if not path:
+            return
+        self.dictionary_path_edit.setText(path)
+        if self._update_dictionary_status():
+            current_path = self.config_mgr.tag_dictionary_path
+            if current_path and Path(path).resolve() == Path(current_path).resolve():
+                order = self.config_mgr.get_tag_dictionary_group_order()
+            else:
+                order = build_group_order(load_tag_dictionary(path))
+            self._populate_group_order(order)
+            self.changed.emit()
+
+    def _clear_dictionary(self):
+        self.dictionary_path_edit.clear()
+        legacy_order = self.config_mgr.config.get("tag_group_order", DEFAULT_GROUP_ORDER)
+        self._populate_group_order(legacy_order)
+        self._update_dictionary_status()
+        self.changed.emit()
+
+    def _update_dictionary_status(self) -> bool:
+        path = self.dictionary_path_edit.text().strip()
+        self.group_order_box.setEnabled(True)
+        self.btn_move_group_up.setEnabled(True)
+        self.btn_move_group_down.setEnabled(True)
+        self.btn_reset.setEnabled(True)
+        self.custom_dictionary_box.setEnabled(not bool(path))
+        if not path:
+            self.lbl_dictionary_status.setStyleSheet("color: #a1a1aa; font-size: 11px;")
+            self.lbl_dictionary_status.setText(
+                "辞書未選択: 従来のカテゴリ順とユーザーカスタム分類を使用します。"
+            )
+            return True
+
+        try:
+            dictionary = load_tag_dictionary(path)
+            if not isinstance(dictionary.get("categories"), dict):
+                raise ValueError("categories オブジェクトがありません")
+            if not isinstance(dictionary.get("category_order"), list):
+                raise ValueError("category_order 配列がありません")
+            group_order = build_group_order(dictionary)
+            tag_mapping = build_custom_tag_dict(dictionary)
+        except Exception as error:
+            self.lbl_dictionary_status.setStyleSheet("color: #f87171; font-size: 11px;")
+            self.lbl_dictionary_status.setText(f"辞書を読み込めません: {error}")
+            return False
+
+        self.lbl_dictionary_status.setStyleSheet("color: #34d399; font-size: 11px;")
+        self.lbl_dictionary_status.setText(
+            f"有効: {len(group_order)}カテゴリ / {len(tag_mapping)}タグ。"
+            "表示中のカテゴリ順はソートへ反映されます。旧カスタム分類は一時無効です。"
+        )
+        return True
+
+    def validate_dictionary_selection(self) -> bool:
+        return self._update_dictionary_status()
+
+    def validate_fixed_positions(self) -> bool:
+        try:
+            positions = parse_fixed_tag_positions(self.txt_fixed_positions.toPlainText())
+        except ValueError as error:
+            self.lbl_fixed_positions_status.setStyleSheet("color: #f87171; font-size: 11px;")
+            self.lbl_fixed_positions_status.setText(str(error))
+            return False
+
+        self.lbl_fixed_positions_status.setStyleSheet("color: #34d399; font-size: 11px;")
+        self.lbl_fixed_positions_status.setText(
+            f"位置指定: {len(positions)}件。1始まりで設定し、ソート時は固定位置を優先します。"
+            if positions
+            else "位置指定なし"
+        )
+        return True
+
+    def _on_fixed_positions_changed(self):
+        self.validate_fixed_positions()
+        self.changed.emit()
+
+    def get_fixed_tag_positions(self) -> Dict[str, int]:
+        return {
+            tag: position + 1
+            for tag, position in parse_fixed_tag_positions(
+                self.txt_fixed_positions.toPlainText()
+            ).items()
+        }
+
     def _on_group_selected(self):
         gid = self.combo_groups.currentData()
         if not gid:
@@ -295,7 +448,8 @@ class TagSortSettingsWidget(QWidget):
 
     def _move_group_up(self):
         row = self.list_group_order.currentRow()
-        if row > 0:
+        current_item = self.list_group_order.item(row) if row >= 0 else None
+        if row > 0 and current_item and current_item.data(Qt.UserRole) != "other":
             item = self.list_group_order.takeItem(row)
             self.list_group_order.insertItem(row - 1, item)
             self.list_group_order.setCurrentRow(row - 1)
@@ -303,7 +457,12 @@ class TagSortSettingsWidget(QWidget):
 
     def _move_group_down(self):
         row = self.list_group_order.currentRow()
-        if 0 <= row < self.list_group_order.count() - 1:
+        current_item = self.list_group_order.item(row) if row >= 0 else None
+        if (
+            0 <= row < self.list_group_order.count() - 2
+            and current_item
+            and current_item.data(Qt.UserRole) != "other"
+        ):
             item = self.list_group_order.takeItem(row)
             self.list_group_order.insertItem(row + 1, item)
             self.list_group_order.setCurrentRow(row + 1)
@@ -318,11 +477,18 @@ class TagSortSettingsWidget(QWidget):
             QMessageBox.No
         )
         if confirm == QMessageBox.Yes:
-            self.config_mgr.tag_group_order = DEFAULT_GROUP_ORDER
-            self.config_mgr.custom_tag_groups = {}
+            dictionary_path = self.dictionary_path_edit.text().strip()
+            if dictionary_path:
+                self._populate_group_order(build_group_order(load_tag_dictionary(dictionary_path)))
+            else:
+                self._populate_group_order(DEFAULT_GROUP_ORDER)
+                self.config_mgr.custom_tag_groups = {}
+                self.custom_groups_data = {}
             self.config_mgr.fixed_tag_count = 1
-            self.load_data()
+            self.config_mgr.fixed_tag_positions = {}
+            self.txt_fixed_positions.clear()
             self.spin_default_fixed.setValue(1)
+            self._on_group_selected()
             self.changed.emit()
 
     def get_group_order(self) -> List[str]:
@@ -437,11 +603,33 @@ class SettingsView(QWidget):
             self.warning_frame.hide()
 
     def save_to_config(self):
+        if not self.sort_settings_tab.validate_fixed_positions():
+            QMessageBox.critical(
+                self,
+                "位置指定エラー",
+                "タグ位置の書式または重複を確認してください。設定は保存されませんでした。",
+            )
+            return
+        if not self.sort_settings_tab.validate_dictionary_selection():
+            QMessageBox.critical(
+                self,
+                "辞書設定エラー",
+                "選択したJSON辞書を読み込めません。ファイルを確認するか、辞書選択を解除してください。",
+            )
+            return
+
+        selected_dictionary_path = self.sort_settings_tab.dictionary_path_edit.text().strip()
         self.config_mgr.always_delete_tags = self.editor_always.get_tags()
         self.config_mgr.check_before_delete_tags = self.editor_check.get_tags()
         self.config_mgr.fixed_tag_count = self.sort_settings_tab.spin_default_fixed.value()
-        self.config_mgr.tag_group_order = self.sort_settings_tab.get_group_order()
-        self.config_mgr.custom_tag_groups = self.sort_settings_tab.custom_groups_data
+        self.config_mgr.fixed_tag_positions = self.sort_settings_tab.get_fixed_tag_positions()
+        self.config_mgr.tag_dictionary_path = selected_dictionary_path
+        self.config_mgr.tag_dictionary_mode = "json" if self.config_mgr.tag_dictionary_path else "legacy"
+        if selected_dictionary_path:
+            self.config_mgr.tag_dictionary_group_order = self.sort_settings_tab.get_group_order()
+        else:
+            self.config_mgr.tag_group_order = self.sort_settings_tab.get_group_order()
+            self.config_mgr.custom_tag_groups = self.sort_settings_tab.custom_groups_data
         self.config_mgr.save()
         self._check_duplicates()
 

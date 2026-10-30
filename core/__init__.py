@@ -6,6 +6,12 @@ from .history_manager import HistoryManager, HistoryRecord
 from .backup_manager import BackupManager, SaveResult
 from .tag_sorter import TagSorter
 from .default_tag_dict import DEFAULT_TAG_GROUPS, DEFAULT_GROUP_ORDER
+from .tag_dictionary import (
+    normalize_tag,
+    load_tag_dictionary,
+    build_group_order,
+    build_custom_tag_dict,
+)
 
 __all__ = [
     "DatasetModel",
@@ -24,5 +30,9 @@ __all__ = [
     "SaveResult",
     "TagSorter",
     "DEFAULT_TAG_GROUPS",
-    "DEFAULT_GROUP_ORDER"
+    "DEFAULT_GROUP_ORDER",
+    "normalize_tag",
+    "load_tag_dictionary",
+    "build_group_order",
+    "build_custom_tag_dict",
 ]

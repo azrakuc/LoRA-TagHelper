@@ -52,7 +52,7 @@ class BackupManager:
         if not dataset.folder_path or not dataset.folder_path.is_dir():
             return None
 
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         backup_dir = dataset.folder_path / BACKUP_DIR_NAME / timestamp
         backup_dir.mkdir(parents=True, exist_ok=True)
 
@@ -126,15 +126,40 @@ class BackupManager:
         if not backup_dir.is_dir() or not dataset.folder_path:
             return (0, 0)
 
+        backup_root = (dataset.folder_path / BACKUP_DIR_NAME).resolve()
+        selected_backup = backup_dir.resolve()
+        if selected_backup.parent != backup_root:
+            return (0, 1)
+
+        snapshot_files = {
+            path.name: path
+            for path in selected_backup.glob("*.txt")
+            if path.is_file()
+        }
+        if not snapshot_files:
+            return (0, 1)
+
+        # Preserve the current on-disk state so an accidental restore is reversible.
+        self.create_backup(dataset)
+
         success = 0
         fail = 0
-        for txt_file in backup_dir.glob("*.txt"):
-            dest = dataset.folder_path / txt_file.name
+        snapshot_names = set(snapshot_files)
+        for item in dataset.items:
+            if item.txt_path.exists() and item.txt_path.name not in snapshot_names:
+                try:
+                    item.txt_path.unlink()
+                except Exception as e:
+                    print(f"復元時のtxt削除エラー ({item.filename}): {e}")
+                    fail += 1
+
+        for filename, txt_file in snapshot_files.items():
+            dest = dataset.folder_path / filename
             try:
                 shutil.copy2(txt_file, dest)
                 success += 1
             except Exception as e:
-                print(f"復元エラー ({txt_file.name}): {e}")
+                print(f"復元エラー ({filename}): {e}")
                 fail += 1
 
         # データセットを再読み込み

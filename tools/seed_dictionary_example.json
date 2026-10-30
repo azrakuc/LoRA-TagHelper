@@ -1,0 +1,122 @@
+{
+  "1girl": {
+    "group": "trigger",
+    "priority": 100,
+    "fixed_position": null,
+    "source": "seed",
+    "confidence": 0.8,
+    "aliases": [],
+    "is_manual_override": false,
+    "last_updated": "2026-10-28T00:00:00Z"
+  },
+  "portrait": {
+    "group": "trigger",
+    "priority": 100,
+    "fixed_position": null,
+    "source": "seed",
+    "confidence": 0.8,
+    "aliases": [],
+    "is_manual_override": false,
+    "last_updated": "2026-10-28T00:00:00Z"
+  },
+  "solo": {
+    "group": "trigger",
+    "priority": 100,
+    "fixed_position": null,
+    "source": "seed",
+    "confidence": 0.8,
+    "aliases": [],
+    "is_manual_override": false,
+    "last_updated": "2026-10-28T00:00:00Z"
+  },
+  "blonde hair": {
+    "group": "body",
+    "priority": 100,
+    "fixed_position": null,
+    "source": "seed",
+    "confidence": 0.8,
+    "aliases": [],
+    "is_manual_override": false,
+    "last_updated": "2026-10-28T00:00:00Z"
+  },
+  "dress": {
+    "group": "outfit",
+    "priority": 100,
+    "fixed_position": null,
+    "source": "seed",
+    "confidence": 0.8,
+    "aliases": [],
+    "is_manual_override": false,
+    "last_updated": "2026-10-28T00:00:00Z"
+  },
+  "school uniform": {
+    "group": "outfit",
+    "priority": 100,
+    "fixed_position": null,
+    "source": "seed",
+    "confidence": 0.8,
+    "aliases": [],
+    "is_manual_override": false,
+    "last_updated": "2026-10-28T00:00:00Z"
+  },
+  "angry": {
+    "group": "expression",
+    "priority": 100,
+    "fixed_position": null,
+    "source": "seed",
+    "confidence": 0.8,
+    "aliases": [],
+    "is_manual_override": false,
+    "last_updated": "2026-10-28T00:00:00Z"
+  },
+  "smile": {
+    "group": "expression",
+    "priority": 100,
+    "fixed_position": null,
+    "source": "seed",
+    "confidence": 0.8,
+    "aliases": [],
+    "is_manual_override": false,
+    "last_updated": "2026-10-28T00:00:00Z"
+  },
+  "close-up": {
+    "group": "camera",
+    "priority": 100,
+    "fixed_position": null,
+    "source": "seed",
+    "confidence": 0.8,
+    "aliases": [],
+    "is_manual_override": false,
+    "last_updated": "2026-10-28T00:00:00Z"
+  },
+  "highres": {
+    "group": "other",
+    "priority": 999,
+    "fixed_position": null,
+    "source": "seed",
+    "confidence": 0.2,
+    "aliases": [],
+    "is_manual_override": false,
+    "last_updated": "2026-10-28T00:00:00Z"
+  },
+  "original": {
+    "group": "other",
+    "priority": 999,
+    "fixed_position": null,
+    "source": "seed",
+    "confidence": 0.2,
+    "aliases": [],
+    "is_manual_override": false,
+    "last_updated": "2026-10-28T00:00:00Z"
+  },
+  "white background": {
+    "group": "other",
+    "priority": 999,
+    "fixed_position": null,
+    "source": "seed",
+    "confidence": 0.2,
+    "aliases": [],
+    "is_manual_override": false,
+    "last_updated": "2026-10-28T00:00:00Z"
+  }
+}

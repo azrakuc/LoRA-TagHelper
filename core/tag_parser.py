@@ -1,4 +1,23 @@
+import re
 from typing import List, Set
+
+WEIGHT_SUFFIX_PATTERN = re.compile(r":\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*$")
+
+
+def strip_tag_weight(tag: str) -> str:
+    """Remove Stable Diffusion emphasis wrappers and numeric tag weights."""
+    cleaned = tag.strip()
+    changed = False
+    while len(cleaned) >= 2 and cleaned.startswith("(") and cleaned.endswith(")"):
+        cleaned = cleaned[1:-1].strip()
+        changed = True
+
+    weighted = WEIGHT_SUFFIX_PATTERN.search(cleaned)
+    if weighted:
+        cleaned = cleaned[:weighted.start()].strip()
+        changed = True
+
+    return cleaned if changed else tag
 
 
 def parse_tags(text: str) -> List[str]:

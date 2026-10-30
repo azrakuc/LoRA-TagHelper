@@ -4,7 +4,7 @@ from typing import Optional, List
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QFileDialog, QComboBox, QGroupBox, QFrame, QListWidget
+    QFileDialog, QComboBox, QGroupBox, QFrame, QListWidget, QMessageBox
 )
 
 from core.dataset import DatasetModel
@@ -72,9 +72,13 @@ class DatasetView(QWidget):
 
         self.combo_recent = QComboBox()
         self.combo_recent.setMinimumWidth(400)
-        self._update_recent_combo()
         self.combo_recent.activated.connect(self._on_recent_selected)
         recent_layout.addWidget(self.combo_recent)
+
+        self.btn_clear_recent = QPushButton("履歴を消去")
+        self.btn_clear_recent.clicked.connect(self._clear_recent_folders)
+        recent_layout.addWidget(self.btn_clear_recent)
+        self._update_recent_combo()
 
         recent_layout.addStretch()
         main_layout.addLayout(recent_layout)
@@ -120,6 +124,22 @@ class DatasetView(QWidget):
         self.combo_recent.addItem("-- 履歴から選択 --")
         for p in self.config_mgr.recent_folders:
             self.combo_recent.addItem(p)
+        self.btn_clear_recent.setEnabled(bool(self.config_mgr.recent_folders))
+
+    def _clear_recent_folders(self):
+        if not self.config_mgr.recent_folders:
+            return
+        answer = QMessageBox.question(
+            self,
+            "最近フォルダー履歴を消去",
+            "最近開いたフォルダーの一覧をすべて消去しますか？",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        self.config_mgr.clear_recent_folders()
+        self._update_recent_combo()
 
     def load_folder(self, folder_path: str):
         path = Path(folder_path)

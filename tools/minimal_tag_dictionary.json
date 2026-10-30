@@ -1,0 +1,212 @@
+{
+  "version": 1,
+  "updated_at": "2026-10-28T00:00:00Z",
+  "category_order": [
+    "body_count",
+    "hair",
+    "face",
+    "eyes",
+    "body_parts",
+    "headwear",
+    "tops",
+    "bottoms",
+    "onepiece",
+    "legwear",
+    "footwear",
+    "accessories",
+    "pose",
+    "other"
+  ],
+  "categories": {
+    "body_count": {
+      "label": "人数・性別",
+      "tags": [
+        "1girl",
+        "1boy",
+        "2girls",
+        "2boys",
+        "3girls",
+        "solo"
+      ]
+    },
+    "hair": {
+      "label": "髪",
+      "tags": [
+        "long hair",
+        "short hair",
+        "blonde hair",
+        "black hair",
+        "brown hair",
+        "pink hair",
+        "white hair",
+        "ponytail",
+        "twintails",
+        "ahoge",
+        "bangs"
+      ]
+    },
+    "face": {
+      "label": "顔・表情",
+      "tags": [
+        "smile",
+        "blush",
+        "open mouth",
+        "angry",
+        "sad",
+        "crying",
+        "laughing",
+        "grin",
+        "frown"
+      ]
+    },
+    "eyes": {
+      "label": "目",
+      "tags": [
+        "blue eyes",
+        "brown eyes",
+        "green eyes",
+        "red eyes",
+        "purple eyes",
+        "heterochromia",
+        "tareme",
+        "tsurime"
+      ]
+    },
+    "body_parts": {
+      "label": "体のパーツ",
+      "tags": [
+        "animal ears",
+        "cat ears",
+        "horns",
+        "tail",
+        "fangs",
+        "wings",
+        "navel",
+        "thighs",
+        "large breasts"
+      ]
+    },
+    "headwear": {
+      "label": "帽子・髪飾り",
+      "tags": [
+        "hat",
+        "cap",
+        "beret",
+        "headband",
+        "hair ribbon",
+        "hair bow",
+        "hairpin"
+      ]
+    },
+    "tops": {
+      "label": "上衣",
+      "tags": [
+        "shirt",
+        "white shirt",
+        "black shirt",
+        "jacket",
+        "sweater",
+        "hoodie",
+        "blouse",
+        "tank top",
+        "crop top"
+      ]
+    },
+    "bottoms": {
+      "label": "下衣",
+      "tags": [
+        "skirt",
+        "pleated skirt",
+        "shorts",
+        "pants",
+        "jeans",
+        "leggings"
+      ]
+    },
+    "onepiece": {
+      "label": "ワンピース・制服・水着",
+      "tags": [
+        "dress",
+        "school uniform",
+        "serafuku",
+        "sailor uniform",
+        "swimsuit",
+        "bikini",
+        "maid",
+        "kimono"
+      ]
+    },
+    "legwear": {
+      "label": "足元・脚部の衣装",
+      "tags": [
+        "socks",
+        "thighhighs",
+        "stockings",
+        "fishnets",
+        "leggings"
+      ]
+    },
+    "footwear": {
+      "label": "靴",
+      "tags": [
+        "boots",
+        "high heels",
+        "sneakers",
+        "sandals",
+        "shoes"
+      ]
+    },
+    "accessories": {
+      "label": "小物",
+      "tags": [
+        "gloves",
+        "necklace",
+        "earrings",
+        "bracelet",
+        "glasses",
+        "scarf",
+        "belt"
+      ]
+    },
+    "pose": {
+      "label": "姿勢・動作",
+      "tags": [
+        "standing",
+        "sitting",
+        "lying",
+        "kneeling",
+        "arms up",
+        "crossed arms",
+        "holding umbrella",
+        "looking at viewer"
+      ]
+    },
+    "other": {
+      "label": "その他",
+      "tags": [],
+      "position": "keep"
+    }
+  },
+  "aliases": {
+    "blonde_hair": "blonde hair",
+    "black_hair": "black hair",
+    "brown_hair": "brown hair",
+    "1girl ": "1girl",
+    "long_hair": "long hair",
+    "short_hair": "short hair",
+    "blue_eyes": "blue eyes",
+    "school_uniform": "school uniform",
+    "high_heels": "high heels"
+  },
+  "rules": {
+    "normalize": [
+      "lowercase",
+      "underscore_to_space",
+      "trim",
+      "collapse_spaces"
+    ],
+    "match_mode": "exact",
+    "duplicate_policy": "warn_and_keep_first",
+    "other_position": "keep"
+  }
+}

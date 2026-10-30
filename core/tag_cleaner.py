@@ -1,6 +1,6 @@
 from typing import List, Dict, Set, Any
 from .dataset import DatasetModel, ImageItem
-from .tag_parser import remove_exact_tag, deduplicate_tags, parse_tags
+from .tag_parser import remove_exact_tag, deduplicate_tags, parse_tags, strip_tag_weight
 
 
 class CheckTagSummary:
@@ -69,6 +69,18 @@ class TagCleaner:
 
         # 3 & 4: 削除前要チェックタグの検出と集計
         self.update_summaries(check_list)
+
+    def strip_weighted_tags(self) -> int:
+        """Normalize weighted prompt syntax in every loaded caption in memory."""
+        modified_count = 0
+        for item in self.dataset.items:
+            if not item.has_txt:
+                continue
+            normalized_tags = [strip_tag_weight(tag) for tag in item.current_tags]
+            if normalized_tags != item.current_tags:
+                item.current_tags = normalized_tags
+                modified_count += 1
+        return modified_count
 
     def update_summaries(self, check_before_delete_tags: List[str]) -> None:
         """現在の各画像のタグ状態から要チェックタグの集計を更新"""

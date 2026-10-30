@@ -1,67 +1,115 @@
 from typing import Optional, List
+from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QTableWidget, QTableWidgetItem, QHeaderView,
-    QSplitter, QTextBrowser, QTabWidget, QTreeWidget, QTreeWidgetItem
+    QSplitter, QTextBrowser, QTabWidget, QTreeWidget, QTreeWidgetItem,
+    QListWidget, QListWidgetItem, QMessageBox, QGroupBox
 )
 
 from core.history_manager import HistoryManager, HistoryRecord
 from core.dataset import DatasetModel
+from core.backup_manager import BackupManager
 
 
 class HistoryView(QWidget):
-    def __init__(self, history_mgr: HistoryManager, dataset: DatasetModel, parent=None):
+    restore_requested = Signal(str, str)
+
+    def __init__(
+        self,
+        history_mgr: HistoryManager,
+        dataset: DatasetModel,
+        backup_mgr: BackupManager,
+        parent=None,
+    ):
         super().__init__(parent)
         self.history_mgr = history_mgr
         self.dataset = dataset
+        self.backup_mgr = backup_mgr
         self.current_records: List[HistoryRecord] = []
+        self.current_project_path: Optional[str] = None
+        self.current_restore_points: List[Path] = []
 
         self._init_ui()
 
     def _init_ui(self):
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(12, 12, 12, 12)
-        main_layout.setSpacing(10)
+        main_layout.setSpacing(8)
 
-        # 検索・絞り込みフィルターバー
+        root_splitter = QSplitter(Qt.Horizontal)
+
+        project_box = QGroupBox("プロジェクト")
+        project_layout = QVBoxLayout(project_box)
+        self.list_projects = QListWidget()
+        self.list_projects.itemSelectionChanged.connect(self._on_project_selected)
+        project_layout.addWidget(self.list_projects)
+        root_splitter.addWidget(project_box)
+
+        detail_widget = QWidget()
+        detail_layout = QVBoxLayout(detail_widget)
+        detail_layout.setContentsMargins(0, 0, 0, 0)
+        detail_layout.setSpacing(8)
+
+        self.lbl_project_title = QLabel("プロジェクトを選択してください")
+        self.lbl_project_title.setStyleSheet("font-weight: bold; color: #60a5fa; font-size: 14px;")
+        self.lbl_project_title.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        detail_layout.addWidget(self.lbl_project_title)
+
+        restore_box = QGroupBox("復元ポイント")
+        restore_layout = QVBoxLayout(restore_box)
+        restore_layout.setSpacing(6)
+        self.table_restore_points = QTableWidget()
+        self.table_restore_points.setColumnCount(2)
+        self.table_restore_points.setHorizontalHeaderLabels(["保存日時", "対象txt"])
+        self.table_restore_points.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.table_restore_points.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.table_restore_points.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table_restore_points.setSelectionMode(QTableWidget.SingleSelection)
+        self.table_restore_points.itemSelectionChanged.connect(self._update_restore_button)
+        restore_layout.addWidget(self.table_restore_points)
+
+        restore_action_row = QHBoxLayout()
+        self.lbl_restore_help = QLabel("プロジェクトの実行時点を選択して復元します")
+        self.lbl_restore_help.setStyleSheet("color: #a1a1aa; font-size: 11px;")
+        restore_action_row.addWidget(self.lbl_restore_help, stretch=1)
+        self.btn_restore_point = QPushButton("選択したポイントへ復元")
+        self.btn_restore_point.setObjectName("warningBtn")
+        self.btn_restore_point.setEnabled(False)
+        self.btn_restore_point.clicked.connect(self._restore_selected_point)
+        restore_action_row.addWidget(self.btn_restore_point)
+        restore_layout.addLayout(restore_action_row)
+        detail_layout.addWidget(restore_box, stretch=2)
+
+        # 履歴検索は選択中プロジェクト内に限定する。
         filter_layout = QHBoxLayout()
-
-        lbl_filter_tag = QLabel("タグ検索:")
-        filter_layout.addWidget(lbl_filter_tag)
-
+        filter_layout.addWidget(QLabel("タグ:"))
         self.txt_search_tag = QLineEdit()
-        self.txt_search_tag.setPlaceholderText("削除タグ名で絞り込み...")
-        self.txt_search_tag.textChanged.connect(self.refresh_history)
+        self.txt_search_tag.setPlaceholderText("削除タグを絞り込み")
+        self.txt_search_tag.textChanged.connect(self._refresh_project_details)
         filter_layout.addWidget(self.txt_search_tag)
-
-        lbl_filter_file = QLabel("ファイル名:")
-        filter_layout.addWidget(lbl_filter_file)
-
+        filter_layout.addWidget(QLabel("ファイル:"))
         self.txt_search_file = QLineEdit()
-        self.txt_search_file.setPlaceholderText("画像ファイル名で絞り込み...")
-        self.txt_search_file.textChanged.connect(self.refresh_history)
+        self.txt_search_file.setPlaceholderText("ファイル名を絞り込み")
+        self.txt_search_file.textChanged.connect(self._refresh_project_details)
         filter_layout.addWidget(self.txt_search_file)
-
         btn_clear = QPushButton("クリア")
         btn_clear.clicked.connect(self._clear_filters)
         filter_layout.addWidget(btn_clear)
-
-        btn_refresh = QPushButton("🔄 更新")
+        btn_refresh = QPushButton("更新")
         btn_refresh.clicked.connect(self.refresh_history)
         filter_layout.addWidget(btn_refresh)
+        detail_layout.addLayout(filter_layout)
 
-        main_layout.addLayout(filter_layout)
+        self.tabs = QTabWidget()
 
-        # タブ（「履歴一覧」と「削除タグ別まとめ (要件13)」）
-        tabs = QTabWidget()
-
-        # ---- タブ1: 履歴一覧テーブル ----
+        # プロジェクト内の削除履歴
         tab1 = QWidget()
         tab1_layout = QVBoxLayout(tab1)
-        tab1_layout.setContentsMargins(0, 8, 0, 0)
+        tab1_layout.setContentsMargins(0, 4, 0, 0)
 
         splitter = QSplitter(Qt.Vertical)
 
@@ -87,12 +135,12 @@ class HistoryView(QWidget):
         splitter.setStretchFactor(1, 1)
 
         tab1_layout.addWidget(splitter)
-        tabs.addTab(tab1, "📋 履歴一覧")
+        self.tabs.addTab(tab1, "削除履歴")
 
-        # ---- タブ2: 削除タグ別まとめ（要件13: 削除後の確認） ----
+        # プロジェクト内の削除タグ別集計
         tab2 = QWidget()
         tab2_layout = QVBoxLayout(tab2)
-        tab2_layout.setContentsMargins(0, 8, 0, 0)
+        tab2_layout.setContentsMargins(0, 4, 0, 0)
 
         self.tree_summary = QTreeWidget()
         self.tree_summary.setHeaderLabels(["タグ名 / ファイル名", "確認状態", "削除日時", "削除前キャプション"])
@@ -102,79 +150,184 @@ class HistoryView(QWidget):
         self.tree_summary.header().setSectionResizeMode(3, QHeaderView.Stretch)
         tab2_layout.addWidget(self.tree_summary)
 
-        tabs.addTab(tab2, "🏷️ 削除タグ別まとめ (要件13)")
+        self.tabs.addTab(tab2, "タグ別まとめ")
 
-        main_layout.addWidget(tabs)
+        detail_layout.addWidget(self.tabs, stretch=3)
+        root_splitter.addWidget(detail_widget)
+        root_splitter.setStretchFactor(0, 1)
+        root_splitter.setStretchFactor(1, 4)
+        root_splitter.setSizes([250, 850])
+        main_layout.addWidget(root_splitter)
 
     def refresh_history(self):
-        """現在のフィルター条件で履歴を読み込み直して表示"""
-        folder_str = str(self.dataset.folder_path) if self.dataset.folder_path else None
+        """Show history only for the folder currently selected in the dataset tab."""
+        active_path = (
+            str(self.dataset.folder_path.resolve())
+            if self.dataset.folder_path and self.dataset.folder_path.is_dir()
+            else None
+        )
+        ordered_paths = [active_path] if active_path else []
+        self.list_projects.blockSignals(True)
+        self.list_projects.clear()
+        for path in ordered_paths:
+            records = self.history_mgr.get_project_records(path)
+            project_name = Path(path).name or path
+            item = QListWidgetItem(f"{project_name}  ({len(records)}件)")
+            item.setData(Qt.UserRole, path)
+            item.setToolTip(path)
+            self.list_projects.addItem(item)
+        self.list_projects.blockSignals(False)
+
+        if active_path:
+            self.list_projects.setCurrentRow(0)
+            self._load_project_details(active_path)
+        else:
+            self.current_project_path = None
+            self._clear_project_details()
+
+    def _on_project_selected(self):
+        item = self.list_projects.currentItem()
+        if item:
+            self._load_project_details(item.data(Qt.UserRole))
+
+    def _load_project_details(self, folder_path: str):
+        self.current_project_path = folder_path
+        records = self.history_mgr.get_project_records(folder_path)
         tag_query = self.txt_search_tag.text().strip()
         file_query = self.txt_search_file.text().strip()
+        records = [
+            record
+            for record in records
+            if (not tag_query or tag_query.casefold() in record.deleted_tag.casefold())
+            and (not file_query or file_query.casefold() in record.filename.casefold())
+        ]
+        self.current_records = list(reversed(records))
 
-        # データセットフォルダで絞り込み（該当なしの場合は全体）
-        records = self.history_mgr.filter_records(
-            folder_path=folder_str,
-            tag_query=tag_query,
-            file_query=file_query
+        all_records = self.history_mgr.get_project_records(folder_path)
+        self.lbl_project_title.setText(
+            f"{folder_path}    |    削除記録 {len(all_records)}件"
         )
-        self.current_records = list(reversed(records))  # 新しい順
+        self._populate_history_table()
+        self._populate_tag_summary(folder_path, tag_query, file_query)
+        self._populate_restore_points(Path(folder_path))
 
-        # テーブル更新
+    def _clear_project_details(self):
+        self.lbl_project_title.setText("プロジェクトを選択してください")
+        self.current_records = []
+        self.table_history.setRowCount(0)
+        self.tree_summary.clear()
+        self.browser_detail.clear()
+        self.table_restore_points.setRowCount(0)
+        self.current_restore_points = []
+        self.btn_restore_point.setEnabled(False)
+        self.lbl_restore_help.setText("このプロジェクトに復元ポイントはありません")
+
+    def _populate_history_table(self):
         self.table_history.blockSignals(True)
         self.table_history.setRowCount(len(self.current_records))
 
-        for row, r in enumerate(self.current_records):
-            item_date = QTableWidgetItem(r.timestamp)
-            item_file = QTableWidgetItem(r.filename)
-            item_tag = QTableWidgetItem(r.deleted_tag)
-            item_status = QTableWidgetItem("確認済" if r.is_checked else "未確認")
-            if r.is_checked:
-                item_status.setForeground(Qt.green)
-            else:
-                item_status.setForeground(Qt.yellow)
-            item_caption = QTableWidgetItem(r.before_caption)
-
-            self.table_history.setItem(row, 0, item_date)
-            self.table_history.setItem(row, 1, item_file)
-            self.table_history.setItem(row, 2, item_tag)
-            self.table_history.setItem(row, 3, item_status)
-            self.table_history.setItem(row, 4, item_caption)
+        for row, record in enumerate(self.current_records):
+            item_date = QTableWidgetItem(record.timestamp)
+            item_file = QTableWidgetItem(record.filename)
+            item_tag = QTableWidgetItem(record.deleted_tag)
+            item_status = QTableWidgetItem("確認済" if record.is_checked else "未確認")
+            item_status.setForeground(Qt.green if record.is_checked else Qt.yellow)
+            item_caption = QTableWidgetItem(record.before_caption)
+            for column, item in enumerate((item_date, item_file, item_tag, item_status, item_caption)):
+                self.table_history.setItem(row, column, item)
 
         self.table_history.blockSignals(False)
+        if self.current_records:
+            self.table_history.selectRow(0)
+        else:
+            self.browser_detail.clear()
 
-        # ツリー更新（要件13: 削除後の確認）
+    def _populate_tag_summary(self, folder_path: str, tag_query: str, file_query: str):
         self.tree_summary.clear()
-        grouped = self.history_mgr.get_deleted_tags_summary(folder_path=folder_str)
-
+        grouped = self.history_mgr.get_deleted_tags_summary(folder_path=folder_path)
         for tag, tag_records in grouped.items():
-            if tag_query and tag_query.lower() not in tag.lower():
+            if tag_query and tag_query.casefold() not in tag.casefold():
                 continue
-
-            tag_item = QTreeWidgetItem([f"🏷️ {tag} ({len(tag_records)} 件)", "", "", ""])
+            matching_records = [
+                record
+                for record in tag_records
+                if not file_query or file_query.casefold() in record.filename.casefold()
+            ]
+            if not matching_records:
+                continue
+            tag_item = QTreeWidgetItem([f"{tag} ({len(matching_records)}件)", "", "", ""])
             tag_item.setExpanded(True)
-            for r in tag_records:
-                if file_query and file_query.lower() not in r.filename.lower():
-                    continue
-                child = QTreeWidgetItem([
-                    r.filename,
-                    "確認済" if r.is_checked else "未確認",
-                    r.timestamp,
-                    r.before_caption
-                ])
-                if r.is_checked:
-                    child.setForeground(1, Qt.green)
-                else:
-                    child.setForeground(1, Qt.yellow)
+            for record in matching_records:
+                child = QTreeWidgetItem(
+                    [
+                        record.filename,
+                        "確認済" if record.is_checked else "未確認",
+                        record.timestamp,
+                        record.before_caption,
+                    ]
+                )
+                child.setForeground(1, Qt.green if record.is_checked else Qt.yellow)
                 tag_item.addChild(child)
+            self.tree_summary.addTopLevelItem(tag_item)
 
-            if tag_item.childCount() > 0:
-                self.tree_summary.addTopLevelItem(tag_item)
+    def _populate_restore_points(self, folder_path: Path):
+        self.current_restore_points = self.backup_mgr.list_backups(folder_path)
+        self.table_restore_points.blockSignals(True)
+        self.table_restore_points.setRowCount(len(self.current_restore_points))
+        for row, backup_path in enumerate(self.current_restore_points):
+            display_time = backup_path.name
+            try:
+                timestamp = datetime.strptime(backup_path.name, "%Y%m%d_%H%M%S_%f")
+                display_time = timestamp.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+            except ValueError:
+                pass
+            time_item = QTableWidgetItem(display_time)
+            time_item.setData(Qt.UserRole, str(backup_path))
+            file_count = len(list(backup_path.glob("*.txt")))
+            self.table_restore_points.setItem(row, 0, time_item)
+            self.table_restore_points.setItem(row, 1, QTableWidgetItem(f"{file_count}件"))
+        self.table_restore_points.blockSignals(False)
+
+        if self.current_restore_points:
+            self.table_restore_points.selectRow(0)
+            self.lbl_restore_help.setText(
+                f"{len(self.current_restore_points)}個の復元ポイント。復元前の状態も新しいポイントとして保存します。"
+            )
+        else:
+            self.lbl_restore_help.setText("このプロジェクトに復元ポイントはありません")
+        self._update_restore_button()
+
+    def _update_restore_button(self):
+        has_selection = bool(self.table_restore_points.selectionModel().selectedRows())
+        self.btn_restore_point.setEnabled(has_selection and bool(self.current_project_path))
+
+    def _restore_selected_point(self):
+        selected_rows = self.table_restore_points.selectionModel().selectedRows()
+        if not selected_rows or not self.current_project_path:
+            return
+        row = selected_rows[0].row()
+        backup_path = self.current_restore_points[row]
+        answer = QMessageBox.question(
+            self,
+            "復元の確認",
+            f"プロジェクト内のtxtを選択した復元ポイントへ戻します。\n\n"
+            f"プロジェクト: {self.current_project_path}\n"
+            f"復元ポイント: {backup_path.name}\n\n"
+            "現在のtxt状態も別の復元ポイントとして保存します。続行しますか？",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer == QMessageBox.Yes:
+            self.restore_requested.emit(self.current_project_path, str(backup_path))
+
+    def _refresh_project_details(self):
+        if self.current_project_path:
+            self._load_project_details(self.current_project_path)
 
     def _clear_filters(self):
         self.txt_search_tag.clear()
         self.txt_search_file.clear()
-        self.refresh_history()
+        self._refresh_project_details()
 
     def _on_row_selected(self):
         selected_rows = self.table_history.selectionModel().selectedRows()
@@ -182,15 +335,15 @@ class HistoryView(QWidget):
             return
 
         row = selected_rows[0].row()
-        r = self.current_records[row]
+        record = self.current_records[row]
 
         html = f"""
         <div style="line-height: 1.5;">
-            <b>日時:</b> {r.timestamp} &nbsp;|&nbsp; <b>ファイル:</b> {r.filename} &nbsp;|&nbsp; <b>削除タグ:</b> <span style="color: #ef4444; font-weight: bold;">{r.deleted_tag}</span> &nbsp;|&nbsp; <b>状態:</b> {"確認済" if r.is_checked else "未確認"}<br/>
+            <b>日時:</b> {record.timestamp} &nbsp;|&nbsp; <b>ファイル:</b> {record.filename} &nbsp;|&nbsp; <b>削除タグ:</b> <span style="color: #ef4444; font-weight: bold;">{record.deleted_tag}</span> &nbsp;|&nbsp; <b>状態:</b> {"確認済" if record.is_checked else "未確認"}<br/>
             <b>削除前キャプション:</b><br/>
-            <span style="color: #d4d4d8; background-color: #27272a; padding: 2px 6px; border-radius: 4px;">{r.before_caption}</span><br/>
+            <span style="color: #d4d4d8; background-color: #27272a; padding: 2px 6px; border-radius: 4px;">{record.before_caption}</span><br/>
             <b style="margin-top: 4px; display: inline-block;">削除後キャプション:</b><br/>
-            <span style="color: #6ee7b7; background-color: #27272a; padding: 2px 6px; border-radius: 4px;">{r.after_caption}</span>
+            <span style="color: #6ee7b7; background-color: #27272a; padding: 2px 6px; border-radius: 4px;">{record.after_caption}</span>
         </div>
         """
         self.browser_detail.setHtml(html)

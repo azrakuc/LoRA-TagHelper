@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 import unittest
-from core.tag_sorter import TagSorter
+from core.tag_sorter import TagSorter, parse_fixed_tag_positions
 from core.default_tag_dict import DEFAULT_GROUP_ORDER
 from core.dataset import DatasetModel, ImageItem
 import tempfile
@@ -93,6 +93,34 @@ class TestTagSorter(unittest.TestCase):
         tags = ["white background", "blonde hair", "school uniform"]
         sorted_tags = TagSorter.sort_caption_tags(tags, fixed_count=0)
         self.assertEqual(sorted_tags, ["blonde hair", "school uniform", "white background"])
+
+    def test_fixed_positions_override_category_order(self):
+        tags = ["trigger", "smile", "school uniform", "blonde hair"]
+        positions = parse_fixed_tag_positions("smile = 1")
+
+        sorted_tags = TagSorter.sort_caption_tags(
+            tags,
+            fixed_count=0,
+            group_order=DEFAULT_GROUP_ORDER,
+            fixed_positions=positions,
+        )
+
+        self.assertEqual(
+            sorted_tags,
+            ["smile", "blonde hair", "school uniform", "trigger"],
+        )
+
+    def test_fixed_count_can_change_result_from_same_source_order(self):
+        tags = ["1girl", "unknown tag", "blonde hair", "school uniform", "smile"]
+        first_result = TagSorter.sort_caption_tags(tags, fixed_count=1)
+        adjusted_result = TagSorter.sort_caption_tags(tags, fixed_count=3)
+
+        self.assertNotEqual(first_result, adjusted_result)
+        self.assertEqual(adjusted_result[:3], tags[:3])
+
+    def test_fixed_position_parser_rejects_duplicate_positions(self):
+        with self.assertRaises(ValueError):
+            parse_fixed_tag_positions("swimsuit = 3\nbikini = 3")
 
 
 if __name__ == "__main__":

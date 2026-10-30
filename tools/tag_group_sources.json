@@ -1,0 +1,66 @@
+{
+  "min_posts": 500,
+  "sources": [
+    {
+      "category": "hair",
+      "label": "髪",
+      "pages": [
+        "tag_group:hair_color",
+        "tag_group:hair_styles"
+      ]
+    },
+    {
+      "category": "eyes",
+      "label": "目",
+      "pages": [
+        "tag_group:eyes_tags"
+      ]
+    },
+    {
+      "category": "body_parts",
+      "label": "体のパーツ",
+      "pages": [
+        "tag_group:body_parts"
+      ]
+    },
+    {
+      "category": "attire",
+      "label": "衣装",
+      "pages": [
+        "tag_group:attire"
+      ]
+    },
+    {
+      "category": "expression",
+      "label": "表情",
+      "pages": [
+        "tag_group:face_tags"
+      ]
+    }
+  ],
+  "derived_categories": [
+    {
+      "category": "face",
+      "label": "顔パーツ",
+      "from_page": "tag_group:face_tags",
+      "overlap_page": "tag_group:body_parts",
+      "exclude_pages": [
+        "tag_group:eyes_tags"
+      ],
+      "include_tags": [
+        "eyebrows",
+        "eyelashes",
+        "forehead",
+        "forehead mark",
+        "beard",
+        "mustache",
+        "nose",
+        "lips",
+        "tongue",
+        "long tongue",
+        "fang"
+      ],
+      "insert_before": "body_parts"
+    }
+  ]
+}

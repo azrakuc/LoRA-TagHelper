@@ -53,6 +53,7 @@ class HistoryManager:
     def __init__(self, history_file: Optional[Path] = None):
         self.history_file: Path = history_file or DEFAULT_HISTORY_FILE
         self.records: List[HistoryRecord] = []
+        self.projects: Dict[str, Dict[str, str]] = {}
         self.load()
 
     def load(self) -> None:
@@ -60,23 +61,70 @@ class HistoryManager:
             try:
                 with open(self.history_file, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                    self.records = [HistoryRecord.from_dict(item) for item in data]
+                    if isinstance(data, list):
+                        self.records = [HistoryRecord.from_dict(item) for item in data]
+                        self.projects = {}
+                    elif isinstance(data, dict):
+                        raw_records = data.get("records", [])
+                        self.records = [
+                            HistoryRecord.from_dict(item)
+                            for item in raw_records
+                            if isinstance(item, dict)
+                        ]
+                        raw_projects = data.get("projects", [])
+                        self.projects = {
+                            str(Path(project["path"]).resolve()): project
+                            for project in raw_projects
+                            if isinstance(project, dict) and project.get("path")
+                        }
+                    else:
+                        raise ValueError("履歴JSONの形式が不正です")
             except Exception as e:
                 print(f"履歴読み込みエラー: {e}")
                 self.records = []
+                self.projects = {}
         else:
             self.records = []
+            self.projects = {}
 
     def save(self) -> None:
         try:
             self.history_file.parent.mkdir(parents=True, exist_ok=True)
             with open(self.history_file, "w", encoding="utf-8") as f:
-                json.dump([r.to_dict() for r in self.records], f, ensure_ascii=False, indent=2)
+                json.dump(
+                    {
+                        "version": 2,
+                        "projects": list(self.projects.values()),
+                        "records": [record.to_dict() for record in self.records],
+                    },
+                    f,
+                    ensure_ascii=False,
+                    indent=2,
+                )
         except Exception as e:
             print(f"履歴保存エラー: {e}")
 
+    def _ensure_project_registered(self, folder_path: str) -> bool:
+        normalized_path = str(Path(folder_path).resolve())
+        if normalized_path in self.projects:
+            self.projects[normalized_path]["last_opened_at"] = datetime.now().isoformat(timespec="seconds")
+            return True
+        now = datetime.now().isoformat(timespec="seconds")
+        self.projects[normalized_path] = {
+            "path": normalized_path,
+            "registered_at": now,
+            "last_opened_at": now,
+        }
+        return True
+
+    def register_project(self, folder_path: str) -> None:
+        if folder_path:
+            self._ensure_project_registered(folder_path)
+            self.save()
+
     def add_records(self, folder_path: str, records_data: List[Dict[str, Any]]) -> None:
         """複数の削除レコードを一括追加して保存"""
+        self._ensure_project_registered(folder_path)
         for data in records_data:
             record = HistoryRecord(
                 folder_path=folder_path,
@@ -107,6 +155,19 @@ class HistoryManager:
             file_q = file_query.lower().strip()
             results = [r for r in results if file_q in r.filename.lower()]
         return results
+
+    def get_project_folders(self) -> List[str]:
+        """Return unique normalized project folders represented by history records."""
+        folders = set(self.projects)
+        folders.update({
+            str(Path(record.folder_path).resolve())
+            for record in self.records
+            if record.folder_path
+        })
+        return sorted(folders, key=str.casefold)
+
+    def get_project_records(self, folder_path: str) -> List[HistoryRecord]:
+        return self.filter_records(folder_path=folder_path)
 
     def get_deleted_tags_summary(self, folder_path: Optional[str] = None) -> Dict[str, List[HistoryRecord]]:
         """削除されたタグごとにグループ化した要約を返す（要件13: 削除後の確認）"""

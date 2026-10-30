@@ -1,0 +1,217 @@
+{
+  "generated_at": "2026-10-28T15:57:51Z",
+  "source": "danbooru_tag_group_wiki",
+  "api_base": "https://danbooru.donmai.us",
+  "min_posts": 500,
+  "wiki_link_count": 1343,
+  "wiki_duplicate_count": 1,
+  "accepted_tag_count": 1076,
+  "counts_by_category": {
+    "hair": 176,
+    "eyes": 176,
+    "face": 9,
+    "body_parts": 94,
+    "attire": 494,
+    "expression": 127
+  },
+  "filtered_counts": {
+    "below_min_posts": 220,
+    "deprecated": 11,
+    "non_general": 4,
+    "not_found": 1
+  },
+  "duplicate_assignments": [
+    {
+      "tag": "hair over eyes",
+      "kept_category": "hair",
+      "skipped_category": "eyes"
+    },
+    {
+      "tag": "hair over one eye",
+      "kept_category": "hair",
+      "skipped_category": "eyes"
+    },
+    {
+      "tag": "eyelashes",
+      "kept_category": "eyes",
+      "skipped_category": "body_parts"
+    },
+    {
+      "tag": "glasses",
+      "kept_category": "eyes",
+      "skipped_category": "attire"
+    },
+    {
+      "tag": "closed eyes",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": "one eye closed",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": "rolling eyes",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": "squinting",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": "wince",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": "xd",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": ";3",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": "x3",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": ";p",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": ";<",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": ";o",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": "o o",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": "0 0",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": ". .",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": "^ ^",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": "> <",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": "@ @",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": "+ +",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": "= =",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": "<o> <o>",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": "constricted pupils",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": "cross-eyed",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": "wide-eyed",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": "staring",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    },
+    {
+      "tag": "makeup",
+      "kept_category": "eyes",
+      "skipped_category": "expression"
+    }
+  ],
+  "derived_categories": {
+    "face": {
+      "from_page": "tag_group:face_tags",
+      "overlap_page": "tag_group:body_parts",
+      "exclude_pages": [
+        "tag_group:eyes_tags"
+      ],
+      "candidate_count": 10
+    }
+  },
+  "wiki_pages": {
+    "hair": [
+      {
+        "title": "tag_group:hair_color",
+        "link_count": 28
+      },
+      {
+        "title": "tag_group:hair_styles",
+        "link_count": 195
+      }
+    ],
+    "eyes": [
+      {
+        "title": "tag_group:eyes_tags",
+        "link_count": 228
+      }
+    ],
+    "body_parts": [
+      {
+        "title": "tag_group:body_parts",
+        "link_count": 118
+      }
+    ],
+    "attire": [
+      {
+        "title": "tag_group:attire",
+        "link_count": 575
+      }
+    ],
+    "expression": [
+      {
+        "title": "tag_group:face_tags",
+        "link_count": 200
+      }
+    ]
+  },
+  "needs_manual_review": true
+}
