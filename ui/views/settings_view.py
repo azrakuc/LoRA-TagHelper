@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QListWidget, QListWidgetItem, QLineEdit, QFileDialog,
     QMessageBox, QGroupBox, QSplitter, QInputDialog, QFrame,
-    QTabWidget, QSpinBox, QComboBox, QPlainTextEdit
+    QTabWidget, QSpinBox, QComboBox, QPlainTextEdit, QCheckBox
 )
 
 from core.config_manager import ConfigManager
@@ -249,6 +249,19 @@ class TagSortSettingsWidget(QWidget):
         dictionary_layout.addWidget(self.lbl_dictionary_status)
         layout.addWidget(dictionary_box)
 
+        # 厳密モードチェックボックス（JSON辞書設定時のみ有効）
+        self.chk_strict_mode = QCheckBox(
+            "JSON辞書にないタグを 'その他' に送る（厳密モード）"
+        )
+        self.chk_strict_mode.setToolTip(
+            "有効にすると、JSON辞書に登録されていないタグを組み込み辞書やルール判定に"
+            "フォールバックさせず、強制的に 'その他' カテゴリへ送ります。\n"
+            "辞書の意図通りのカテゴリ順に整列したい場合に推奨します。"
+        )
+        self.chk_strict_mode.setStyleSheet("color: #d4d4d8; font-size: 12px; padding: 2px 0;")
+        self.chk_strict_mode.stateChanged.connect(self._on_strict_mode_changed)
+        layout.addWidget(self.chk_strict_mode)
+
         # メインスプリッター（左：グループ優先順位、右：グループ別カスタム辞書）
         self.legacy_controls_splitter = QSplitter(Qt.Horizontal)
         splitter = self.legacy_controls_splitter
@@ -315,6 +328,11 @@ class TagSortSettingsWidget(QWidget):
         self.dictionary_path_edit.setText(self.config_mgr.tag_dictionary_path)
         self._update_dictionary_status()
 
+        # 厳密モードの初期値を設定する（辞書が設定されている場合のみ有効化）
+        self.chk_strict_mode.blockSignals(True)
+        self.chk_strict_mode.setChecked(self.config_mgr.sort_strict_mode)
+        self.chk_strict_mode.blockSignals(False)
+
         self._populate_group_order(self.config_mgr.tag_group_order)
 
         # コンボボックスの構築
@@ -375,6 +393,8 @@ class TagSortSettingsWidget(QWidget):
         self.btn_move_group_down.setEnabled(True)
         self.btn_reset.setEnabled(True)
         self.custom_dictionary_box.setEnabled(not bool(path))
+        # 厳密モードは JSON辞書が設定されている場合のみ有効化する
+        self.chk_strict_mode.setEnabled(bool(path))
         if not path:
             self.lbl_dictionary_status.setStyleSheet("color: #a1a1aa; font-size: 11px;")
             self.lbl_dictionary_status.setText(
@@ -423,6 +443,9 @@ class TagSortSettingsWidget(QWidget):
 
     def _on_fixed_positions_changed(self):
         self.validate_fixed_positions()
+        self.changed.emit()
+
+    def _on_strict_mode_changed(self):
         self.changed.emit()
 
     def get_fixed_tag_positions(self) -> Dict[str, int]:
@@ -630,6 +653,7 @@ class SettingsView(QWidget):
         else:
             self.config_mgr.tag_group_order = self.sort_settings_tab.get_group_order()
             self.config_mgr.custom_tag_groups = self.sort_settings_tab.custom_groups_data
+        self.config_mgr.sort_strict_mode = self.sort_settings_tab.chk_strict_mode.isChecked()
         self.config_mgr.save()
         self._check_duplicates()
 

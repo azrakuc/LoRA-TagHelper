@@ -53,14 +53,21 @@ class TagSorter:
         tag: str,
         custom_dict: Optional[Dict[str, str]] = None,
         legacy_group_map: Optional[Dict[str, str]] = None,
+        strict_mode: bool = False,
     ) -> str:
         """
         タグの所属グループIDを判定して返す。
         優先順位:
         1. ユーザーカスタム辞書 (完全一致)
-        2. 組み込みDanbooru辞書 (完全一致)
-        3. ルールベース推定パターン (サフィックス/プレフィックス)
+        2. 組み込みDanbooru辞書 (完全一致) — strict_mode=True かつ custom_dict がある場合はスキップ
+        3. ルールベース推定パターン (サフィックス/プレフィックス) — 同上
         4. 該当なし -> 'other'
+
+        strict_mode:
+            True かつ custom_dict が渡されている場合、custom_dict に見つからないタグは
+            即座に 'other' を返し、組み込み辞書・ルール判定をスキップする。
+            JSON辞書設定時に組み込み辞書の意図しない分類が混ざる問題を防ぐ（SPEC §5, §8）。
+            False（デフォルト）は従来の動作と完全に同じ。
         """
         norm_tag = normalize_tag(tag)
         if not norm_tag:
@@ -73,6 +80,9 @@ class TagSorter:
             for k, grp in custom_dict.items():
                 if normalize_tag(k) == norm_tag:
                     return group_map.get(grp, grp)
+            # 厳密モード: custom_dict に見つからなければ即座に other を返す
+            if strict_mode:
+                return "other"
 
         # 2. 組み込みDanbooru辞書 (完全一致)
         if norm_tag in BUILTIN_TAG_DICT:
@@ -103,11 +113,23 @@ class TagSorter:
         custom_dict: Optional[Dict[str, str]] = None,
         legacy_group_map: Optional[Dict[str, str]] = None,
         fixed_positions: Optional[Dict[str, int]] = None,
+        tag_dict_index: Optional[Dict[str, int]] = None,
+        strict_mode: bool = False,
     ) -> List[str]:
         """
         タグリストを指定されたルールで自動整列。
         - 先頭 fixed_count 個は固定
-        - 残りのタグを group_order の優先順でバケット分類（元の相対順序を維持）
+        - 残りのタグを group_order の優先順でバケット分類
+
+        tag_dict_index:
+            辞書の tags 配列内ゼロ始まりインデックス { 正規化済みタグ -> int }。
+            渡された場合、各バケット内をこのインデックス昇順でソートする。
+            辞書未登録タグは float('inf') 扱いでバケット末尾に送る。
+            None（デフォルト）の場合は元の入力順維持（従来互換）。
+
+        strict_mode:
+            True の場合、custom_dict にないタグを組み込み辞書へフォールバックせず
+            other へ送る。False（デフォルト）は従来動作と同じ。
         """
         if not tags:
             return []
@@ -138,16 +160,24 @@ class TagSorter:
         buckets: Dict[str, List[str]] = {g: [] for g in effective_order}
 
         for tag in target_tags:
-            group = cls.get_tag_group(tag, custom_dict, legacy_group_map)
+            group = cls.get_tag_group(tag, custom_dict, legacy_group_map, strict_mode)
             if group in buckets:
                 buckets[group].append(tag)
             else:
                 buckets["other"].append(tag)
 
-        # 指定順序で結合
+        # 指定順序で結合（tag_dict_index が渡されている場合はバケット内をインデックス昇順にソート）
         sorted_remaining: List[str] = []
         for g in effective_order:
-            sorted_remaining.extend(buckets[g])
+            bucket = buckets[g]
+            if tag_dict_index is not None:
+                # 辞書登録タグはインデックス順、未登録タグは inf 扱いでバケット末尾へ。
+                # 同じインデックス同士は元の入力順を維持する（enumerate で安定ソート）。
+                bucket = sorted(
+                    bucket,
+                    key=lambda t: tag_dict_index.get(normalize_tag(t), float("inf")),
+                )
+            sorted_remaining.extend(bucket)
 
         result = fixed_tags + sorted_remaining
         inserted_by_position: Dict[int, int] = {}
@@ -167,6 +197,8 @@ class TagSorter:
         legacy_group_map: Optional[Dict[str, str]] = None,
         fixed_positions: Optional[Dict[str, int]] = None,
         source_tags_by_path: Optional[Dict[str, List[str]]] = None,
+        tag_dict_index: Optional[Dict[str, int]] = None,
+        strict_mode: bool = False,
     ) -> int:
         """
         データセット内の全画像のタグを一括ソート。
@@ -183,6 +215,8 @@ class TagSorter:
                 custom_dict=custom_dict,
                 legacy_group_map=legacy_group_map,
                 fixed_positions=fixed_positions,
+                tag_dict_index=tag_dict_index,
+                strict_mode=strict_mode,
             )
             if new_tags != item.current_tags:
                 item.current_tags = new_tags

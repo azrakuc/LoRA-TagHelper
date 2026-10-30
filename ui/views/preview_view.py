@@ -424,6 +424,12 @@ class PreviewView(QWidget):
             fixed_positions = (
                 self.config_mgr.get_fixed_tag_positions() if self.config_mgr else None
             )
+            tag_dict_index = (
+                self.config_mgr.get_tag_dictionary_index() if self.config_mgr else None
+            )
+            strict_mode = (
+                self.config_mgr.sort_strict_mode if self.config_mgr else False
+            )
         except Exception as error:
             QMessageBox.critical(self, "辞書読み込みエラー", f"タグ辞書を読み込めませんでした:\n{error}")
             return
@@ -446,6 +452,8 @@ class PreviewView(QWidget):
             legacy_group_map=legacy_group_map,
             fixed_positions=fixed_positions,
             source_tags_by_path=source_tags_by_path,
+            tag_dict_index=tag_dict_index,
+            strict_mode=strict_mode,
         )
         for item in self.dataset.items:
             self._last_sorted_tags[str(item.image_path)] = list(item.current_tags)

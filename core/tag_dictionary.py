@@ -151,6 +151,55 @@ def build_custom_tag_dict(dictionary: Dict[str, Any]) -> Dict[str, str]:
     return result
 
 
+
+
+def build_tag_dict_index(dictionary):
+    # type: (dict) -> dict
+    """categories.<id>.tags \u914d\u5217\u5185\u306e\u30bc\u30ed\u59cb\u307e\u308a\u30a4\u30f3\u30c7\u30c3\u30af\u30b9\u3092\u8fd4\u3059\u3002
+
+    \u30a2\u30d7\u30ea\u7528\u8f9e\u66f8\u306e tags \u914d\u5217\u306f\u30b5\u30d6\u30ab\u30c6\u30b4\u30ea\u9806\u306b\u9023\u7d50\u3055\u308c\u305f\u5e73\u5766\u306a\u914d\u5217\u3067\u3042\u308b\u305f\u3081\u3001
+    \u3053\u306e\u914d\u5217\u5185\u30a4\u30f3\u30c7\u30c3\u30af\u30b9\u3092\u30d0\u30b1\u30c3\u30c8\u5185\u30bd\u30fc\u30c8\u30ad\u30fc\u3068\u3057\u3066\u4f7f\u3046\u3053\u3068\u3067\u3001
+    \u30b5\u30d6\u30ab\u30c6\u30b4\u30ea\u9806\u306e\u6574\u5217\u304c\u81ea\u7136\u306b\u5b9f\u73fe\u3055\u308c\u308b\uff08SPEC_v0_4.md SS4.4.1, SS6.4\uff09\u3002
+
+    \u623b\u308a\u5024: { \u6b63\u898f\u5316\u6e08\u307f\u30bf\u30b0 -> tags \u914d\u5217\u5185\u30a4\u30f3\u30c7\u30c3\u30af\u30b9 (0\u59cb\u307e\u308a) }
+    \u8f9e\u66f8\u306b\u767b\u9332\u3055\u308c\u3066\u3044\u306a\u3044\u30bf\u30b0\u306f\u542b\u307e\u306a\u3044\u3002
+    aliases \u306e\u5225\u540d\u306f\u6b63\u898f\u30bf\u30b0\u306e\u30a4\u30f3\u30c7\u30c3\u30af\u30b9\u3068\u540c\u3058\u5024\u3067\u30de\u30c3\u30d4\u30f3\u30b0\u3059\u308b\u3002
+    subcategories \u30ad\u30fc\u306e\u6709\u7121\u306b\u304b\u304b\u308f\u3089\u305a\u52d5\u4f5c\u3059\u308b\uff08tags \u914d\u5217\u306e\u307f\u53c2\u7167\uff09\u3002
+    """
+    result = {}
+    categories = dictionary.get("categories", {})
+    category_order = dictionary.get("category_order", list(categories.keys()))
+
+    # \u5927\u5206\u985e\u3092 category_order \u306e\u9806\u306b\u8d70\u67fb\u3057\u3001\u5404\u30bf\u30b0\u306b\u5927\u5206\u985e\u5185\u306e\u30bc\u30ed\u59cb\u307e\u308a\u30a4\u30f3\u30c7\u30c3\u30af\u30b9\u3092\u4ed8\u4e0e\u3059\u308b\u3002
+    # \u30a4\u30f3\u30c7\u30c3\u30af\u30b9\u306f\u30ab\u30c6\u30b4\u30ea\u3092\u307e\u305f\u304c\u305a\u72ec\u7acb\u3057\u3066\u3044\u308b\u305f\u3081\u3001\u30d0\u30b1\u30c3\u30c8\u5185\u3067\u306e\u6bd4\u8f03\u306b\u306e\u307f\u4f7f\u308f\u308c\u308b\u3002
+    for category_id in category_order:
+        category_data = categories.get(category_id)
+        if not isinstance(category_data, dict):
+            continue
+        for idx, tag in enumerate(category_data.get("tags", [])):
+            if not isinstance(tag, str):
+                continue
+            normalized = normalize_tag(tag)
+            if normalized and normalized not in result:
+                result[normalized] = idx
+
+    # aliases \u306e\u5225\u540d\u3082\u6b63\u898f\u30bf\u30b0\u306e\u30a4\u30f3\u30c7\u30c3\u30af\u30b9\u3068\u540c\u3058\u5024\u306b\u30de\u30c3\u30d4\u30f3\u30b0\u3059\u308b\u3002
+    aliases = dictionary.get("aliases", {})
+    for alias_key, alias_value in aliases.items():
+        if not isinstance(alias_key, str) or not isinstance(alias_value, str):
+            continue
+        normalized_key = normalize_tag(alias_key)
+        normalized_value = normalize_tag(alias_value)
+        if not normalized_key or not normalized_value:
+            continue
+        if normalized_key in result:
+            continue
+        target_index = result.get(normalized_value)
+        if target_index is not None:
+            result[normalized_key] = target_index
+
+    return result
+
 __all__ = [
     "normalize_tag",
     "load_tag_dictionary",
@@ -158,4 +207,5 @@ __all__ = [
     "build_group_order",
     "build_legacy_group_map",
     "build_custom_tag_dict",
+    "build_tag_dict_index",
 ]

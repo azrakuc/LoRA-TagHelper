@@ -9,6 +9,7 @@ from .tag_dictionary import (
     build_custom_tag_dict,
     build_group_order,
     build_legacy_group_map,
+    build_tag_dict_index,
     normalize_tag,
 )
 
@@ -247,6 +248,35 @@ class ConfigManager:
             return {}
         dictionary = self.load_tag_dictionary_data()
         return build_legacy_group_map(dictionary) if dictionary else {}
+
+    @property
+    def sort_strict_mode(self) -> bool:
+        """JSON辞書設定時の厳密モード。
+
+        True のとき、辞書に未登録のタグを組み込みDanbooru辞書やルールベース判定へ
+        フォールバックさせず、強制的に 'other' へ送る（SPEC_v0_4.md §5, §8）。
+        デフォルト False（既存設定ファイルにキーがない場合も False として扱う）。
+        """
+        return bool(self.config.get("sort_strict_mode", False))
+
+    @sort_strict_mode.setter
+    def sort_strict_mode(self, value: bool) -> None:
+        self.config["sort_strict_mode"] = bool(value)
+
+    def get_tag_dictionary_index(self) -> "Optional[Dict[str, int]]":
+        """JSON辞書設定時にタグ→辞書インデックスの辞書を返す。未設定時は None。
+
+        バケット内ソートキーとして使用し、サブカテゴリ順の整列を実現する
+        （SPEC_v0_4.md §4.4.1, §6.4, §8）。
+        """
+        from typing import Optional  # noqa: F401 — ローカルインポートで循環を避ける
+        path = self.tag_dictionary_path
+        if not path:
+            return None
+        dictionary = self.load_tag_dictionary_data()
+        if not dictionary:
+            return None
+        return build_tag_dict_index(dictionary)
 
     def get_duplicate_tags(self) -> List[str]:
         """両方のリストに重複登録されているタグ一覧を返す"""
