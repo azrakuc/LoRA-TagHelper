@@ -25,13 +25,30 @@ share/python-wheels/
 .installed.cfg
 *.egg
 
-# Backups & History (Dataset-specific)
-.lora_taghelper_backups/
+# Backups & History (Dataset-specific & dictionary backups)
+**/.lora_taghelper_backups/
+*.bak
 history.json
+
+# User config & local environment paths
+config.json
+
+# External dictionaries (Large files, user supplied)
+*.csv
+output/*.csv
+data/*.csv
+
+# Dictionary generation intermediate review logs
+output/*.review.json
 
 # IDE
 .vscode/
 .idea/
+
+# OS temporary files
+Thumbs.db
+desktop.ini
+*.tmp
 
 # Samples
 sample_dataset/

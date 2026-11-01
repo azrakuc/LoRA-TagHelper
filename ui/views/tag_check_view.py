@@ -14,6 +14,7 @@ from core.tag_parser import parse_tags, format_tags
 from core.backup_manager import BackupManager
 from core.history_manager import HistoryManager
 from ui.widgets.thumbnail_grid import ThumbnailGrid
+from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from ui.views.image_detail_view import ImageDetailDialog
 
 
@@ -172,7 +173,7 @@ class TagCheckView(QWidget):
         lbl_add_title.setStyleSheet("font-weight: bold; color: #34d399; font-size: 12px;")
         add_tag_layout.addWidget(lbl_add_title)
 
-        self.txt_add_tag = QLineEdit()
+        self.txt_add_tag = TagAutocompleteLineEdit()
         self.txt_add_tag.setPlaceholderText("追加するタグを入力 (カンマ区切り可)...")
         self.txt_add_tag.returnPressed.connect(self._action_add_tags)
         add_tag_layout.addWidget(self.txt_add_tag)
@@ -418,7 +419,7 @@ class TagCheckView(QWidget):
                 self,
                 "タグ追加完了",
                 f"選択された {modified_count} 枚の画像にタグを追加しました:\n「{tags_text}」\n\n"
-                "※ 変更内容は「3. プレビュー & 保存」タブから確定して保存できます。"
+                "※ 変更内容は「3. タグソート・保存」タブから確定して保存できます。"
             )
         else:
             QMessageBox.information(

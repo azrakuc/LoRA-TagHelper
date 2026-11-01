@@ -1,5 +1,7 @@
 from pathlib import Path
 from typing import Optional, Callable, Dict, List
+from html import escape
+from collections import OrderedDict
 from PIL import Image
 
 from PySide6.QtCore import Qt, Signal, QSize
@@ -18,6 +20,8 @@ class ThumbnailCard(QFrame):
     checked_changed = Signal(object, bool)  # (self, is_checked) - 確認状態
     selection_changed = Signal(object, bool)  # (self, is_selected) - 操作対象選択
     zoom_requested = Signal(object)   # self
+    _pixmap_cache = OrderedDict()
+    _pixmap_cache_limit = 256
 
     def __init__(self, item: ImageItem, target_tag: str = "", thumb_size: int = 140, parent=None):
         super().__init__(parent)
@@ -103,6 +107,13 @@ class ThumbnailCard(QFrame):
             return
 
         try:
+            stat = self.item.image_path.stat()
+            cache_key = (str(self.item.image_path), self.thumb_size, stat.st_mtime_ns, stat.st_size)
+            cached_pixmap = self._pixmap_cache.get(cache_key)
+            if cached_pixmap is not None:
+                self._pixmap_cache.move_to_end(cache_key)
+                self.img_label.setPixmap(cached_pixmap)
+                return
             with Image.open(self.item.image_path) as img:
                 img.thumbnail((self.thumb_size * 2, self.thumb_size * 2))
                 if img.mode != "RGBA":
@@ -114,15 +125,27 @@ class ThumbnailCard(QFrame):
                     self.thumb_size, self.thumb_size,
                     Qt.KeepAspectRatio, Qt.SmoothTransformation
                 )
+                self._pixmap_cache[cache_key] = scaled_pixmap
+                self._pixmap_cache.move_to_end(cache_key)
+                while len(self._pixmap_cache) > self._pixmap_cache_limit:
+                    self._pixmap_cache.popitem(last=False)
                 self.img_label.setPixmap(scaled_pixmap)
         except Exception as e:
             self.img_label.setText("Error")
 
     def update_tooltip(self):
         caption_preview = self.item.current_caption if self.item.current_caption else "(キャプションなし)"
-        if len(caption_preview) > 150:
-            caption_preview = caption_preview[:150] + "..."
-        tooltip_text = f"ファイル: {self.item.filename}\nキャプション: {caption_preview}"
+        if len(caption_preview) > 120:
+            caption_preview = caption_preview[:120] + "..."
+        tooltip_text = (
+            "<div style='background-color:#f4f4f5; color:#18181b; "
+            "border:1px solid #a1a1aa; border-radius:4px; padding:8px; "
+            "width:340px; white-space:normal;'>"
+            f"<b>{escape(self.item.filename)}</b><br/>"
+            "<span style='color:#52525b;'>現在のキャプション:</span><br/>"
+            f"{escape(caption_preview)}"
+            "</div>"
+        )
         self.setToolTip(tooltip_text)
         self.name_label.setToolTip(tooltip_text)
 
@@ -209,6 +232,8 @@ class ThumbnailGrid(QScrollArea):
         self.thumb_size = thumb_size
         self.cards: List[ThumbnailCard] = []
         self.selected_card: Optional[ThumbnailCard] = None
+        self._items_signature = None
+        self._target_tag = ""
 
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
@@ -225,7 +250,25 @@ class ThumbnailGrid(QScrollArea):
         self.setWidget(self.container)
 
     def set_items(self, items: List[ImageItem], target_tag: str = ""):
+        signature = (target_tag, tuple(str(item.image_path) for item in items))
+        if signature == self._items_signature and len(self.cards) == len(items):
+            for card, item in zip(self.cards, items):
+                card.item = item
+                card.target_tag = target_tag
+                card.name_label.setText(item.filename)
+                card.chk_confirm.blockSignals(True)
+                card.chk_confirm.setChecked(item.is_checked)
+                card.chk_confirm.blockSignals(False)
+                card.update_style()
+                card.update_tooltip()
+            if self.selected_card:
+                self.item_selected.emit(self.selected_card.item)
+            self.action_selection_changed.emit()
+            return
+
         self.clear()
+        self._items_signature = signature
+        self._target_tag = target_tag
         cols = max(1, self.viewport().width() // (self.thumb_size + 40))
 
         for idx, item in enumerate(items):
@@ -253,6 +296,8 @@ class ThumbnailGrid(QScrollArea):
             card.deleteLater()
         self.cards.clear()
         self.selected_card = None
+        self._items_signature = None
+        self._target_tag = ""
 
     def _select_card(self, card: ThumbnailCard):
         if self.selected_card:

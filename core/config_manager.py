@@ -37,7 +37,8 @@ DEFAULT_CONFIG = {
     "ui_settings": {
         "thumbnail_size": 160,
         "theme": "dark",
-        "auto_clean_on_load": True
+        "auto_clean_on_load": True,
+        "external_editor_path": ""
     },
     "fixed_tag_count": 1,
     "tag_group_order": DEFAULT_GROUP_ORDER,
@@ -112,6 +113,16 @@ class ConfigManager:
     @property
     def ui_settings(self) -> Dict[str, Any]:
         return self.config.get("ui_settings", {})
+
+    @property
+    def external_editor_path(self) -> str:
+        return str(self.ui_settings.get("external_editor_path", "") or "")
+
+    @external_editor_path.setter
+    def external_editor_path(self, path: str) -> None:
+        settings = dict(self.ui_settings)
+        settings["external_editor_path"] = str(path or "").strip()
+        self.config["ui_settings"] = settings
 
     @property
     def fixed_tag_count(self) -> int:

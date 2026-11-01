@@ -1,0 +1,44 @@
+{
+  "always_delete_tags": [
+    "masterpiece",
+    "best quality"
+  ],
+  "check_before_delete_tags": [
+    "1girl",
+    "solo",
+    "smile",
+    "sitting"
+  ],
+  "recent_folders": [],
+  "ui_settings": {
+    "thumbnail_size": 160,
+    "theme": "dark",
+    "auto_clean_on_load": false,
+    "external_editor_path": ""
+  },
+  "fixed_tag_count": 1,
+  "tag_group_order": [
+    "face_hair",
+    "clothing",
+    "pose_action",
+    "expression",
+    "background_scene",
+    "other"
+  ],
+  "custom_tag_groups": {},
+  "tag_dictionary_path": "output/tag_dictionary_refined.json",
+  "tag_dictionary_mode": "json",
+  "tag_dictionary_group_order": [
+    "subject",
+    "appearance",
+    "attire",
+    "expression",
+    "action",
+    "scene",
+    "other"
+  ],
+  "other_position": "keep",
+  "fixed_tag_positions": {},
+  "sort_strict_mode": false
+}
+

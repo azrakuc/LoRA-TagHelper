@@ -1,7 +1,9 @@
 from pathlib import Path
 from typing import List, Optional
+from html import escape
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QTableWidget, QTableWidgetItem, QHeaderView, QSplitter,
@@ -13,8 +15,9 @@ from core.dataset import DatasetModel, ImageItem
 from core.backup_manager import BackupManager
 from core.config_manager import ConfigManager
 from core.default_tag_dict import DEFAULT_GROUP_ORDER, DEFAULT_TAG_GROUPS
-from core.tag_dictionary import build_group_order
+from core.tag_dictionary import build_group_order, normalize_tag
 from core.tag_sorter import TagSorter
+from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
 
 
 class PreviewView(QWidget):
@@ -35,6 +38,8 @@ class PreviewView(QWidget):
         self.visible_items: List[ImageItem] = []
         self._sort_source_tags: dict[str, List[str]] = {}
         self._last_sorted_tags: dict[str, List[str]] = {}
+        self._current_diff_item: Optional[ImageItem] = None
+        self._visible_paths: List[str] = []
 
         self._init_ui()
 
@@ -95,6 +100,7 @@ class PreviewView(QWidget):
         self.list_category_order.setFixedHeight(46)
         self.list_category_order.setSelectionMode(QListWidget.SingleSelection)
         self.list_category_order.setToolTip("カテゴリを選択し、矢印ボタンでソート順を変更します")
+        self.list_category_order.itemSelectionChanged.connect(self._refresh_current_diff)
         category_order_row.addWidget(self.list_category_order, stretch=1)
 
         self.btn_category_up = QPushButton("↑")
@@ -151,9 +157,28 @@ class PreviewView(QWidget):
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(6)
 
+        diff_title_row = QHBoxLayout()
         lbl_diff_title = QLabel("キャプション差分 (Diff)")
         lbl_diff_title.setStyleSheet("font-weight: bold; color: #e4e4e7;")
-        right_layout.addWidget(lbl_diff_title)
+        diff_title_row.addWidget(lbl_diff_title)
+        self.lbl_highlight_hint = QLabel("カテゴリ順を選択すると該当タグを黄色枠で表示")
+        self.lbl_highlight_hint.setStyleSheet("color: #a1a1aa; font-size: 11px;")
+        diff_title_row.addWidget(self.lbl_highlight_hint)
+        diff_title_row.addStretch(1)
+        self.btn_edit_dictionary = QPushButton("✏ 辞書を編集")
+        self.btn_edit_dictionary.setObjectName("primaryBtn")
+        self.btn_edit_dictionary.clicked.connect(self._open_dictionary_editor)
+        diff_title_row.addWidget(self.btn_edit_dictionary)
+        right_layout.addLayout(diff_title_row)
+
+        self.lbl_image_preview = QLabel("画像を選択してください")
+        self.lbl_image_preview.setAlignment(Qt.AlignCenter)
+        self.lbl_image_preview.setFixedSize(180, 130)
+        self.lbl_image_preview.setStyleSheet(
+            "background-color: #141418; color: #a1a1aa; "
+            "border: 1px solid #3f3f46; border-radius: 4px;"
+        )
+        right_layout.addWidget(self.lbl_image_preview, alignment=Qt.AlignLeft)
 
         self.browser_diff = QTextBrowser()
         self.browser_diff.setStyleSheet("font-family: Consolas, monospace; font-size: 13px; background-color: #141418;")
@@ -259,6 +284,13 @@ class PreviewView(QWidget):
 
     def refresh_preview(self):
         """Show every dataset file while keeping the save list limited to changes."""
+        selected_rows = self.table_files.selectionModel().selectedRows()
+        selected_path = None
+        if selected_rows:
+            selected_item = self.table_files.item(selected_rows[0].row(), 0)
+            if selected_item:
+                selected_path = selected_item.data(Qt.UserRole)
+
         self.visible_items = list(self.dataset.items)
         self.modified_items = [
             item for item in self.dataset.items
@@ -276,31 +308,51 @@ class PreviewView(QWidget):
         )
         self.btn_save.setEnabled(len(self.modified_items) > 0)
 
-        # テーブル更新
+        paths = [str(item.image_path) for item in self.visible_items]
+        rebuild_table = paths != self._visible_paths
         self.table_files.blockSignals(True)
-        self.table_files.setRowCount(len(self.visible_items))
+        if rebuild_table:
+            self.table_files.setRowCount(len(self.visible_items))
 
         for row, item in enumerate(self.visible_items):
-            item_name = QTableWidgetItem(item.filename)
-            item_orig = QTableWidgetItem(str(len(item.original_tags)))
+            item_name = self.table_files.item(row, 0) if not rebuild_table else None
+            item_orig = self.table_files.item(row, 1) if not rebuild_table else None
+            item_current = self.table_files.item(row, 2) if not rebuild_table else None
+            item_state = self.table_files.item(row, 3) if not rebuild_table else None
+            if item_name is None:
+                item_name = QTableWidgetItem()
+                item_orig = QTableWidgetItem()
+                item_current = QTableWidgetItem()
+                item_state = QTableWidgetItem()
+                self.table_files.setItem(row, 0, item_name)
+                self.table_files.setItem(row, 1, item_orig)
+                self.table_files.setItem(row, 2, item_current)
+                self.table_files.setItem(row, 3, item_state)
+
+            item_name.setText(item.filename)
+            item_name.setData(Qt.UserRole, str(item.image_path))
+            item_orig.setText(str(len(item.original_tags)))
             item_orig.setTextAlignment(Qt.AlignCenter)
-            item_current = QTableWidgetItem(str(len(item.current_tags)))
+            item_current.setText(str(len(item.current_tags)))
             item_current.setTextAlignment(Qt.AlignCenter)
-            item_state = QTableWidgetItem("変更あり" if item.is_modified else "未変更")
+            item_state.setText("変更あり" if item.is_modified else "未変更")
             item_state.setTextAlignment(Qt.AlignCenter)
             item_state.setForeground(Qt.green if item.is_modified else Qt.gray)
 
-            self.table_files.setItem(row, 0, item_name)
-            self.table_files.setItem(row, 1, item_orig)
-            self.table_files.setItem(row, 2, item_current)
-            self.table_files.setItem(row, 3, item_state)
-
         self.table_files.blockSignals(False)
+        self._visible_paths = paths
 
         if self.visible_items:
-            self.table_files.selectRow(0)
-            self._render_diff(self.visible_items[0])
+            selected_row = next(
+                (index for index, item in enumerate(self.visible_items)
+                 if str(item.image_path) == selected_path),
+                0,
+            )
+            self.table_files.selectRow(selected_row)
+            self._render_diff(self.visible_items[selected_row])
         else:
+            self._current_diff_item = None
+            self._show_image_preview(None)
             self.browser_diff.setHtml("<p style='color: #a1a1aa;'>画像フォルダーを読み込んでください。</p>")
 
     def reset_for_dataset(self):
@@ -320,8 +372,62 @@ class PreviewView(QWidget):
 
     def _render_diff(self, item: ImageItem):
         """変更前後のキャプション差分をHTMLハイライト表示"""
+        self._current_diff_item = item
+        self._show_image_preview(item)
         orig_tags_set = set(item.original_tags)
         new_tags_set = set(item.current_tags)
+
+        selected_category = self._selected_category()
+        custom_dict = self.config_mgr.get_tag_dictionary_custom_dict() if self.config_mgr else None
+        normalized_custom_dict = {
+            normalize_tag(tag): group
+            for tag, group in (custom_dict or {}).items()
+        }
+        legacy_group_map = self.config_mgr.get_tag_dictionary_legacy_group_map() if self.config_mgr else None
+        strict_mode = self.config_mgr.sort_strict_mode if self.config_mgr else False
+
+        def category_for_tag(tag: str) -> str:
+            normalized = normalize_tag(tag)
+            if normalized_custom_dict:
+                group = normalized_custom_dict.get(normalized)
+                if group is not None:
+                    return legacy_group_map.get(group, group) if legacy_group_map else group
+                if strict_mode:
+                    return "other"
+            return TagSorter.get_tag_group(
+                tag, legacy_group_map=legacy_group_map, strict_mode=False
+            )
+
+        tag_groups = {}
+        if selected_category:
+            for tag in set(item.original_tags + item.current_tags):
+                tag_groups[normalize_tag(tag)] = category_for_tag(tag)
+        matching_tags = [
+            tag for tag in item.current_tags
+            if selected_category and tag_groups.get(normalize_tag(tag)) == selected_category
+        ]
+        if selected_category:
+            selected_item = self.list_category_order.currentItem()
+            category_label = selected_item.text().split(". ", 1)[-1] if selected_item else selected_category
+            self.lbl_highlight_hint.setText(
+                f"{escape(category_label)}: {len(matching_tags)} タグを黄色で強調"
+                if matching_tags else f"{escape(category_label)}: 該当タグなし"
+            )
+        else:
+            self.lbl_highlight_hint.setText("カテゴリ順を選択すると該当タグを黄色で強調")
+
+        def render_tag(tag: str, change: str = "") -> str:
+            safe_tag = escape(tag)
+            group = tag_groups.get(normalize_tag(tag)) if selected_category else None
+            if change == "deleted":
+                style = "background-color: #7f1d1d; color: #fca5a5; text-decoration: line-through;"
+            elif change == "added":
+                style = "background-color: #064e3b; color: #6ee7b7;"
+            else:
+                style = "color: #d4d4d8;"
+            if selected_category and group == selected_category:
+                style = "background-color: #854d0e; color: #fef08a; font-weight: bold; text-decoration: underline;"
+            return f"<span style='{style} padding: 2px 4px; border-radius: 3px;'>{safe_tag}</span>"
 
         # 削除されたタグ
         deleted = [t for t in item.original_tags if t not in new_tags_set]
@@ -330,19 +436,14 @@ class PreviewView(QWidget):
 
         html = f"""
         <div style="padding: 10px; line-height: 1.6;">
-            <h3 style="color: #60a5fa; margin-bottom: 8px;">ファイル: {item.filename}</h3>
+            <h3 style="color: #60a5fa; margin-bottom: 8px;">ファイル: {escape(item.filename)}</h3>
             
             <p><b style="color: #ef4444;">【変更前】</b><br/>
             <span style="color: #d4d4d8; background-color: #27272a; padding: 4px 8px; border-radius: 4px; display: block;">
         """
 
         # 変更前ハイライト（削除されるタグを赤背景・取り消し線に）
-        orig_spans = []
-        for t in item.original_tags:
-            if t in deleted:
-                orig_spans.append(f"<span style='background-color: #7f1d1d; color: #fca5a5; text-decoration: line-through; padding: 2px 4px; border-radius: 3px;'>{t}</span>")
-            else:
-                orig_spans.append(t)
+        orig_spans = [render_tag(t, "deleted" if t in deleted else "") for t in item.original_tags]
         html += ", ".join(orig_spans)
 
         html += f"""
@@ -353,24 +454,79 @@ class PreviewView(QWidget):
         """
 
         # 変更後ハイライト（追加されたタグを緑背景に）
-        new_spans = []
-        for t in item.current_tags:
-            if t in added:
-                new_spans.append(f"<span style='background-color: #064e3b; color: #6ee7b7; padding: 2px 4px; border-radius: 3px;'>{t}</span>")
-            else:
-                new_spans.append(t)
+        new_spans = [render_tag(t, "added" if t in added else "") for t in item.current_tags]
         html += ", ".join(new_spans)
 
         html += f"""
             </span></p>
 
             <div style="margin-top: 16px; font-size: 11px; color: #a1a1aa;">
-                <b>削除タグ:</b> {", ".join(deleted) if deleted else "なし"}<br/>
-                <b>追加タグ:</b> {", ".join(added) if added else "なし"}
+                <b>削除タグ:</b> {escape(", ".join(deleted) if deleted else "なし")}<br/>
+                <b>追加タグ:</b> {escape(", ".join(added) if added else "なし")}
             </div>
         </div>
         """
         self.browser_diff.setHtml(html)
+
+    def _selected_category(self) -> Optional[str]:
+        item = self.list_category_order.currentItem()
+        return item.data(Qt.UserRole) if item else None
+
+    def _refresh_current_diff(self):
+        if self._current_diff_item is not None:
+            self._render_diff(self._current_diff_item)
+
+    def _open_dictionary_editor(self):
+        if not self.config_mgr or not self.config_mgr.tag_dictionary_path:
+            QMessageBox.information(
+                self, "JSON辞書が未設定です",
+                "設定画面でJSON辞書を選択してから編集してください。",
+            )
+            return
+        if self._current_diff_item is None:
+            QMessageBox.information(self, "画像が未選択です", "一覧から画像を選択してください。")
+            return
+
+        dialog = DictionaryEditorDialog(
+            self.config_mgr.tag_dictionary_path,
+            self._current_diff_item.current_tags,
+            self,
+        )
+        dialog.dictionary_saved.connect(self._on_dictionary_saved)
+        dialog.exec()
+
+    def _on_dictionary_saved(self):
+        selected = self._selected_category()
+        self.refresh_category_order()
+        if selected:
+            for row in range(self.list_category_order.count()):
+                if self.list_category_order.item(row).data(Qt.UserRole) == selected:
+                    self.list_category_order.setCurrentRow(row)
+                    break
+        self._refresh_current_diff()
+
+    def _show_image_preview(self, item: Optional[ImageItem]):
+        if item is None:
+            self.lbl_image_preview.setPixmap(QPixmap())
+            self.lbl_image_preview.setText("画像を選択してください")
+            self.lbl_image_preview.setToolTip("")
+            return
+
+        pixmap = QPixmap(str(item.image_path))
+        self.lbl_image_preview.setToolTip(str(item.image_path))
+        if pixmap.isNull():
+            self.lbl_image_preview.setPixmap(QPixmap())
+            self.lbl_image_preview.setText("画像を表示できません")
+            return
+
+        self.lbl_image_preview.setText("")
+        self.lbl_image_preview.setPixmap(
+            pixmap.scaled(
+                self.lbl_image_preview.size(),
+                Qt.KeepAspectRatio,
+                Qt.SmoothTransformation,
+            )
+        )
 
     def _on_save_clicked(self):
         """確定して保存 (要件15, 16)"""

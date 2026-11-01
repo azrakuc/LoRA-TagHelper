@@ -6,13 +6,15 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QListWidget, QListWidgetItem, QLineEdit, QFileDialog,
     QMessageBox, QGroupBox, QSplitter, QInputDialog, QFrame,
-    QTabWidget, QSpinBox, QComboBox, QPlainTextEdit, QCheckBox
+    QTabWidget, QSpinBox, QComboBox, QPlainTextEdit, QCheckBox,
+    QScrollArea,
 )
 
 from core.config_manager import ConfigManager
 from core.default_tag_dict import DEFAULT_TAG_GROUPS, DEFAULT_GROUP_ORDER
 from core.tag_dictionary import build_custom_tag_dict, build_group_order, load_tag_dictionary
 from core.tag_sorter import parse_fixed_tag_positions
+from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 
 
 class TagListEditor(QGroupBox):
@@ -34,7 +36,7 @@ class TagListEditor(QGroupBox):
 
         # 追加用入力欄
         add_layout = QHBoxLayout()
-        self.txt_new_tag = QLineEdit()
+        self.txt_new_tag = TagAutocompleteLineEdit()
         self.txt_new_tag.setPlaceholderText("タグ名を入力 (カンマ区切りで複数可)...")
         self.txt_new_tag.returnPressed.connect(self._add_tag)
         add_layout.addWidget(self.txt_new_tag)
@@ -83,6 +85,9 @@ class TagListEditor(QGroupBox):
         self.list_tags.clear()
         for tag in tags:
             self.list_tags.addItem(tag)
+
+    def set_suggester(self, suggester):
+        self.txt_new_tag.set_suggester(suggester)
 
     def get_tags(self) -> List[str]:
         return [self.list_tags.item(i).text() for i in range(self.list_tags.count())]
@@ -264,6 +269,7 @@ class TagSortSettingsWidget(QWidget):
 
         # メインスプリッター（左：グループ優先順位、右：グループ別カスタム辞書）
         self.legacy_controls_splitter = QSplitter(Qt.Horizontal)
+        self.legacy_controls_splitter.setMinimumHeight(360)
         splitter = self.legacy_controls_splitter
 
         # 左：グループ順位
@@ -308,8 +314,9 @@ class TagSortSettingsWidget(QWidget):
         dict_layout.addWidget(self.custom_tag_editor)
 
         splitter.addWidget(self.custom_dictionary_box)
-        splitter.setStretchFactor(0, 2)
-        splitter.setStretchFactor(1, 3)
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 7)
+        splitter.setSizes([420, 900])
 
         layout.addWidget(splitter)
 
@@ -585,9 +592,28 @@ class SettingsView(QWidget):
 
         # ---- タブ2: タグ自動整列・辞書設定 ----
         self.sort_settings_tab = TagSortSettingsWidget(self.config_mgr)
-        tabs.addTab(self.sort_settings_tab, "🏷️ タグ自動整列・辞書設定")
+        self.sort_settings_scroll = QScrollArea()
+        self.sort_settings_scroll.setWidgetResizable(True)
+        self.sort_settings_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.sort_settings_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.sort_settings_tab.setMinimumSize(1340, 900)
+        self.sort_settings_scroll.setWidget(self.sort_settings_tab)
+        tabs.addTab(self.sort_settings_scroll, "🏷️ タグ自動整列・辞書設定")
 
         main_layout.addWidget(tabs)
+
+        editor_box = QGroupBox("外部編集エディタ")
+        editor_layout = QHBoxLayout(editor_box)
+        self.external_editor_path_edit = QLineEdit()
+        self.external_editor_path_edit.setPlaceholderText("エディタの実行ファイルを指定")
+        self.external_editor_path_edit.setToolTip(
+            "4. タグコピペ・保存から、現在のデータセットフォルダを渡して起動します。"
+        )
+        editor_layout.addWidget(self.external_editor_path_edit, 1)
+        self.btn_browse_external_editor = QPushButton("参照...")
+        self.btn_browse_external_editor.clicked.connect(self._browse_external_editor)
+        editor_layout.addWidget(self.btn_browse_external_editor)
+        main_layout.addWidget(editor_box)
 
         # 下部ボタングループ
         bottom_layout = QHBoxLayout()
@@ -603,8 +629,24 @@ class SettingsView(QWidget):
     def load_from_config(self):
         self.editor_always.set_tags(self.config_mgr.always_delete_tags)
         self.editor_check.set_tags(self.config_mgr.check_before_delete_tags)
+        self.external_editor_path_edit.setText(self.config_mgr.external_editor_path)
         self.sort_settings_tab.load_data()
         self._check_duplicates()
+
+    def _browse_external_editor(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "外部編集エディタを選択",
+            self.external_editor_path_edit.text().strip(),
+            "実行ファイル (*.exe);;すべてのファイル (*.*)",
+        )
+        if path:
+            self.external_editor_path_edit.setText(path)
+
+    def set_suggester(self, suggester):
+        for editor in (self.editor_always, self.editor_check,
+                       self.sort_settings_tab.custom_tag_editor):
+            editor.set_suggester(suggester)
 
     def _on_tags_changed(self):
         self._check_duplicates()
@@ -654,6 +696,7 @@ class SettingsView(QWidget):
             self.config_mgr.tag_group_order = self.sort_settings_tab.get_group_order()
             self.config_mgr.custom_tag_groups = self.sort_settings_tab.custom_groups_data
         self.config_mgr.sort_strict_mode = self.sort_settings_tab.chk_strict_mode.isChecked()
+        self.config_mgr.external_editor_path = self.external_editor_path_edit.text()
         self.config_mgr.save()
         self._check_duplicates()
 
