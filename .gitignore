@@ -25,6 +25,10 @@ share/python-wheels/
 .installed.cfg
 *.egg
 
+# Logs
+*.log
+**/*.log
+
 # Backups & History (Dataset-specific & dictionary backups)
 **/.lora_taghelper_backups/
 *.bak
@@ -38,8 +42,11 @@ config.json
 output/*.csv
 data/*.csv
 
-# Dictionary generation intermediate review logs
+# Dictionary generation intermediate review logs & summaries
+**/*.review.json
+**/*_summary.json
 output/*.review.json
+tools/*_summary.json
 
 # IDE
 .vscode/
