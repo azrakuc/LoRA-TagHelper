@@ -119,6 +119,7 @@ class MainWindow(QMainWindow):
             self.dataset, self.backup_mgr, self.config_mgr, self.tag_suggester, parent=self
         )
         self.tag_cleansing_view.data_changed.connect(self._on_cleansing_data_changed)
+        self.tag_cleansing_view.dictionary_saved.connect(self._on_cleansing_dictionary_saved)
 
         self.settings_view = SettingsView(self.config_mgr, parent=self)
         self.settings_view.set_suggester(self.tag_suggester)
@@ -508,6 +509,13 @@ class MainWindow(QMainWindow):
         )
         self.tag_cleansing_view.refresh()
         self.status_bar.showMessage("設定を保存しました。", 3000)
+
+    def _on_cleansing_dictionary_saved(self):
+        self.preview_view.refresh_category_order()
+        self.preview_view.refresh_preview()
+        self.tag_set_equalizer_view.refresh_items(clear_copy=False)
+        self.tag_cleansing_view.refresh()
+        self.status_bar.showMessage("タグ辞書を更新しました。", 4000)
 
     def _on_tab_changed(self, index: int):
         if index == 1:

@@ -36,6 +36,7 @@ class _AIWorker(QObject):
 
 class TagCleansingView(QWidget):
     data_changed = Signal()
+    dictionary_saved = Signal()
 
     def __init__(self, dataset, backup_mgr, config_mgr, suggester=None, parent=None):
         super().__init__(parent)
@@ -127,9 +128,14 @@ class TagCleansingView(QWidget):
         self.compare_add_button.clicked.connect(self._add_tags_to_compared_images)
         edit_row.addWidget(self.compare_add_tag, 1); edit_row.addWidget(self.compare_add_button)
         right_layout.addLayout(edit_row)
-        self.compare_remove_button = QPushButton("比較表で選択したタグを選択画像から削除")
+        compare_actions = QHBoxLayout()
+        self.compare_remove_button = QPushButton("選択タグを画像から削除")
         self.compare_remove_button.clicked.connect(self._remove_compared_tags)
-        right_layout.addWidget(self.compare_remove_button)
+        self.compare_dictionary_button = QPushButton("表示タグを辞書編集")
+        self.compare_dictionary_button.clicked.connect(self._edit_compared_tags_dictionary)
+        compare_actions.addWidget(self.compare_remove_button)
+        compare_actions.addWidget(self.compare_dictionary_button)
+        right_layout.addLayout(compare_actions)
         splitter.addWidget(left); splitter.addWidget(right); splitter.setSizes([700, 450])
         layout.addWidget(splitter)
         self._populate_compare_categories()
@@ -158,13 +164,39 @@ class TagCleansingView(QWidget):
             order = self.config_mgr.get_tag_dictionary_group_order()
         except Exception:
             order = []
-        available = set(self._compare_tag_categories.values()) | set(categories)
-        ordered = [category for category in order if category in available]
-        ordered.extend(sorted(category for category in available if category not in ordered))
-        for category in ordered:
+        # Match tab 3: show only its configured top-level ordering, never the
+        # dictionary's nested/subcategory entries.
+        for category in order:
             self.compare_category.addItem(labels.get(category, category), category)
         self.compare_category.setCurrentIndex(0)
         self.compare_category.blockSignals(False)
+
+    def _edit_compared_tags_dictionary(self):
+        if not self.config_mgr or not self.config_mgr.tag_dictionary_available:
+            QMessageBox.information(
+                self, "JSON辞書が利用できません",
+                "タブ3と同様に、設定画面でJSON辞書を作成または選択してから編集してください。",
+            )
+            return
+        selected_rows = self.compare_table.selectionModel().selectedRows()
+        rows = sorted(index.row() for index in selected_rows)
+        if not rows:
+            rows = list(range(self.compare_table.rowCount()))
+        tags = []
+        for row in rows:
+            cell = self.compare_table.item(row, 0)
+            if cell:
+                tags.extend(cell.data(Qt.UserRole + 1) or [cell.text()])
+        if not tags:
+            QMessageBox.information(self, "タグなし", "画像を選択して比較表にタグを表示してください。")
+            return
+        dialog = DictionaryEditorDialog(self.config_mgr.tag_dictionary_path, tags, self)
+        dialog.dictionary_saved.connect(self._on_comparison_dictionary_saved)
+        dialog.exec()
+
+    def _on_comparison_dictionary_saved(self):
+        self.refresh()
+        self.dictionary_saved.emit()
 
     def _open_image_detail(self, item):
         before = self.dataset.create_snapshot()
@@ -278,6 +310,7 @@ class TagCleansingView(QWidget):
                 cell = QTableWidgetItem(value)
                 if col == 0:
                     cell.setData(Qt.UserRole, key)
+                    cell.setData(Qt.UserRole + 1, sorted(names_by_tag[key], key=str.casefold))
                 if col == 1:
                     cell.setForeground(Qt.green if present_count == count else Qt.yellow)
                 if col == 2:
