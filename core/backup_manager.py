@@ -110,7 +110,6 @@ class BackupManager:
             shutil.rmtree(backup_dir, ignore_errors=True)
             raise
         return backup_dir
-
     def save_changes(
         self, dataset: DatasetModel,
         progress_callback: Optional[Callable[[str, int, int], None]] = None,

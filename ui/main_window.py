@@ -97,6 +97,7 @@ class MainWindow(QMainWindow):
         self.tag_set_equalizer_view = TagSetEqualizerView(
             self.dataset, self.backup_mgr, self.config_mgr, parent=self
         )
+        self.tag_set_equalizer_view.set_suggester(self.tag_suggester)
         self.tag_set_equalizer_view.data_changed.connect(self._on_equalizer_data_changed)
         self.tag_set_equalizer_view.save_requested.connect(self._request_save)
         self.tag_set_equalizer_view.external_editor_requested.connect(self._launch_external_editor)

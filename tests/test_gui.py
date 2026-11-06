@@ -9,14 +9,18 @@ from pathlib import Path
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtTest import QTest
 from ui.main_window import MainWindow
 from ui.views.preview_view import PreviewView
 from ui.views.settings_view import SettingsView
 from ui.views.dataset_view import DatasetView
+from ui.views.tag_set_equalizer_view import TagSetEqualizerView
 from core.dataset import DatasetModel, ImageItem
 from core.backup_manager import BackupManager
 from core.config_manager import ConfigManager
+from core.tag_suggester import TagSuggester
 
 
 class TestGUI(unittest.TestCase):
@@ -52,6 +56,51 @@ class TestGUI(unittest.TestCase):
         self.assertFalse(preview.btn_save.isEnabled())
         self.assertIn("masterpiece", preview.browser_diff.toPlainText())
         self.assertIn("【変更後】", preview.browser_diff.toPlainText())
+
+    def test_tag_copy_allows_removing_and_adding_tags_before_paste(self):
+        dataset = DatasetModel(str(self.test_dir))
+        backup_mgr = BackupManager()
+        view = TagSetEqualizerView(dataset, backup_mgr)
+
+        view.table_source.selectRow(0)
+        view.btn_select_all_categories.click()
+        view.txt_copy_preview.setPlainText("solo, custom tag, solo")
+        view.btn_copy.click()
+
+        self.assertEqual(view._copied_tags, ["solo", "custom tag"])
+        view.txt_copy_preview.setPlainText("solo, custom tag, final tag")
+        self.assertFalse(view.btn_paste.isEnabled())
+        view.btn_copy.click()
+        self.assertEqual(view._copied_tags, ["solo", "custom tag", "final tag"])
+        view.table_targets.selectRow(1)
+        view._paste_to_targets()
+
+        target_tags = dataset.items[1].current_tags
+        self.assertIn("solo", target_tags)
+        self.assertIn("custom tag", target_tags)
+        self.assertIn("final tag", target_tags)
+        self.assertNotIn("smile", target_tags)
+
+    def test_tag_copy_editor_uses_dictionary_autocomplete(self):
+        dictionary_path = self.test_dir / "tag-suggestions.csv"
+        dictionary_path.write_text("blue eyes,青い目\n", encoding="utf-8")
+        dataset = DatasetModel(str(self.test_dir))
+        view = TagSetEqualizerView(dataset, BackupManager())
+        view.set_suggester(TagSuggester(csv_path=dictionary_path))
+        editor = view.txt_copy_preview
+
+        view.show()
+        self.app.processEvents()
+        editor.setFocus()
+        self.app.processEvents()
+        editor.setPlainText("blue e")
+        editor.moveCursor(QTextCursor.End)
+        QTest.keyClicks(editor, "y")
+        self.assertEqual(editor._model.rowCount(), 1)
+        self.assertEqual(editor._model.item(0).data(Qt.UserRole), "blue eyes")
+
+        editor._complete_tag("blue eyes")
+        self.assertEqual(editor.toPlainText(), "blue eyes, ")
 
     def test_switching_folders_refreshes_preview_without_auto_clean(self):
         first_folder = self.test_dir / "first_project"
@@ -283,4 +332,3 @@ class TestGUI(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
