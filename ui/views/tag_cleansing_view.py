@@ -8,7 +8,7 @@ from PySide6.QtGui import QPixmap, QIcon, QImageReader
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QSplitter, QTabWidget, QLabel, QPushButton,
     QTableWidget, QTableWidgetItem, QListWidget, QListWidgetItem, QLineEdit,
-    QComboBox, QSpinBox, QMessageBox, QHeaderView, QAbstractItemView, QFormLayout,
+    QComboBox, QMessageBox, QHeaderView, QAbstractItemView,
     QPlainTextEdit, QProgressBar,
 )
 
@@ -65,11 +65,9 @@ class TagCleansingView(QWidget):
         self.subtabs = QTabWidget()
         self.compare_tab = QWidget(); self._build_compare_tab()
         self.stats_tab = QWidget(); self._build_stats_tab()
-        self.bulk_tab = QWidget(); self._build_bulk_tab()
         self.ai_tab = QWidget(); self._build_ai_tab()
         self.subtabs.addTab(self.compare_tab, "🖼️ 画像比較")
         self.subtabs.addTab(self.stats_tab, "📊 集計・確認")
-        self.subtabs.addTab(self.bulk_tab, "🧹 一括操作")
         self.subtabs.addTab(self.ai_tab, "🧪 AIチェック")
         layout.addWidget(self.subtabs)
         self.refresh()
@@ -634,26 +632,6 @@ class TagCleansingView(QWidget):
             self, "処理完了", f"{action}しました。変更画像数: {count} 枚\nCtrl+Zで元に戻せます。"
         )
 
-    def _build_bulk_tab(self):
-        layout = QVBoxLayout(self.bulk_tab)
-        form = QFormLayout()
-        self.bulk_tag = QLineEdit(); self.bulk_tag.setPlaceholderText("操作するタグ")
-        if self.suggester and hasattr(self.bulk_tag, "set_suggester"): self.bulk_tag.set_suggester(self.suggester)
-        self.filter_mode = QComboBox(); self.filter_mode.addItems(["全画像", "指定タグを含む", "指定タグを含まない", "タグ数レンジ"])
-        self.filter_tag = QLineEdit(); self.filter_tag.setPlaceholderText("絞り込みタグ")
-        range_row = QWidget(); rh = QHBoxLayout(range_row); rh.setContentsMargins(0,0,0,0)
-        self.min_tags = QSpinBox(); self.min_tags.setRange(0, 9999); self.min_tags.setPrefix("最小 ")
-        self.max_tags = QSpinBox(); self.max_tags.setRange(0, 9999); self.max_tags.setValue(5); self.max_tags.setPrefix("最大 ")
-        rh.addWidget(self.min_tags); rh.addWidget(self.max_tags)
-        form.addRow("対象タグ", self.bulk_tag); form.addRow("対象画像条件", self.filter_mode); form.addRow("条件タグ", self.filter_tag); form.addRow("タグ数", range_row)
-        layout.addLayout(form)
-        actions = QHBoxLayout(); add = QPushButton("条件に一致する画像へ追加"); add.clicked.connect(lambda: self._run_bulk("add"))
-        remove = QPushButton("条件に一致する画像から除去"); remove.clicked.connect(lambda: self._run_bulk("remove"))
-        actions.addWidget(add); actions.addWidget(remove); layout.addLayout(actions)
-        self.bulk_summary = QLabel("データセットを読み込んでください"); layout.addWidget(self.bulk_summary)
-        self.bulk_images = QListWidget(); layout.addWidget(self.bulk_images, 1)
-        self.filter_mode.currentIndexChanged.connect(self._update_filter_controls); self._update_filter_controls()
-
     def _build_ai_tab(self):
         layout = QVBoxLayout(self.ai_tab)
         self.ai_status = QLabel(); self.ai_status.setWordWrap(True); layout.addWidget(self.ai_status)
@@ -753,42 +731,3 @@ class TagCleansingView(QWidget):
             self.compare_category.setCurrentIndex(index)
         self._refresh_compare_grid()
         self.refresh_findings()
-
-    def _update_filter_controls(self):
-        mode = self.filter_mode.currentIndex()
-        self.filter_tag.setEnabled(mode in (1, 2)); self.min_tags.setEnabled(mode == 3); self.max_tags.setEnabled(mode == 3)
-
-    def _bulk_targets(self):
-        mode = self.filter_mode.currentIndex(); condition = normalize_tag(self.filter_tag.text())
-        if mode in (1, 2) and not condition: return []
-        result = []
-        for item in self.dataset.items:
-            normalized = {normalize_tag(tag) for tag in item.current_tags}
-            if mode == 1 and condition not in normalized: continue
-            if mode == 2 and condition in normalized: continue
-            if mode == 3 and not self.min_tags.value() <= len(item.current_tags) <= self.max_tags.value(): continue
-            result.append(item)
-        return result
-
-    def _run_bulk(self, operation):
-        tag = self.bulk_tag.text().strip()
-        if not tag:
-            QMessageBox.information(self, "タグ未入力", "対象タグを入力してください。"); return
-        targets = self._bulk_targets()
-        if self.filter_mode.currentIndex() in (1, 2) and not self.filter_tag.text().strip():
-            QMessageBox.information(self, "条件タグ未入力", "絞り込みに使うタグを入力してください。"); return
-        matching = [item for item in targets if (not any(normalize_tag(t) == normalize_tag(tag) for t in item.current_tags) if operation == "add" else tag in item.current_tags)]
-        if operation == "remove" and matching and all(sum(tag in item.current_tags for item in self.dataset.items) == len(self.dataset.items) for _ in (0,)):
-            QMessageBox.information(self, "全画像共通タグ", "全画像に付いているタグは、このタブから削除できません。"); return
-        if not matching: self.bulk_summary.setText(f"条件一致 {len(targets)} 枚 / 変更対象 0 枚"); return
-        self.backup_mgr.push_undo_state(self.dataset)
-        changed = self.checker.bulk_add_tag(self.dataset, tag, targets) if operation == "add" else sum(self.checker.bulk_remove_tag(self.dataset, tag, [item]) for item in targets)
-        self.bulk_summary.setText(f"条件一致 {len(targets)} 枚 / 変更 {changed} 枚")
-        self._fill_images(self.bulk_images, targets)
-        self._after_mutation(changed, "タグを追加" if operation == "add" else "タグを除去")
-
-    def _after_mutation(self, changed, action):
-        if not changed:
-            return
-        self.data_changed.emit()
-        QMessageBox.information(self, "処理完了", f"{action}しました。変更画像数: {changed} 枚\nCtrl+Zで元に戻せます。")
