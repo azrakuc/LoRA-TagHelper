@@ -37,15 +37,16 @@ history.json
 # User config & local environment paths
 config.json
 
+# Generated outputs & user dictionaries
+output/
+
 # External dictionaries (Large files, user supplied)
 *.csv
-output/*.csv
 data/*.csv
 
 # Dictionary generation intermediate review logs & summaries
 **/*.review.json
 **/*_summary.json
-output/*.review.json
 tools/*_summary.json
 
 # IDE

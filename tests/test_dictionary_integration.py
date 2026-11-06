@@ -148,9 +148,22 @@ class TestDictionaryIntegration(unittest.TestCase):
             self.assertEqual(reloaded.get_fixed_tag_positions(), {"swimsuit": 4})
 
     def test_dictionary_order_override_is_used_and_other_stays_last(self):
-        repo_root = Path(__file__).resolve().parents[1]
-        dictionary_path = repo_root / "output" / "tag_dictionary_seed.json"
         with tempfile.TemporaryDirectory() as tmpdir:
+            dictionary_path = Path(tmpdir) / "dict.json"
+            dictionary_path.write_text(
+                json.dumps({
+                    "version": 1,
+                    "categories": {
+                        "hair": {"label": "Hair", "tags": ["short hair"]},
+                        "eyes": {"label": "Eyes", "tags": ["blue eyes"]},
+                        "face": {"label": "Face", "tags": ["smile"]},
+                        "expression": {"label": "Expression", "tags": ["blush"]},
+                        "attire": {"label": "Attire", "tags": ["dress"]},
+                        "other": {"label": "Other", "tags": ["1girl"], "position": "keep"}
+                    }
+                }, ensure_ascii=False),
+                encoding="utf-8"
+            )
             config_mgr = ConfigManager(Path(tmpdir) / "config.json")
             config_mgr.tag_dictionary_path = str(dictionary_path)
             default_order = config_mgr.get_tag_dictionary_group_order()

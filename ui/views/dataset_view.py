@@ -9,16 +9,20 @@ from PySide6.QtWidgets import (
 
 from core.dataset import DatasetModel
 from core.config_manager import ConfigManager
+from core.backup_manager import BackupManager
 
 
 class DatasetView(QWidget):
     folder_loaded = Signal(str)       # folder_path
     start_cleaning_requested = Signal()
 
-    def __init__(self, dataset: DatasetModel, config_mgr: ConfigManager, parent=None):
+    def __init__(self, dataset: DatasetModel, config_mgr: ConfigManager,
+                 parent=None, backup_mgr: Optional[BackupManager] = None):
         super().__init__(parent)
         self.dataset = dataset
         self.config_mgr = config_mgr
+        self.backup_mgr = backup_mgr or BackupManager()
+        self.last_empty_txt_backup_path: Optional[Path] = None
 
         self.setAcceptDrops(True)
         self._init_ui()
@@ -146,7 +150,22 @@ class DatasetView(QWidget):
         if not path.is_dir():
             return
 
-        self.dataset.load(str(path))
+        self.lbl_stats.setToolTip("")
+        self.last_empty_txt_backup_path = None
+        backup_path = None
+        try:
+            backup_path = self.backup_mgr.create_backup_before_empty_txt_creation(path)
+        except OSError as error:
+            QMessageBox.critical(
+                self,
+                "txtバックアップエラー",
+                "既存txtのバックアップに失敗したため、空txtの作成を中止しました。\n\n"
+                f"{error}",
+            )
+            return
+        self.last_empty_txt_backup_path = backup_path
+
+        self.dataset.load(str(path), create_missing_txt=True)
         self.config_mgr.add_recent_folder(str(path))
         self._update_recent_combo()
 
@@ -156,10 +175,25 @@ class DatasetView(QWidget):
         with_txt = self.dataset.total_with_txt
         without_txt = total - with_txt
         self.lbl_stats.setText(
-            f"画像総数: {total} 枚 | キャプション(txt)あり: {with_txt} 枚 | txtなし: {without_txt} 枚"
+            f"画像総数: {total} 枚 | txtあり: {with_txt} 枚 | txtなし: {without_txt} 枚"
+            f" | 空txt新規作成: {self.dataset.created_txt_count} 枚"
         )
+        if backup_path:
+            self.lbl_stats.setToolTip(f"空txt作成前のバックアップ:\n{backup_path}")
         self.btn_start.setEnabled(total > 0)
         self.folder_loaded.emit(str(path))
+        if self.dataset.failed_txt_creations:
+            failures = "\n".join(
+                f"{path.name}: {error}"
+                for path, error in self.dataset.failed_txt_creations[:5]
+            )
+            QMessageBox.warning(
+                self,
+                "空txtを作成できませんでした",
+                f"{len(self.dataset.failed_txt_creations)} 件のtxtを作成できませんでした。\n"
+                "該当画像はタグコピペの適用先として使えません。\n\n"
+                f"{failures}",
+            )
 
     def dragEnterEvent(self, event):
         if event.mimeData().hasUrls():

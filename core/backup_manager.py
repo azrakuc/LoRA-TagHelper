@@ -1,8 +1,8 @@
 import shutil
 from datetime import datetime
 from pathlib import Path
-from typing import List, Dict, Any, Tuple, Optional
-from .dataset import DatasetModel, ImageItem
+from typing import List, Dict, Any, Tuple, Optional, Callable
+from .dataset import DatasetModel, ImageItem, IMAGE_EXTENSIONS
 
 BACKUP_DIR_NAME = ".lora_taghelper_backups"
 
@@ -45,7 +45,10 @@ class BackupManager:
 
     # ---------------- 物理バックアップ & 保存 ----------------
 
-    def create_backup(self, dataset: DatasetModel) -> Optional[Path]:
+    def create_backup(
+        self, dataset: DatasetModel,
+        progress_callback: Optional[Callable[[str, int, int], None]] = None,
+    ) -> Optional[Path]:
         """
         txtを書き換える前に、既存の全txtファイルをタイムスタンプ付きフォルダにバックアップ
         """
@@ -56,12 +59,19 @@ class BackupManager:
         backup_dir = dataset.folder_path / BACKUP_DIR_NAME / timestamp
         backup_dir.mkdir(parents=True, exist_ok=True)
 
+        backup_items = [
+            item for item in dataset.items
+            if item.has_txt and item.txt_path.exists()
+        ]
         copied_count = 0
-        for item in dataset.items:
+        total = len(backup_items)
+        for index, item in enumerate(backup_items, start=1):
             if item.has_txt and item.txt_path.exists():
                 dest = backup_dir / item.txt_path.name
                 shutil.copy2(item.txt_path, dest)
                 copied_count += 1
+            if progress_callback:
+                progress_callback("バックアップ", index, total)
 
         if copied_count == 0:
             try:
@@ -72,7 +82,39 @@ class BackupManager:
 
         return backup_dir
 
-    def save_changes(self, dataset: DatasetModel) -> SaveResult:
+    def create_backup_before_empty_txt_creation(self, folder_path: Path) -> Optional[Path]:
+        """Back up existing image sidecars before adding empty sidecars."""
+        folder = Path(folder_path)
+        if not folder.is_dir():
+            return None
+
+        image_paths = [
+            entry for entry in folder.iterdir()
+            if entry.is_file() and entry.suffix.lower() in IMAGE_EXTENSIONS
+        ]
+        txt_paths = [image.with_suffix(".txt") for image in image_paths]
+        missing_exists = any(not txt_path.is_file() for txt_path in txt_paths)
+        existing_txt_paths = [txt_path for txt_path in txt_paths if txt_path.is_file()]
+        if not missing_exists or not existing_txt_paths:
+            return None
+
+        backup_dir = (
+            folder / BACKUP_DIR_NAME /
+            datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        )
+        backup_dir.mkdir(parents=True, exist_ok=False)
+        try:
+            for txt_path in existing_txt_paths:
+                shutil.copy2(txt_path, backup_dir / txt_path.name)
+        except Exception:
+            shutil.rmtree(backup_dir, ignore_errors=True)
+            raise
+        return backup_dir
+
+    def save_changes(
+        self, dataset: DatasetModel,
+        progress_callback: Optional[Callable[[str, int, int], None]] = None,
+    ) -> SaveResult:
         """
         要件15: 確定後にtxtを更新
         - 画像ファイルは変更しない
@@ -85,9 +127,11 @@ class BackupManager:
             return result
 
         # バックアップ作成
-        result.backup_path = self.create_backup(dataset)
+        result.backup_path = self.create_backup(dataset, progress_callback)
 
-        for item in dataset.items:
+        save_items = [item for item in dataset.items if item.is_modified]
+        total = len(save_items)
+        for index, item in enumerate(save_items, start=1):
             # txtが存在せず、タグ編集も行われていない画像はスキップ
             if not item.has_txt and not item.is_modified:
                 continue
@@ -106,6 +150,8 @@ class BackupManager:
                 except Exception as e:
                     result.fail_count += 1
                     result.failed_files.append((item.filename, str(e)))
+            if progress_callback:
+                progress_callback("txt保存", index, total)
 
         return result
 
@@ -148,6 +194,9 @@ class BackupManager:
         for item in dataset.items:
             if item.txt_path.exists() and item.txt_path.name not in snapshot_names:
                 try:
+                    # Keep empty sidecars generated after a pre-creation backup.
+                    if item.txt_path.stat().st_size == 0:
+                        continue
                     item.txt_path.unlink()
                 except Exception as e:
                     print(f"復元時のtxt削除エラー ({item.filename}): {e}")

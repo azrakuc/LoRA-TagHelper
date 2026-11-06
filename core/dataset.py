@@ -91,15 +91,21 @@ class DatasetModel:
     def __init__(self, folder_path: Optional[str] = None):
         self.folder_path: Optional[Path] = Path(folder_path) if folder_path else None
         self.items: List[ImageItem] = []
+        self.created_txt_count = 0
+        self.failed_txt_creations: List[tuple[Path, str]] = []
 
         if self.folder_path and self.folder_path.is_dir():
             self.load()
 
-    def load(self, folder_path: Optional[str] = None) -> None:
+    def load(
+        self, folder_path: Optional[str] = None, *, create_missing_txt: bool = False
+    ) -> None:
         if folder_path:
             self.folder_path = Path(folder_path)
         
         self.items = []
+        self.created_txt_count = 0
+        self.failed_txt_creations = []
         if not self.folder_path or not self.folder_path.is_dir():
             return
 
@@ -107,6 +113,18 @@ class DatasetModel:
         entries = sorted(list(self.folder_path.iterdir()), key=natural_sort_key)
         for entry in entries:
             if entry.is_file() and entry.suffix.lower() in IMAGE_EXTENSIONS:
+                if create_missing_txt:
+                    txt_path = entry.with_suffix(".txt")
+                    try:
+                        # Exclusive creation leaves existing captions untouched, even if
+                        # another process creates the sidecar after the initial check.
+                        with txt_path.open("x", encoding="utf-8"):
+                            pass
+                        self.created_txt_count += 1
+                    except FileExistsError:
+                        pass
+                    except OSError as error:
+                        self.failed_txt_creations.append((txt_path, str(error)))
                 self.items.append(ImageItem(entry))
 
     @property

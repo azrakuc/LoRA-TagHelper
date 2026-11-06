@@ -3,7 +3,7 @@
 from typing import List, Optional
 
 from PySide6.QtCore import Qt, QSize, Signal
-from PySide6.QtGui import QIcon, QImageReader, QPixmap
+from PySide6.QtGui import QBrush, QColor, QIcon, QImageReader, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QGroupBox, QHBoxLayout, QLabel, QListWidget,
     QListWidgetItem, QPushButton, QTableWidget, QTableWidgetItem,
@@ -20,6 +20,7 @@ from core.tag_sorter import TagSorter
 
 class TagSetEqualizerView(QWidget):
     data_changed = Signal(int, int)  # changed count, skipped-without-caption count
+    save_requested = Signal()
     reload_requested = Signal()
     external_editor_requested = Signal()
 
@@ -42,6 +43,7 @@ class TagSetEqualizerView(QWidget):
         self._thumbnail_cache = {}
         self._populated_paths = {}
         self._items_by_path = {}
+        self._pasted_target_paths = set()
         self._category_definitions = self._get_category_definitions()
         self._init_ui()
 
@@ -52,7 +54,8 @@ class TagSetEqualizerView(QWidget):
 
         intro = QLabel(
             "コピー元1枚から選んだカテゴリのタグだけを、複数画像へ追加します。"
-            "適用先の既存タグは残り、重複するタグは追加されません。"
+            "適用先の既存タグは残り、重複するタグは追加されません。\n"
+            "緑色の行と ✓ は今回タグを追加した画像です。txt保存後に表示が解除されます。"
         )
         intro.setWordWrap(True)
         intro.setStyleSheet("color: #a1a1aa;")
@@ -68,6 +71,11 @@ class TagSetEqualizerView(QWidget):
         )
         self.btn_reload_from_disk.clicked.connect(self.reload_requested.emit)
         external_controls.addWidget(self.btn_reload_from_disk)
+        self.btn_save_txt = QPushButton("💾 変更をtxtへ保存")
+        self.btn_save_txt.setObjectName("successBtn")
+        self.btn_save_txt.setToolTip("3と同じ手順でバックアップ後、変更をtxtへ保存します")
+        self.btn_save_txt.clicked.connect(self.save_requested.emit)
+        external_controls.addWidget(self.btn_save_txt)
         external_controls.addStretch(1)
         layout.addLayout(external_controls)
 
@@ -127,6 +135,7 @@ class TagSetEqualizerView(QWidget):
         self._reload_dictionary_categories()
         self._items_by_path = {str(item.image_path): item for item in self.dataset.items}
         if clear_copy:
+            self._pasted_target_paths.clear()
             self._copied_tags = None
             self._copied_from_path = None
             self.lbl_status.setText("コピー元を選び、タグセットをコピーしてください。")
@@ -152,13 +161,14 @@ class TagSetEqualizerView(QWidget):
                 tag_count = table.item(row, 2)
                 if name:
                     suffix = " (txtなし)" if not image.has_txt else ""
-                    name.setText(image.filename + suffix)
+                    name.setData(Qt.UserRole + 1, image.filename + suffix)
                     name.setData(Qt.UserRole, str(image.image_path))
                     name.setForeground(Qt.gray if not image.has_txt else Qt.white)
                 if tag_count:
                     tag_count.setText(str(len(image.current_tags)))
                     tag_count.setForeground(Qt.gray if not image.has_txt else Qt.white)
             table.blockSignals(False)
+            self._apply_pasted_markers(table)
             return
 
         table.blockSignals(True)
@@ -168,6 +178,7 @@ class TagSetEqualizerView(QWidget):
             suffix = " (txtなし)" if not image.has_txt else ""
             name = QTableWidgetItem(image.filename + suffix)
             name.setData(Qt.UserRole, str(image.image_path))
+            name.setData(Qt.UserRole + 1, image.filename + suffix)
             tag_count = QTableWidgetItem(str(len(image.current_tags)))
             tag_count.setTextAlignment(Qt.AlignCenter)
             thumbnail = QTableWidgetItem()
@@ -187,6 +198,29 @@ class TagSetEqualizerView(QWidget):
             table.setRowHeight(row, 72)
         table.blockSignals(False)
         self._populated_paths[table_key] = paths
+        self._apply_pasted_markers(table)
+
+    def _apply_pasted_markers(self, table: QTableWidget):
+        marker_color = QColor("#285c45")
+        for row in range(table.rowCount()):
+            name = table.item(row, 1)
+            path = name.data(Qt.UserRole) if name else None
+            marked = path in self._pasted_target_paths
+            for column in range(table.columnCount()):
+                cell = table.item(row, column)
+                if cell:
+                    cell.setBackground(QBrush(marker_color) if marked else QBrush())
+            if name:
+                base_name = name.data(Qt.UserRole + 1) or name.text()
+                name.setText(("✓ " if marked else "") + base_name)
+                name.setToolTip(
+                    "タグ追加済み。txt保存後にこの表示は解除されます。"
+                    if marked else str(path or "")
+                )
+
+    def clear_paste_markers(self):
+        self._pasted_target_paths.clear()
+        self._apply_pasted_markers(self.table_targets)
 
     @staticmethod
     def _load_thumbnail(image_path: str) -> QIcon:
@@ -374,6 +408,7 @@ class TagSetEqualizerView(QWidget):
             for target, tags in zip(applicable, additions):
                 if tags:
                     target.current_tags.extend(tags)
+                    self._pasted_target_paths.add(str(target.image_path))
 
         skipped_source = sum(
             1 for target in targets

@@ -22,6 +22,7 @@ from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
 
 class PreviewView(QWidget):
     save_completed = Signal()
+    save_requested = Signal()
 
     def __init__(
         self,
@@ -530,37 +531,11 @@ class PreviewView(QWidget):
 
     def _on_save_clicked(self):
         """確定して保存 (要件15, 16)"""
-        if not self.modified_items:
-            QMessageBox.information(self, "保存対象なし", "変更されたキャプションはありません。")
-            return
+        self.save_requested.emit()
 
-        confirm = QMessageBox.question(
-            self,
-            "保存の確定",
-            f"{len(self.modified_items)} 件の txt ファイルを上書き保存します。\n"
-            "※ 保存直前に元の txt ファイル群はバックアップフォルダへ安全に退避されます。\n\n"
-            "保存を実行してよろしいですか？",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.Yes
-        )
-        if confirm != QMessageBox.Yes:
-            return
-
-        result = self.backup_mgr.save_changes(self.dataset)
+    def mark_saved(self):
         self._sort_source_tags.clear()
         self._last_sorted_tags.clear()
-
-        msg = f"保存が完了しました。\n\n・成功: {result.success_count} 件\n・失敗: {result.fail_count} 件\n"
-        if result.backup_path:
-            msg += f"\nバックアップ先:\n{result.backup_path}"
-
-        if result.fail_count > 0:
-            error_details = "\n".join([f"{f}: {err}" for f, err in result.failed_files[:5]])
-            msg += f"\n\n失敗詳細:\n{error_details}"
-            QMessageBox.warning(self, "保存完了 (一部失敗)", msg)
-        else:
-            QMessageBox.information(self, "保存完了", msg)
-
         self.refresh_preview()
         self.save_completed.emit()
 
