@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QListWidget, QListWidgetItem, QLineEdit, QFileDialog,
     QMessageBox, QGroupBox, QSplitter, QInputDialog, QFrame,
-    QTabWidget, QSpinBox, QComboBox, QPlainTextEdit, QCheckBox,
+    QTabWidget, QSpinBox, QComboBox, QPlainTextEdit, QCheckBox, QFormLayout,
     QScrollArea,
 )
 
@@ -697,6 +697,25 @@ class SettingsView(QWidget):
         self.sort_settings_scroll.setWidget(self.sort_settings_tab)
         tabs.addTab(self.sort_settings_scroll, "🏷️ タグ自動整列・辞書設定")
 
+        ai_tab = QWidget()
+        ai_layout = QVBoxLayout(ai_tab)
+        ai_layout.addWidget(QLabel("AIタグチェック（OpenAI互換API・任意）"))
+        self.ai_warning = QLabel(
+            "⚠ AIチェックではタグ名のテキストが設定先サーバーへ送信されます。送信先のプライバシーポリシーを確認してください。\n"
+            "ローカルLLM（Ollama等）を使う場合は外部送信されません。画像データはこの機能から送信しません。"
+        )
+        self.ai_warning.setWordWrap(True)
+        self.ai_warning.setStyleSheet("QLabel { background: #451a03; color: #fef3c7; border: 1px solid #f59e0b; border-radius: 6px; padding: 8px; }")
+        ai_layout.addWidget(self.ai_warning)
+        ai_form = QFormLayout()
+        self.ai_base_url_edit = QLineEdit(); self.ai_base_url_edit.setPlaceholderText("例: https://api.openai.com/v1 または http://localhost:11434/v1")
+        self.ai_api_key_edit = QLineEdit(); self.ai_api_key_edit.setEchoMode(QLineEdit.Password); self.ai_api_key_edit.setPlaceholderText("ローカルLLMでは空欄可")
+        self.ai_model_edit = QLineEdit(); self.ai_model_edit.setPlaceholderText("モデル名")
+        self.ai_base_url_edit.textChanged.connect(self._update_ai_warning)
+        self.ai_api_key_edit.textChanged.connect(self._update_ai_warning)
+        ai_form.addRow("Base URL", self.ai_base_url_edit); ai_form.addRow("APIキー", self.ai_api_key_edit); ai_form.addRow("モデル", self.ai_model_edit)
+        ai_layout.addLayout(ai_form); ai_layout.addStretch()
+        tabs.addTab(ai_tab, "🧪 AIチェック設定")
         main_layout.addWidget(tabs)
 
         editor_box = QGroupBox("外部編集エディタ")
@@ -727,8 +746,17 @@ class SettingsView(QWidget):
         self.editor_always.set_tags(self.config_mgr.always_delete_tags)
         self.editor_check.set_tags(self.config_mgr.check_before_delete_tags)
         self.external_editor_path_edit.setText(self.config_mgr.external_editor_path)
+        self.ai_base_url_edit.setText(self.config_mgr.ai_base_url)
+        self.ai_api_key_edit.setText(self.config_mgr.ai_api_key)
+        self.ai_model_edit.setText(self.config_mgr.ai_model)
+        self._update_ai_warning()
         self.sort_settings_tab.load_data()
         self._check_duplicates()
+
+    def _update_ai_warning(self):
+        self.ai_warning.setVisible(bool(
+            self.ai_base_url_edit.text().strip() or self.ai_api_key_edit.text().strip()
+        ))
 
     def _browse_external_editor(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -797,6 +825,9 @@ class SettingsView(QWidget):
             self.config_mgr.custom_tag_groups = self.sort_settings_tab.custom_groups_data
         self.config_mgr.sort_strict_mode = self.sort_settings_tab.chk_strict_mode.isChecked()
         self.config_mgr.external_editor_path = self.external_editor_path_edit.text()
+        self.config_mgr.ai_base_url = self.ai_base_url_edit.text()
+        self.config_mgr.ai_api_key = self.ai_api_key_edit.text()
+        self.config_mgr.ai_model = self.ai_model_edit.text()
         self.config_mgr.save()
         self._check_duplicates()
 

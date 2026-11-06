@@ -48,6 +48,9 @@ DEFAULT_CONFIG = {
     "tag_dictionary_group_order": [],
     "other_position": "keep",
     "fixed_tag_positions": {},
+    "ai_api_key": "",
+    "ai_base_url": "",
+    "ai_model": "",
 }
 
 
@@ -123,6 +126,30 @@ class ConfigManager:
         settings = dict(self.ui_settings)
         settings["external_editor_path"] = str(path or "").strip()
         self.config["ui_settings"] = settings
+
+    @property
+    def ai_api_key(self) -> str:
+        return str(self.config.get("ai_api_key", "") or "")
+
+    @ai_api_key.setter
+    def ai_api_key(self, value: str) -> None:
+        self.config["ai_api_key"] = str(value or "").strip()
+
+    @property
+    def ai_base_url(self) -> str:
+        return str(self.config.get("ai_base_url", "") or "")
+
+    @ai_base_url.setter
+    def ai_base_url(self, value: str) -> None:
+        self.config["ai_base_url"] = str(value or "").strip().rstrip("/")
+
+    @property
+    def ai_model(self) -> str:
+        return str(self.config.get("ai_model", "") or "")
+
+    @ai_model.setter
+    def ai_model(self, value: str) -> None:
+        self.config["ai_model"] = str(value or "").strip()
 
     @property
     def fixed_tag_count(self) -> int:

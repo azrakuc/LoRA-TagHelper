@@ -15,6 +15,7 @@ from core.history_manager import HistoryManager
 from core.backup_manager import BackupManager
 from core.tag_suggester import TagSuggester
 from ui.views.tag_set_equalizer_view import TagSetEqualizerView
+from ui.views.tag_cleansing_view import TagCleansingView
 
 from ui.style import DARK_STYLE
 from ui.views import (
@@ -114,6 +115,11 @@ class MainWindow(QMainWindow):
         )
         self.history_view.restore_requested.connect(self._on_history_restore_requested)
 
+        self.tag_cleansing_view = TagCleansingView(
+            self.dataset, self.backup_mgr, self.config_mgr, self.tag_suggester, parent=self
+        )
+        self.tag_cleansing_view.data_changed.connect(self._on_cleansing_data_changed)
+
         self.settings_view = SettingsView(self.config_mgr, parent=self)
         self.settings_view.set_suggester(self.tag_suggester)
         self.settings_view.settings_saved.connect(self._on_settings_saved)
@@ -124,7 +130,8 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.preview_view, "📋 3. タグソート・保存")
         self.tabs.addTab(self.tag_set_equalizer_view, "🔁 4. タグコピペ・保存")
         self.tabs.addTab(self.history_view, "📜 5. 削除履歴")
-        self.tabs.addTab(self.settings_view, "⚙️ 6. 設定")
+        self.tabs.addTab(self.tag_cleansing_view, "🧹 6. タグクレンジング")
+        self.tabs.addTab(self.settings_view, "⚙️ 7. 設定")
 
         self.tabs.currentChanged.connect(self._on_tab_changed)
 
@@ -192,6 +199,7 @@ class MainWindow(QMainWindow):
         self.tag_check_view.refresh_views()
         self.preview_view.reset_for_dataset()
         self.tag_set_equalizer_view.refresh_items()
+        self.tag_cleansing_view.refresh()
         self.history_mgr.register_project(folder_path)
         self._refresh_history_view()
         self._update_status_bar()
@@ -341,6 +349,15 @@ class MainWindow(QMainWindow):
             self.preview_view.refresh_preview()
         self._update_status_bar()
 
+    def _on_cleansing_data_changed(self):
+        self._history_needs_refresh = True
+        self.cleaner.update_summaries(self.config_mgr.check_before_delete_tags)
+        self.tag_check_view.refresh_views()
+        self.preview_view.refresh_preview()
+        self.tag_set_equalizer_view.refresh_items(clear_copy=False)
+        self.tag_cleansing_view.refresh()
+        self._update_status_bar()
+
     def _launch_external_editor(self):
         if not self.dataset.folder_path or not self.dataset.folder_path.is_dir():
             QMessageBox.information(self, "情報", "先にデータセットフォルダを読み込んでください。")
@@ -420,6 +437,7 @@ class MainWindow(QMainWindow):
         self.tag_check_view.refresh_views()
         self.preview_view.reset_for_dataset()
         self.tag_set_equalizer_view.refresh_items()
+        self.tag_cleansing_view.refresh()
         self._update_status_bar()
         message = f"ディスクから最新のキャプションを {len(self.dataset.items)} 枚分読み込みました。"
         if self.dataset.created_txt_count:
@@ -473,6 +491,7 @@ class MainWindow(QMainWindow):
             self.tag_check_view.refresh_views()
             self.preview_view.refresh_preview()
             self.tag_set_equalizer_view.refresh_items()
+            self.tag_cleansing_view.refresh()
             self._update_status_bar()
 
         self._refresh_history_view()
@@ -487,6 +506,7 @@ class MainWindow(QMainWindow):
         self.tag_set_equalizer_view.btn_open_external_editor.setEnabled(
             bool(self.config_mgr.external_editor_path)
         )
+        self.tag_cleansing_view.refresh()
         self.status_bar.showMessage("設定を保存しました。", 3000)
 
     def _on_tab_changed(self, index: int):
@@ -499,6 +519,8 @@ class MainWindow(QMainWindow):
         elif index == 4:
             if self._history_needs_refresh:
                 self._refresh_history_view()
+        elif index == 5:
+            self.tag_cleansing_view.refresh()
         self._update_status_bar()
 
     def _undo(self):
@@ -513,6 +535,7 @@ class MainWindow(QMainWindow):
             self.tag_check_view.refresh_views()
             self.preview_view.refresh_preview()
             self.tag_set_equalizer_view.refresh_items()
+            self.tag_cleansing_view.refresh()
             self._update_status_bar()
             self.status_bar.showMessage("直前の変更を元に戻しました (Undo)。", 4000)
 
@@ -525,6 +548,7 @@ class MainWindow(QMainWindow):
         count = self.cleaner.deduplicate_dataset_tags()
         self.tag_check_view.refresh_views()
         self.preview_view.refresh_preview()
+        self.tag_cleansing_view.refresh()
         self._update_status_bar()
         QMessageBox.information(self, "重複タグ整理", f"全画像から合計 {count} 個の重複タグを整理しました。")
 
