@@ -47,7 +47,7 @@ def load_tag_dictionary(path: str | Path) -> Dict[str, Any]:
 def build_empty_dictionary_template() -> Dict[str, Any]:
     categories: Dict[str, Dict[str, Any]] = {}
     for category_id in DEFAULT_CATEGORY_TEMPLATE:
-        label = category_id.replace("_", " ")
+        label = "NSFW" if category_id == "nsfw" else category_id.replace("_", " ")
         categories[category_id] = {
             "label": label,
             "tags": [],

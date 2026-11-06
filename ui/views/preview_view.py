@@ -194,7 +194,7 @@ class PreviewView(QWidget):
     def refresh_category_order(self):
         if self.config_mgr:
             order = self.config_mgr.get_tag_dictionary_group_order()
-            if self.config_mgr.tag_dictionary_path:
+            if self.config_mgr.tag_dictionary_available:
                 dictionary = self.config_mgr.load_tag_dictionary_data()
                 categories = dictionary.get("categories", {})
                 labels = {
@@ -251,14 +251,14 @@ class PreviewView(QWidget):
         if not self.config_mgr:
             return
         order = self.get_category_order()
-        if self.config_mgr.tag_dictionary_path:
+        if self.config_mgr.tag_dictionary_available:
             self.config_mgr.tag_dictionary_group_order = order
         else:
             self.config_mgr.tag_group_order = order
         self.config_mgr.save()
 
     def _reset_category_order(self):
-        if self.config_mgr and self.config_mgr.tag_dictionary_path:
+        if self.config_mgr and self.config_mgr.tag_dictionary_available:
             dictionary = self.config_mgr.load_tag_dictionary_data()
             self.config_mgr.tag_dictionary_group_order = []
             self.config_mgr.save()
@@ -478,10 +478,10 @@ class PreviewView(QWidget):
             self._render_diff(self._current_diff_item)
 
     def _open_dictionary_editor(self):
-        if not self.config_mgr or not self.config_mgr.tag_dictionary_path:
+        if not self.config_mgr or not self.config_mgr.tag_dictionary_available:
             QMessageBox.information(
-                self, "JSON辞書が未設定です",
-                "設定画面でJSON辞書を選択してから編集してください。",
+                self, "JSON辞書が利用できません",
+                "設定画面でJSON辞書を作成または選択してから編集してください。",
             )
             return
         if self._current_diff_item is None:

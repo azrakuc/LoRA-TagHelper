@@ -193,6 +193,11 @@ class ConfigManager:
         self.config["tag_dictionary_path"] = str(path or "")
 
     @property
+    def tag_dictionary_available(self) -> bool:
+        path = self.tag_dictionary_path
+        return bool(path and Path(path).is_file())
+
+    @property
     def tag_dictionary_mode(self) -> str:
         return self.config.get("tag_dictionary_mode", "legacy")
 
@@ -210,13 +215,16 @@ class ConfigManager:
 
     def load_tag_dictionary_data(self) -> Dict[str, Any]:
         path = self.tag_dictionary_path
-        if not path:
+        if not path or not Path(path).is_file():
             return {}
-        return load_tag_dictionary(Path(path))
+        try:
+            return load_tag_dictionary(Path(path))
+        except FileNotFoundError:
+            # The file may have been removed after the existence check.
+            return {}
 
     def get_tag_dictionary_custom_dict(self) -> Dict[str, str]:
-        path = self.tag_dictionary_path
-        if not path:
+        if not self.tag_dictionary_available:
             return self.get_custom_tag_dict()
         dictionary = self.load_tag_dictionary_data()
         if not dictionary:
@@ -224,8 +232,7 @@ class ConfigManager:
         return build_custom_tag_dict(dictionary)
 
     def get_tag_dictionary_group_order(self) -> List[str]:
-        path = self.tag_dictionary_path
-        if not path:
+        if not self.tag_dictionary_available:
             return list(self.config.get("tag_group_order", DEFAULT_GROUP_ORDER))
         dictionary = self.load_tag_dictionary_data()
         if not dictionary:
@@ -255,7 +262,7 @@ class ConfigManager:
         self.config["tag_dictionary_group_order"] = list(order)
 
     def get_tag_dictionary_legacy_group_map(self) -> Dict[str, str]:
-        if not self.tag_dictionary_path:
+        if not self.tag_dictionary_available:
             return {}
         dictionary = self.load_tag_dictionary_data()
         return build_legacy_group_map(dictionary) if dictionary else {}
@@ -268,7 +275,7 @@ class ConfigManager:
         フォールバックさせず、強制的に 'other' へ送る（SPEC_v0_4.md §5, §8）。
         デフォルト False（既存設定ファイルにキーがない場合も False として扱う）。
         """
-        return bool(self.config.get("sort_strict_mode", False))
+        return bool(self.tag_dictionary_available and self.config.get("sort_strict_mode", False))
 
     @sort_strict_mode.setter
     def sort_strict_mode(self, value: bool) -> None:
@@ -281,8 +288,7 @@ class ConfigManager:
         （SPEC_v0_4.md §4.4.1, §6.4, §8）。
         """
         from typing import Optional  # noqa: F401 — ローカルインポートで循環を避ける
-        path = self.tag_dictionary_path
-        if not path:
+        if not self.tag_dictionary_available:
             return None
         dictionary = self.load_tag_dictionary_data()
         if not dictionary:

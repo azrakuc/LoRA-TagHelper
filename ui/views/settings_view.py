@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from typing import List, Optional, Dict
 
@@ -12,7 +13,10 @@ from PySide6.QtWidgets import (
 
 from core.config_manager import ConfigManager
 from core.default_tag_dict import DEFAULT_TAG_GROUPS, DEFAULT_GROUP_ORDER
-from core.tag_dictionary import build_custom_tag_dict, build_group_order, load_tag_dictionary
+from core.tag_dictionary import (
+    build_custom_tag_dict, build_empty_dictionary_template,
+    build_group_order, load_tag_dictionary,
+)
 from core.tag_sorter import parse_fixed_tag_positions
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 
@@ -242,6 +246,10 @@ class TagSortSettingsWidget(QWidget):
         self.btn_browse_dictionary.clicked.connect(self._browse_dictionary)
         dictionary_path_row.addWidget(self.btn_browse_dictionary)
 
+        self.btn_create_dictionary = QPushButton("新規辞書を作成...")
+        self.btn_create_dictionary.clicked.connect(self._create_dictionary_template)
+        dictionary_path_row.addWidget(self.btn_create_dictionary)
+
         self.btn_clear_dictionary = QPushButton("解除")
         self.btn_clear_dictionary.setToolTip("JSON辞書を解除して従来の辞書に戻します")
         self.btn_clear_dictionary.clicked.connect(self._clear_dictionary)
@@ -396,6 +404,59 @@ class TagSortSettingsWidget(QWidget):
             self._populate_group_order(order)
             self.changed.emit()
 
+    def _create_dictionary_template(self):
+        current = self.dictionary_path_edit.text().strip()
+        default_path = Path(__file__).resolve().parents[2] / "output" / "tag_dictionary.json"
+        if current:
+            current_path = Path(current)
+            initial_path = str(
+                current_path.with_name(f"{current_path.stem}_new.json")
+                if current_path.exists() else current_path
+            )
+        else:
+            initial_path = str(default_path)
+        path_text, _ = QFileDialog.getSaveFileName(
+            self,
+            "新規タグ辞書を作成",
+            initial_path,
+            "JSONファイル (*.json)",
+        )
+        if not path_text:
+            return
+        path = Path(path_text)
+        if path.suffix.lower() != ".json":
+            path = path.with_suffix(".json")
+        if path.exists():
+            answer = QMessageBox.question(
+                self,
+                "辞書ファイルを上書きしますか？",
+                f"次のファイルをテンプレートで上書きしますか？\n{path}",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                return
+
+        temporary_path = path.with_name(path.name + ".tmp")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with temporary_path.open("w", encoding="utf-8", newline="\n") as handle:
+                json.dump(build_empty_dictionary_template(), handle, ensure_ascii=False, indent=2)
+                handle.write("\n")
+            temporary_path.replace(path)
+        except (OSError, TypeError, ValueError) as error:
+            QMessageBox.critical(
+                self,
+                "辞書作成エラー",
+                f"辞書テンプレートを作成できませんでした:\n{error}",
+            )
+            return
+
+        self.dictionary_path_edit.setText(str(path))
+        self._update_dictionary_status()
+        self._populate_group_order(build_group_order(load_tag_dictionary(path)))
+        self.changed.emit()
+
     def _clear_dictionary(self):
         self.dictionary_path_edit.clear()
         legacy_order = self.config_mgr.config.get("tag_group_order", DEFAULT_GROUP_ORDER)
@@ -409,7 +470,8 @@ class TagSortSettingsWidget(QWidget):
         self.btn_move_group_up.setEnabled(True)
         self.btn_move_group_down.setEnabled(True)
         self.btn_reset.setEnabled(True)
-        custom_dictionary_enabled = not bool(path)
+        dictionary_exists = bool(path and Path(path).is_file())
+        custom_dictionary_enabled = not dictionary_exists
         self.custom_dictionary_box.setEnabled(custom_dictionary_enabled)
         self.lbl_custom_dictionary_disabled.setVisible(not custom_dictionary_enabled)
         self.custom_dictionary_box.setStyleSheet(
@@ -426,11 +488,19 @@ class TagSortSettingsWidget(QWidget):
             """
         )
         # 厳密モードは JSON辞書が設定されている場合のみ有効化する
-        self.chk_strict_mode.setEnabled(bool(path))
+        self.chk_strict_mode.setEnabled(dictionary_exists)
         if not path:
             self.lbl_dictionary_status.setStyleSheet("color: #a1a1aa; font-size: 11px;")
             self.lbl_dictionary_status.setText(
                 "辞書未選択: 従来のカテゴリ順とユーザーカスタム分類を使用します。"
+            )
+            return True
+
+        if not dictionary_exists:
+            self.lbl_dictionary_status.setStyleSheet("color: #fbbf24; font-size: 11px;")
+            self.lbl_dictionary_status.setText(
+                f"辞書ファイルがありません: {path}。従来の組み込み/ユーザーカスタム辞書で起動中です。"
+                "新規作成・選択・解除ができます。"
             )
             return True
 
@@ -716,8 +786,11 @@ class SettingsView(QWidget):
         self.config_mgr.fixed_tag_count = self.sort_settings_tab.spin_default_fixed.value()
         self.config_mgr.fixed_tag_positions = self.sort_settings_tab.get_fixed_tag_positions()
         self.config_mgr.tag_dictionary_path = selected_dictionary_path
-        self.config_mgr.tag_dictionary_mode = "json" if self.config_mgr.tag_dictionary_path else "legacy"
-        if selected_dictionary_path:
+        dictionary_available = bool(
+            selected_dictionary_path and Path(selected_dictionary_path).is_file()
+        )
+        self.config_mgr.tag_dictionary_mode = "json" if dictionary_available else "legacy"
+        if dictionary_available:
             self.config_mgr.tag_dictionary_group_order = self.sort_settings_tab.get_group_order()
         else:
             self.config_mgr.tag_group_order = self.sort_settings_tab.get_group_order()
