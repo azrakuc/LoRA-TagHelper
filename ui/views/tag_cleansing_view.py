@@ -108,7 +108,13 @@ class TagCleansingView(QWidget):
         right = QWidget(); right_layout = QVBoxLayout(right)
         self.compare_hint = QLabel("複数画像を選ぶと、タグの共通・差分を表示します。")
         self.compare_hint.setWordWrap(True); right_layout.addWidget(self.compare_hint)
-        self.compare_table = self._table(["タグ", "含む画像", "不足画像", "比較結果"])
+        self.compare_table = self._table(["タグ", "比較", "付与画像"])
+        self.compare_table.setWordWrap(True)
+        self.compare_table.setColumnWidth(0, 150)
+        self.compare_table.setColumnWidth(1, 72)
+        self.compare_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        self.compare_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.compare_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
         self.compare_table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         right_layout.addWidget(self.compare_table)
         edit_row = QHBoxLayout()
@@ -239,6 +245,7 @@ class TagCleansingView(QWidget):
             return
         per_image = []
         names_by_tag = {}
+        images_by_tag = {}
         category = self.compare_category.currentData()
         for image in selected:
             present = {}
@@ -248,6 +255,8 @@ class TagCleansingView(QWidget):
                     present[key] = tag
                     names_by_tag.setdefault(key, set()).add(tag)
             per_image.append(set(present))
+            for key in present:
+                images_by_tag.setdefault(key, []).append(image.filename)
         frequencies = {}
         for tags in per_image:
             for key in tags:
@@ -258,16 +267,23 @@ class TagCleansingView(QWidget):
             present_count = frequencies[key]
             variants = sorted(names_by_tag[key], key=str.casefold)
             tag_label = " / ".join(variants)
-            values = [tag_label, str(present_count), str(count - present_count),
-                      ("この画像のタグ" if count == 1 else
-                       "全画像共通" if present_count == count else "差分あり")]
+            status = "この画像" if count == 1 else ("共通" if present_count == count else "差分")
+            attached_images = images_by_tag.get(key, [])
+            visible_names = attached_images[:4]
+            if len(attached_images) > len(visible_names):
+                visible_names.append(f"ほか {len(attached_images) - len(visible_names)} 枚")
+            image_names = "\n".join(visible_names)
+            values = [tag_label, status, image_names]
             for col, value in enumerate(values):
                 cell = QTableWidgetItem(value)
                 if col == 0:
                     cell.setData(Qt.UserRole, key)
-                if col == 3:
+                if col == 1:
                     cell.setForeground(Qt.green if present_count == count else Qt.yellow)
+                if col == 2:
+                    cell.setToolTip("\n".join(attached_images))
                 self.compare_table.setItem(row, col, cell)
+        self.compare_table.resizeRowsToContents()
         common = sum(1 for value in frequencies.values() if value == count)
         diff = len(frequencies) - common
         if count == 1:
