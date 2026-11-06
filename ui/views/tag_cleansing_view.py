@@ -230,9 +230,11 @@ class TagCleansingView(QWidget):
     def _update_comparison(self):
         selected = [item for item in self.dataset.items if str(item.image_path) in self._compare_selected_paths]
         count = len(selected)
-        self.compare_selection_label.setText(f"選択中: {count} 枚　|　タグ差分を画像間で比較")
-        if count < 2:
-            self.compare_hint.setText("画像を2枚以上選ぶと、共通タグと画像ごとの差分を表示します。")
+        self.compare_selection_label.setText(
+            f"選択中: {count} 枚　|　" + ("選択画像のタグ一覧" if count == 1 else "タグ差分を画像間で比較")
+        )
+        if count == 0:
+            self.compare_hint.setText("画像を選択すると、その画像のタグを表示します。複数選択すると共通タグと差分を比較します。")
             self.compare_table.setRowCount(0)
             return
         per_image = []
@@ -257,7 +259,8 @@ class TagCleansingView(QWidget):
             variants = sorted(names_by_tag[key], key=str.casefold)
             tag_label = " / ".join(variants)
             values = [tag_label, str(present_count), str(count - present_count),
-                      "全画像共通" if present_count == count else "差分あり"]
+                      ("この画像のタグ" if count == 1 else
+                       "全画像共通" if present_count == count else "差分あり")]
             for col, value in enumerate(values):
                 cell = QTableWidgetItem(value)
                 if col == 0:
@@ -267,11 +270,17 @@ class TagCleansingView(QWidget):
                 self.compare_table.setItem(row, col, cell)
         common = sum(1 for value in frequencies.values() if value == count)
         diff = len(frequencies) - common
-        self.compare_hint.setText(
-            f"選択した {count} 枚を比較中\n共通タグ: {common} 種　|　差分タグ: {diff} 種\n"
-            f"カテゴリ: {self.compare_category.currentText()}\n"
-            "表記ゆれ（空白/アンダースコア）は同一タグとして比較します。"
-        )
+        if count == 1:
+            self.compare_hint.setText(
+                f"{selected[0].filename} のタグ {len(frequencies)} 種\nカテゴリ: {self.compare_category.currentText()}\n"
+                "削除するタグ行を選んで下の削除ボタンを押してください。"
+            )
+        else:
+            self.compare_hint.setText(
+                f"選択した {count} 枚を比較中\n共通タグ: {common} 種　|　差分タグ: {diff} 種\n"
+                f"カテゴリ: {self.compare_category.currentText()}\n"
+                "表記ゆれ（空白/アンダースコア）は同一タグとして比較します。"
+            )
 
     def _selected_compare_images(self):
         return [item for item in self.dataset.items if str(item.image_path) in self._compare_selected_paths]
