@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 
 from core.tag_quality_checker import TagQualityChecker, parse_dictionary_category_map
 from core.tag_dictionary import normalize_tag
+from core.default_tag_dict import BUILTIN_TAG_DICT, DEFAULT_TAG_GROUPS
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
 from core.ai_tag_advisor import AITagAdvisor
 from ui.widgets.thumbnail_grid import ThumbnailGrid
@@ -80,6 +81,10 @@ class TagCleansingView(QWidget):
         controls = QHBoxLayout()
         self.compare_selection_label = QLabel("比較する画像を複数選択してください")
         controls.addWidget(self.compare_selection_label)
+        controls.addWidget(QLabel("比較カテゴリ:"))
+        self.compare_category = QComboBox()
+        self.compare_category.currentIndexChanged.connect(self._update_comparison)
+        controls.addWidget(self.compare_category)
         self.compare_filter = QLineEdit(); self.compare_filter.setPlaceholderText("ファイル名で絞り込み")
         self.compare_filter.textChanged.connect(self._on_compare_filter_changed)
         controls.addWidget(self.compare_filter, 1)
@@ -110,6 +115,43 @@ class TagCleansingView(QWidget):
         right_layout.addWidget(self.compare_table)
         splitter.addWidget(left); splitter.addWidget(right); splitter.setSizes([700, 450])
         layout.addWidget(splitter)
+        self._populate_compare_categories()
+
+    def _populate_compare_categories(self):
+        dictionary = self.config_mgr.load_tag_dictionary_data() if self.config_mgr else {}
+        categories = dictionary.get("categories", {}) if isinstance(dictionary, dict) else {}
+        self._compare_tag_categories = parse_dictionary_category_map(dictionary)
+        # Fill uncategorized JSON tags from the app's regular user/built-in mapping.
+        try:
+            configured = self.config_mgr.get_tag_dictionary_custom_dict() if self.config_mgr else {}
+            for tag, category in configured.items():
+                self._compare_tag_categories.setdefault(normalize_tag(tag), category)
+        except Exception:
+            pass
+        for tag, category in BUILTIN_TAG_DICT.items():
+            self._compare_tag_categories.setdefault(normalize_tag(tag), category)
+
+        labels = {category_id: str(data.get("label", category_id))
+                  for category_id, data in categories.items() if isinstance(data, dict)}
+        labels.update({group_id: label for group_id, label, _description in DEFAULT_TAG_GROUPS})
+        self.compare_category.blockSignals(True)
+        self.compare_category.clear()
+        self.compare_category.addItem("全カテゴリ", "__all__")
+        try:
+            order = self.config_mgr.get_tag_dictionary_group_order()
+        except Exception:
+            order = []
+        available = set(self._compare_tag_categories.values()) | set(categories)
+        ordered = [category for category in order if category in available]
+        ordered.extend(sorted(category for category in available if category not in ordered))
+        for category in ordered:
+            self.compare_category.addItem(labels.get(category, category), category)
+        # Clothing is the useful default: pose, scene, and expression differences
+        # are usually expected and otherwise drown out outfit consistency checks.
+        preferred = next((value for value in ("attire", "clothing", "sexual_attire")
+                          if self.compare_category.findData(value) >= 0), "__all__")
+        self.compare_category.setCurrentIndex(max(0, self.compare_category.findData(preferred)))
+        self.compare_category.blockSignals(False)
 
     def _refresh_compare_grid(self):
         if not self._compare_grid_loaded:
@@ -183,11 +225,12 @@ class TagCleansingView(QWidget):
             return
         per_image = []
         names_by_tag = {}
+        category = self.compare_category.currentData()
         for image in selected:
             present = {}
             for tag in image.current_tags:
                 key = normalize_tag(tag)
-                if key:
+                if key and (category == "__all__" or self._compare_tag_categories.get(key, "other") == category):
                     present[key] = tag
                     names_by_tag.setdefault(key, set()).add(tag)
             per_image.append(set(present))
@@ -212,6 +255,7 @@ class TagCleansingView(QWidget):
         diff = len(frequencies) - common
         self.compare_hint.setText(
             f"選択した {count} 枚を比較中\n共通タグ: {common} 種　|　差分タグ: {diff} 種\n"
+            f"カテゴリ: {self.compare_category.currentText()}\n"
             "表記ゆれ（空白/アンダースコア）は同一タグとして比較します。"
         )
 
@@ -371,6 +415,11 @@ class TagCleansingView(QWidget):
 
     def refresh(self):
         self._refresh_ai_status()
+        current_category = self.compare_category.currentData()
+        self._populate_compare_categories()
+        index = self.compare_category.findData(current_category)
+        if index >= 0:
+            self.compare_category.setCurrentIndex(index)
         self._refresh_compare_grid()
         dictionary = self.config_mgr.load_tag_dictionary_data() if self.config_mgr else {}
         stats = self.checker.get_statistics(self.dataset, parse_dictionary_category_map(dictionary))
