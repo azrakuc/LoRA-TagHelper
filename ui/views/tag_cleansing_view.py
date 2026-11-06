@@ -381,7 +381,7 @@ class TagCleansingView(QWidget):
         self.finding_images = QListWidget(); self.finding_images.setIconSize(QSize(80, 80))
         self.finding_images.itemDoubleClicked.connect(self._open_finding_image)
         right_layout.addWidget(self.finding_images, 1)
-        self.finding_replacement = QLineEdit(); self.finding_replacement.setPlaceholderText("置換先タグ")
+        self.finding_replacement = TagAutocompleteLineEdit(); self.finding_replacement.setPlaceholderText("置換先タグ")
         if self.suggester: self.finding_replacement.set_suggester(self.suggester)
         right_layout.addWidget(self.finding_replacement)
         actions = QHBoxLayout()
