@@ -23,11 +23,13 @@ class ThumbnailCard(QFrame):
     _pixmap_cache = OrderedDict()
     _pixmap_cache_limit = 256
 
-    def __init__(self, item: ImageItem, target_tag: str = "", thumb_size: int = 140, parent=None):
+    def __init__(self, item: ImageItem, target_tag: str = "", thumb_size: int = 140,
+                 show_confirm: bool = True, parent=None):
         super().__init__(parent)
         self.item = item
         self.target_tag = target_tag
         self.thumb_size = thumb_size
+        self.show_confirm = show_confirm
         self._is_active_selected = False
 
         self.setFrameShape(QFrame.StyledPanel)
@@ -94,6 +96,7 @@ class ThumbnailCard(QFrame):
         self.chk_confirm.toggled.connect(self._on_check_toggled)
         bottom_layout.addWidget(self.chk_confirm)
         bottom_layout.addStretch()
+        self.chk_confirm.setVisible(self.show_confirm)
 
         layout.addLayout(bottom_layout)
 
@@ -227,9 +230,10 @@ class ThumbnailGrid(QScrollArea):
     item_checked_changed = Signal()     # 確認状態の変更
     action_selection_changed = Signal() # 操作対象選択の変更
 
-    def __init__(self, thumb_size: int = 140, parent=None):
+    def __init__(self, thumb_size: int = 140, show_confirm: bool = True, parent=None):
         super().__init__(parent)
         self.thumb_size = thumb_size
+        self.show_confirm = show_confirm
         self.cards: List[ThumbnailCard] = []
         self.selected_card: Optional[ThumbnailCard] = None
         self._items_signature = None
@@ -272,7 +276,10 @@ class ThumbnailGrid(QScrollArea):
         cols = max(1, self.viewport().width() // (self.thumb_size + 40))
 
         for idx, item in enumerate(items):
-            card = ThumbnailCard(item, target_tag=target_tag, thumb_size=self.thumb_size)
+            card = ThumbnailCard(
+                item, target_tag=target_tag, thumb_size=self.thumb_size,
+                show_confirm=self.show_confirm,
+            )
             card.clicked.connect(self._on_card_clicked)
             card.double_clicked.connect(self._on_card_double_clicked)
             card.zoom_requested.connect(self._on_card_double_clicked)

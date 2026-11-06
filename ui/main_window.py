@@ -520,7 +520,7 @@ class MainWindow(QMainWindow):
             if self._history_needs_refresh:
                 self._refresh_history_view()
         elif index == 5:
-            self.tag_cleansing_view.refresh()
+            self.tag_cleansing_view.activate()
         self._update_status_bar()
 
     def _undo(self):

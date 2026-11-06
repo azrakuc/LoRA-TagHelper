@@ -1,9 +1,10 @@
 """Dataset-wide tag quality review and batch editing view."""
 
+from collections import OrderedDict
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal, QObject, QThread
-from PySide6.QtGui import QPixmap, QIcon
+from PySide6.QtCore import Qt, Signal, QObject, QThread, QSize, QTimer
+from PySide6.QtGui import QPixmap, QIcon, QImageReader
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QSplitter, QTabWidget, QLabel, QPushButton,
     QTableWidget, QTableWidgetItem, QListWidget, QListWidgetItem, QLineEdit,
@@ -15,6 +16,7 @@ from core.tag_quality_checker import TagQualityChecker, parse_dictionary_categor
 from core.tag_dictionary import normalize_tag
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
 from core.ai_tag_advisor import AITagAdvisor
+from ui.widgets.thumbnail_grid import ThumbnailGrid
 
 
 class _AIWorker(QObject):
@@ -39,6 +41,12 @@ class TagCleansingView(QWidget):
         self.suggester = suggester
         self.checker = TagQualityChecker()
         self.csv_tags = self._load_csv_tags()
+        self._image_icon_cache = OrderedDict()
+        self._image_icon_cache_limit = 256
+        self._compare_grid_loaded = False
+        self._compare_selected_paths = set()
+        self._compare_page = 0
+        self._compare_page_size = 80
         self._init_ui()
 
     def _load_csv_tags(self):
@@ -51,18 +59,161 @@ class TagCleansingView(QWidget):
     def _init_ui(self):
         layout = QVBoxLayout(self)
         self.subtabs = QTabWidget()
+        self.compare_tab = QWidget(); self._build_compare_tab()
         self.stats_tab = QWidget(); self._build_stats_tab()
         self.issues_tab = QWidget(); self._build_issues_tab()
         self.bulk_tab = QWidget(); self._build_bulk_tab()
         self.unknown_tab = QWidget(); self._build_unknown_tab()
         self.ai_tab = QWidget(); self._build_ai_tab()
-        self.subtabs.addTab(self.stats_tab, "📊 統計")
+        self.subtabs.addTab(self.compare_tab, "🖼️ 画像比較")
+        self.subtabs.addTab(self.stats_tab, "📊 集計")
         self.subtabs.addTab(self.issues_tab, "🔎 タイポ・矛盾")
         self.subtabs.addTab(self.bulk_tab, "🧹 一括操作")
         self.subtabs.addTab(self.unknown_tab, "📖 辞書外タグ")
         self.subtabs.addTab(self.ai_tab, "🧪 AIチェック")
+        self.subtabs.currentChanged.connect(self._on_subtab_changed)
         layout.addWidget(self.subtabs)
         self.refresh()
+
+    def _build_compare_tab(self):
+        layout = QVBoxLayout(self.compare_tab)
+        controls = QHBoxLayout()
+        self.compare_selection_label = QLabel("比較する画像を複数選択してください")
+        controls.addWidget(self.compare_selection_label)
+        self.compare_filter = QLineEdit(); self.compare_filter.setPlaceholderText("ファイル名で絞り込み")
+        self.compare_filter.textChanged.connect(self._on_compare_filter_changed)
+        controls.addWidget(self.compare_filter, 1)
+        select_all = QPushButton("表示中を全選択")
+        select_all.clicked.connect(lambda: self._set_all_compare_selection(True))
+        clear = QPushButton("選択をすべて解除")
+        clear.clicked.connect(lambda: self._set_all_compare_selection(False))
+        controls.addWidget(select_all); controls.addWidget(clear)
+        layout.addLayout(controls)
+        splitter = QSplitter(Qt.Horizontal)
+        left = QWidget(); left_layout = QVBoxLayout(left)
+        left_layout.addWidget(QLabel("画像一覧（チェックした画像同士のタグを比較）"))
+        self.compare_grid = ThumbnailGrid(thumb_size=100, show_confirm=False)
+        self._compare_update_timer = QTimer(self); self._compare_update_timer.setSingleShot(True)
+        self._compare_update_timer.setInterval(100); self._compare_update_timer.timeout.connect(self._update_comparison)
+        self.compare_grid.action_selection_changed.connect(self._schedule_comparison)
+        left_layout.addWidget(self.compare_grid)
+        page_controls = QHBoxLayout()
+        self.compare_prev = QPushButton("← 前へ"); self.compare_prev.clicked.connect(lambda: self._change_compare_page(-1))
+        self.compare_page_label = QLabel("0 / 0")
+        self.compare_next = QPushButton("次へ →"); self.compare_next.clicked.connect(lambda: self._change_compare_page(1))
+        page_controls.addWidget(self.compare_prev); page_controls.addStretch(); page_controls.addWidget(self.compare_page_label); page_controls.addStretch(); page_controls.addWidget(self.compare_next)
+        left_layout.addLayout(page_controls)
+        right = QWidget(); right_layout = QVBoxLayout(right)
+        self.compare_hint = QLabel("複数画像を選ぶと、タグの共通・差分を表示します。")
+        self.compare_hint.setWordWrap(True); right_layout.addWidget(self.compare_hint)
+        self.compare_table = self._table(["タグ", "含む画像", "不足画像", "比較結果"])
+        right_layout.addWidget(self.compare_table)
+        splitter.addWidget(left); splitter.addWidget(right); splitter.setSizes([700, 450])
+        layout.addWidget(splitter)
+
+    def _refresh_compare_grid(self):
+        if not self._compare_grid_loaded:
+            return
+        self._sync_compare_selection()
+        query = self.compare_filter.text().strip().casefold()
+        filtered = [item for item in self.dataset.items if not query or query in item.filename.casefold()]
+        page_count = (len(filtered) + self._compare_page_size - 1) // self._compare_page_size
+        self._compare_page = min(self._compare_page, max(0, page_count - 1))
+        start = self._compare_page * self._compare_page_size
+        visible = filtered[start:start + self._compare_page_size]
+        self.compare_grid.set_items(visible)
+        for card in self.compare_grid.cards:
+            card.chk_select.blockSignals(True)
+            card.set_action_selected(str(card.item.image_path) in self._compare_selected_paths)
+            card.chk_select.blockSignals(False)
+        self.compare_page_label.setText(f"{self._compare_page + 1 if page_count else 0} / {page_count}　({len(filtered)} 枚)")
+        self.compare_prev.setEnabled(self._compare_page > 0)
+        self.compare_next.setEnabled(self._compare_page + 1 < page_count)
+        self._update_comparison()
+
+    def _sync_compare_selection(self):
+        visible_paths = {str(card.item.image_path) for card in self.compare_grid.cards}
+        self._compare_selected_paths.difference_update(visible_paths)
+        self._compare_selected_paths.update(
+            str(card.item.image_path) for card in self.compare_grid.cards if card.is_action_selected
+        )
+
+    def _on_compare_filter_changed(self):
+        self._sync_compare_selection()
+        self._compare_page = 0
+        self._refresh_compare_grid()
+
+    def _change_compare_page(self, delta):
+        self._sync_compare_selection()
+        self._compare_page = max(0, self._compare_page + delta)
+        self._refresh_compare_grid()
+
+    def _schedule_comparison(self):
+        self._sync_compare_selection()
+        self._compare_update_timer.start()
+
+    def _set_all_compare_selection(self, selected):
+        for card in self.compare_grid.cards:
+            card.chk_select.blockSignals(True)
+            card.set_action_selected(selected)
+            card.chk_select.blockSignals(False)
+        self._sync_compare_selection()
+        if not selected:
+            self._compare_selected_paths.clear()
+        self._update_comparison()
+
+    def activate(self):
+        """Load image thumbnails the first time this tab is opened."""
+        self._compare_grid_loaded = True
+        self.refresh()
+
+    def _on_subtab_changed(self, index):
+        if index == 1:
+            stats = getattr(self, "_current_stats", None)
+            if stats:
+                self._fill_images(self.stats_images, [item for item, _ in stats.sparse_images])
+
+    def _update_comparison(self):
+        selected = [item for item in self.dataset.items if str(item.image_path) in self._compare_selected_paths]
+        count = len(selected)
+        self.compare_selection_label.setText(f"選択中: {count} 枚　|　タグ差分を画像間で比較")
+        if count < 2:
+            self.compare_hint.setText("画像を2枚以上選ぶと、共通タグと画像ごとの差分を表示します。")
+            self.compare_table.setRowCount(0)
+            return
+        per_image = []
+        names_by_tag = {}
+        for image in selected:
+            present = {}
+            for tag in image.current_tags:
+                key = normalize_tag(tag)
+                if key:
+                    present[key] = tag
+                    names_by_tag.setdefault(key, set()).add(tag)
+            per_image.append(set(present))
+        frequencies = {}
+        for tags in per_image:
+            for key in tags:
+                frequencies[key] = frequencies.get(key, 0) + 1
+        ordered = sorted(frequencies, key=lambda key: (frequencies[key] == count, frequencies[key], key))
+        self.compare_table.setRowCount(len(ordered))
+        for row, key in enumerate(ordered):
+            present_count = frequencies[key]
+            variants = sorted(names_by_tag[key], key=str.casefold)
+            tag_label = " / ".join(variants)
+            values = [tag_label, str(present_count), str(count - present_count),
+                      "全画像共通" if present_count == count else "差分あり"]
+            for col, value in enumerate(values):
+                cell = QTableWidgetItem(value)
+                if col == 3:
+                    cell.setForeground(Qt.green if present_count == count else Qt.yellow)
+                self.compare_table.setItem(row, col, cell)
+        common = sum(1 for value in frequencies.values() if value == count)
+        diff = len(frequencies) - common
+        self.compare_hint.setText(
+            f"選択した {count} 枚を比較中\n共通タグ: {common} 種　|　差分タグ: {diff} 種\n"
+            "表記ゆれ（空白/アンダースコア）は同一タグとして比較します。"
+        )
 
     def _build_stats_tab(self):
         layout = QVBoxLayout(self.stats_tab)
@@ -77,7 +228,7 @@ class TagCleansingView(QWidget):
         self.frequency_table.itemSelectionChanged.connect(self._show_frequency_images)
         left_layout.addWidget(self.frequency_table)
         right = QWidget(); right_layout = QVBoxLayout(right); right_layout.addWidget(QLabel("該当画像"))
-        self.stats_images = QListWidget(); right_layout.addWidget(self.stats_images)
+        self.stats_images = QListWidget(); self.stats_images.setIconSize(QSize(72, 72)); right_layout.addWidget(self.stats_images)
         split.addWidget(left); split.addWidget(right); split.setSizes([600, 400]); layout.addWidget(split)
         self.frequency_table.itemSelectionChanged.connect(self._show_frequency_images)
 
@@ -191,17 +342,36 @@ class TagCleansingView(QWidget):
     def _items_for(self, tag):
         return [item for item in self.dataset.items if tag in item.current_tags]
 
-    @staticmethod
-    def _fill_images(widget, items):
+    def _fill_images(self, widget, items):
         widget.clear()
+        widget.setIconSize(QSize(80, 80))
         for item in items:
             entry = QListWidgetItem(item.filename)
-            pixmap = QPixmap(str(item.image_path))
-            if not pixmap.isNull(): entry.setIcon(QIcon(pixmap.scaled(96, 96, Qt.KeepAspectRatio, Qt.SmoothTransformation)))
+            try:
+                stat = item.image_path.stat()
+                key = (str(item.image_path), stat.st_mtime_ns, stat.st_size, 80)
+                icon = self._image_icon_cache.get(key)
+                if icon is None:
+                    reader = QImageReader(str(item.image_path)); reader.setAutoTransform(True)
+                    size = reader.size()
+                    if size.isValid() and size.width() and size.height():
+                        scale = min(80 / size.width(), 80 / size.height())
+                        reader.setScaledSize(QSize(max(1, round(size.width() * scale)), max(1, round(size.height() * scale))))
+                    image = reader.read()
+                    icon = QIcon(QPixmap.fromImage(image)) if not image.isNull() else QIcon()
+                    self._image_icon_cache[key] = icon
+                    while len(self._image_icon_cache) > self._image_icon_cache_limit:
+                        self._image_icon_cache.popitem(last=False)
+                else:
+                    self._image_icon_cache.move_to_end(key)
+                entry.setIcon(icon)
+            except OSError:
+                pass
             widget.addItem(entry)
 
     def refresh(self):
         self._refresh_ai_status()
+        self._refresh_compare_grid()
         dictionary = self.config_mgr.load_tag_dictionary_data() if self.config_mgr else {}
         stats = self.checker.get_statistics(self.dataset, parse_dictionary_category_map(dictionary))
         self.stats_summary.setText(
@@ -209,14 +379,15 @@ class TagCleansingView(QWidget):
             f"孤立タグ（1〜2枚） {stats.isolated_tag_count} 種　|　タグ数5以下 {len(stats.sparse_images)} 枚　|　"
             f"タグなし画像 {len(stats.empty_images)} 枚"
         )
+        self.frequency_table.blockSignals(True)
         self.frequency_table.setRowCount(len(stats.frequency))
         category_map = parse_dictionary_category_map(dictionary)
         for row, (tag, count) in enumerate(stats.frequency):
             values = [tag, str(count), f"{count / stats.image_count:.1%}" if stats.image_count else "0%",
                       category_map.get(normalize_tag(tag), "その他")]
             for col, value in enumerate(values): self.frequency_table.setItem(row, col, QTableWidgetItem(value))
+        self.frequency_table.blockSignals(False)
         self._current_stats = stats
-        self._fill_images(self.stats_images, stats.sparse_images and [item for item, _ in stats.sparse_images] or [])
         self.refresh_issues(); self.refresh_unknown()
 
     def _show_frequency_images(self):
