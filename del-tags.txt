@@ -28,3 +28,8 @@ star
 symbol
 striped
 underwear
+solo
+white background
+transparent background
+bangs
+jewelry

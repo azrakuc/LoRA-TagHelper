@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Dict, List
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QApplication, QProgressBar
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QMessageBox,
     QTableWidget, QTableWidgetItem, QVBoxLayout,
@@ -63,6 +64,16 @@ class DictionaryEditorDialog(QDialog):
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         layout.addWidget(self.table)
 
+        self.save_progress_label = QLabel("辞書を保存しています…")
+        self.save_progress_label.setStyleSheet("color: #8ab4f8; font-weight: bold;")
+        self.save_progress_label.hide()
+        layout.addWidget(self.save_progress_label)
+        self.save_progress = QProgressBar()
+        self.save_progress.setRange(0, 0)
+        self.save_progress.setTextVisible(False)
+        self.save_progress.hide()
+        layout.addWidget(self.save_progress)
+
         normalized_seen = set()
         self.row_source_categories: List[str] = []
         for tag in tags:
@@ -89,6 +100,7 @@ class DictionaryEditorDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
+        self.dialog_buttons = buttons
         layout.addWidget(buttons)
 
     def _apply_category_filter(self, *_args):
@@ -100,20 +112,27 @@ class DictionaryEditorDialog(QDialog):
 
     def _save(self):
         moves = []
+        current_categories = build_custom_tag_dict(self.dictionary)
         for row, tag in enumerate(self.tag_rows):
             selector = self.table.cellWidget(row, 1)
             target = selector.currentData()
-            source = build_custom_tag_dict(self.dictionary).get(normalize_tag(tag), "other")
+            source = current_categories.get(normalize_tag(tag), "other")
             if target and target != source:
                 moves.append((tag, target))
         if not moves:
             self.accept()
             return
 
-        for tag, target in moves:
-            self._move_tag(tag, target)
-
+        self.save_progress_label.show()
+        self.save_progress.show()
+        self.table.setEnabled(False)
+        self.dialog_buttons.setEnabled(False)
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        QApplication.processEvents()
         try:
+            for tag, target in moves:
+                self._move_tag(tag, target)
+
             backup_dir = self.dictionary_path.parent / ".lora_taghelper_backups"
             backup_dir.mkdir(parents=True, exist_ok=True)
             backup = backup_dir / (
@@ -128,6 +147,12 @@ class DictionaryEditorDialog(QDialog):
         except (OSError, TypeError, ValueError) as error:
             QMessageBox.critical(self, "辞書保存エラー", f"辞書を保存できませんでした:\n{error}")
             return
+        finally:
+            self.save_progress.hide()
+            self.save_progress_label.hide()
+            self.table.setEnabled(True)
+            self.dialog_buttons.setEnabled(True)
+            QApplication.restoreOverrideCursor()
 
         self.dictionary_saved.emit()
         self.accept()

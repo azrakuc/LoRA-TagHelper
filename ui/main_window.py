@@ -1,11 +1,11 @@
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Qt, QProcess
+from PySide6.QtCore import Qt, QProcess, QObject, QThread, Signal
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QTabWidget,
-    QMessageBox, QStatusBar, QFileDialog, QInputDialog
+    QMessageBox, QStatusBar, QFileDialog, QInputDialog, QProgressDialog
 )
 
 from core.dataset import DatasetModel
@@ -26,6 +26,27 @@ from ui.views import (
 )
 
 
+class _SaveWorker(QObject):
+    progress = Signal(str, int, int)
+    finished = Signal(object, str)
+
+    def __init__(self, backup_manager, dataset):
+        super().__init__()
+        self.backup_manager = backup_manager
+        self.dataset = dataset
+
+    def run(self):
+        try:
+            result = self.backup_manager.save_changes(
+                self.dataset,
+                progress_callback=lambda phase, current, total:
+                    self.progress.emit(phase, current, total),
+            )
+            self.finished.emit(result, "")
+        except Exception as error:
+            self.finished.emit(None, str(error))
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -41,6 +62,9 @@ class MainWindow(QMainWindow):
         self.history_mgr = HistoryManager()
         self.backup_mgr = BackupManager()
         self._history_needs_refresh = True
+        self._save_thread = None
+        self._save_worker = None
+        self._save_progress_dialog = None
 
         self._init_ui()
         self._init_menubar()
@@ -66,11 +90,14 @@ class MainWindow(QMainWindow):
 
         self.preview_view = PreviewView(self.dataset, self.backup_mgr, self.config_mgr, parent=self)
         self.preview_view.save_completed.connect(self._on_save_completed)
+        self.preview_view.save_requested.connect(self._request_save)
 
         self.tag_set_equalizer_view = TagSetEqualizerView(
             self.dataset, self.backup_mgr, self.config_mgr, parent=self
         )
+        self.tag_set_equalizer_view.set_suggester(self.tag_suggester)
         self.tag_set_equalizer_view.data_changed.connect(self._on_equalizer_data_changed)
+        self.tag_set_equalizer_view.save_requested.connect(self._request_save)
         self.tag_set_equalizer_view.external_editor_requested.connect(self._launch_external_editor)
         self.tag_set_equalizer_view.reload_requested.connect(self._reload_dataset_from_disk)
         self.tag_set_equalizer_view.btn_open_external_editor.setEnabled(
@@ -202,6 +229,99 @@ class MainWindow(QMainWindow):
         self.tag_set_equalizer_view.refresh_items()
         self._refresh_history_view()
         self._update_status_bar()
+
+    def _request_save(self):
+        if self._save_thread is not None:
+            return
+        modified_count = sum(item.is_modified for item in self.dataset.items)
+        if not modified_count:
+            QMessageBox.information(self, "保存対象なし", "変更されたキャプションはありません。")
+            return
+
+        confirm = QMessageBox.question(
+            self,
+            "txt保存の確認",
+            f"変更された {modified_count} 件の txt ファイルを保存します。\n"
+            "保存前に、既存の txt をバックアップします。\n\n"
+            "保存を実行してよろしいですか？",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.Yes,
+        )
+        if confirm != QMessageBox.Yes:
+            return
+
+        backup_count = sum(
+            item.has_txt and item.txt_path.exists() for item in self.dataset.items
+        )
+        total_steps = max(1, backup_count + modified_count)
+        progress = QProgressDialog("保存準備中…", "", 0, total_steps, self)
+        progress.setWindowTitle("txt保存中")
+        progress.setCancelButton(None)
+        progress.setMinimumDuration(0)
+        progress.setAutoClose(False)
+        progress.setAutoReset(False)
+        progress.setWindowModality(Qt.WindowModal)
+        progress.show()
+        self.tabs.setEnabled(False)
+        self._save_progress_dialog = progress
+
+        thread = QThread(self)
+        worker = _SaveWorker(self.backup_mgr, self.dataset)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.progress.connect(self._update_save_progress)
+        worker.finished.connect(self._finish_save)
+        worker.finished.connect(thread.quit)
+        worker.finished.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(self._clear_save_worker)
+        self._save_thread = thread
+        self._save_worker = worker
+        thread.start()
+
+    def _update_save_progress(self, phase: str, current: int, phase_total: int):
+        progress = self._save_progress_dialog
+        if progress is None:
+            return
+        backup_count = sum(
+            item.has_txt and item.txt_path.exists() for item in self.dataset.items
+        )
+        done = current if phase == "バックアップ" else backup_count + current
+        progress.setLabelText(f"{phase}中… {current} / {phase_total}")
+        progress.setValue(min(done, progress.maximum()))
+
+    def _finish_save(self, result, error: str):
+        progress = self._save_progress_dialog
+        if progress:
+            progress.setValue(progress.maximum())
+            progress.close()
+        self._save_progress_dialog = None
+        self.tabs.setEnabled(True)
+        if error:
+            QMessageBox.critical(self, "保存エラー", f"txtの保存中にエラーが発生しました:\n{error}")
+            return
+
+        message = (
+            f"保存が完了しました。\n\n・成功: {result.success_count} 件\n"
+            f"・失敗: {result.fail_count} 件\n"
+        )
+        if result.backup_path:
+            message += f"\nバックアップ先:\n{result.backup_path}"
+        if result.fail_count:
+            details = "\n".join(
+                f"{filename}: {reason}" for filename, reason in result.failed_files[:5]
+            )
+            message += f"\n\n失敗詳細:\n{details}"
+            QMessageBox.warning(self, "保存完了 (一部失敗)", message)
+        else:
+            QMessageBox.information(self, "保存完了", message)
+        if result.fail_count == 0:
+            self.tag_set_equalizer_view.clear_paste_markers()
+        self.preview_view.mark_saved()
+
+    def _clear_save_worker(self):
+        self._save_thread = None
+        self._save_worker = None
 
     def _refresh_history_view(self):
         self.history_view.refresh_history()

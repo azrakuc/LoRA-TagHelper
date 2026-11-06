@@ -296,6 +296,16 @@ class TagSortSettingsWidget(QWidget):
         dict_layout = QVBoxLayout(self.custom_dictionary_box)
         dict_layout.setSpacing(8)
 
+        self.lbl_custom_dictionary_disabled = QLabel(
+            "JSON選択時はユーザーカスタム辞書は一時無効です。"
+        )
+        self.lbl_custom_dictionary_disabled.setStyleSheet(
+            "color: #a1a1aa; font-size: 11px; font-style: italic;"
+        )
+        self.lbl_custom_dictionary_disabled.setWordWrap(True)
+        self.lbl_custom_dictionary_disabled.hide()
+        dict_layout.addWidget(self.lbl_custom_dictionary_disabled)
+
         grp_select_layout = QHBoxLayout()
         lbl_target_grp = QLabel("編集対象グループ:")
         lbl_target_grp.setStyleSheet("font-weight: bold; color: #34d399;")
@@ -399,7 +409,22 @@ class TagSortSettingsWidget(QWidget):
         self.btn_move_group_up.setEnabled(True)
         self.btn_move_group_down.setEnabled(True)
         self.btn_reset.setEnabled(True)
-        self.custom_dictionary_box.setEnabled(not bool(path))
+        custom_dictionary_enabled = not bool(path)
+        self.custom_dictionary_box.setEnabled(custom_dictionary_enabled)
+        self.lbl_custom_dictionary_disabled.setVisible(not custom_dictionary_enabled)
+        self.custom_dictionary_box.setStyleSheet(
+            "" if custom_dictionary_enabled else """
+                QGroupBox {
+                    background-color: #27272a;
+                    color: #71717a;
+                    border: 1px solid #52525b;
+                    border-radius: 6px;
+                    margin-top: 8px;
+                    padding-top: 8px;
+                }
+                QGroupBox::title { color: #71717a; left: 10px; padding: 0 4px; }
+            """
+        )
         # 厳密モードは JSON辞書が設定されている場合のみ有効化する
         self.chk_strict_mode.setEnabled(bool(path))
         if not path:
@@ -425,7 +450,8 @@ class TagSortSettingsWidget(QWidget):
         self.lbl_dictionary_status.setStyleSheet("color: #34d399; font-size: 11px;")
         self.lbl_dictionary_status.setText(
             f"有効: {len(group_order)}カテゴリ / {len(tag_mapping)}タグ。"
-            "表示中のカテゴリ順はソートへ反映されます。旧カスタム分類は一時無効です。"
+            "表示中のカテゴリ順はソートへ反映されます。"
+            "JSON選択時はユーザーカスタム辞書は一時無効です。"
         )
         return True
 
@@ -594,9 +620,10 @@ class SettingsView(QWidget):
         self.sort_settings_tab = TagSortSettingsWidget(self.config_mgr)
         self.sort_settings_scroll = QScrollArea()
         self.sort_settings_scroll.setWidgetResizable(True)
-        self.sort_settings_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.sort_settings_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.sort_settings_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self.sort_settings_tab.setMinimumSize(1340, 900)
+        self.sort_settings_tab.setMinimumWidth(0)
+        self.sort_settings_tab.setMinimumHeight(900)
         self.sort_settings_scroll.setWidget(self.sort_settings_tab)
         tabs.addTab(self.sort_settings_scroll, "🏷️ タグ自動整列・辞書設定")
 

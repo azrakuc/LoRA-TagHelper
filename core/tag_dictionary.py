@@ -23,6 +23,7 @@ DEFAULT_CATEGORY_TEMPLATE = [
     "footwear",
     "accessories",
     "pose",
+    "nsfw",
     "other",
 ]
 
