@@ -18,6 +18,7 @@ from core.default_tag_dict import BUILTIN_TAG_DICT, DEFAULT_TAG_GROUPS
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
 from core.ai_tag_advisor import AITagAdvisor
 from ui.widgets.thumbnail_grid import ThumbnailGrid
+from ui.views.image_detail_view import ImageDetailDialog
 
 
 class _AIWorker(QObject):
@@ -98,6 +99,7 @@ class TagCleansingView(QWidget):
         left = QWidget(); left_layout = QVBoxLayout(left)
         left_layout.addWidget(QLabel("画像一覧（チェックした画像同士のタグを比較）"))
         self.compare_grid = ThumbnailGrid(thumb_size=100, show_confirm=False)
+        self.compare_grid.item_double_clicked.connect(self._open_image_detail)
         self._compare_update_timer = QTimer(self); self._compare_update_timer.setSingleShot(True)
         self._compare_update_timer.setInterval(100); self._compare_update_timer.timeout.connect(self._update_comparison)
         self.compare_grid.action_selection_changed.connect(self._schedule_comparison)
@@ -146,12 +148,19 @@ class TagCleansingView(QWidget):
         ordered.extend(sorted(category for category in available if category not in ordered))
         for category in ordered:
             self.compare_category.addItem(labels.get(category, category), category)
-        # Clothing is the useful default: pose, scene, and expression differences
-        # are usually expected and otherwise drown out outfit consistency checks.
-        preferred = next((value for value in ("attire", "clothing", "sexual_attire")
-                          if self.compare_category.findData(value) >= 0), "__all__")
-        self.compare_category.setCurrentIndex(max(0, self.compare_category.findData(preferred)))
+        self.compare_category.setCurrentIndex(0)
         self.compare_category.blockSignals(False)
+
+    def _open_image_detail(self, item):
+        before = self.dataset.create_snapshot()
+        self.backup_mgr.push_undo_state(self.dataset)
+        dialog = ImageDetailDialog(item, all_items=self.dataset.items, parent=self)
+        dialog.exec()
+        if self.dataset.create_snapshot() == before:
+            # A read-only inspection should not leave an empty Undo entry behind.
+            self.backup_mgr.undo(self.dataset)
+            return
+        self.data_changed.emit()
 
     def _refresh_compare_grid(self):
         if not self._compare_grid_loaded:
