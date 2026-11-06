@@ -18,7 +18,9 @@ from core.default_tag_dict import BUILTIN_TAG_DICT, DEFAULT_TAG_GROUPS
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
 from core.ai_tag_advisor import AITagAdvisor
 from ui.widgets.thumbnail_grid import ThumbnailGrid
+from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from ui.views.image_detail_view import ImageDetailDialog
+from core.tag_parser import parse_tags
 
 
 class _AIWorker(QObject):
@@ -114,7 +116,21 @@ class TagCleansingView(QWidget):
         self.compare_hint = QLabel("複数画像を選ぶと、タグの共通・差分を表示します。")
         self.compare_hint.setWordWrap(True); right_layout.addWidget(self.compare_hint)
         self.compare_table = self._table(["タグ", "含む画像", "不足画像", "比較結果"])
+        self.compare_table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         right_layout.addWidget(self.compare_table)
+        edit_row = QHBoxLayout()
+        self.compare_add_tag = TagAutocompleteLineEdit()
+        self.compare_add_tag.setPlaceholderText("選択画像へ追加するタグ（カンマ区切り可）")
+        if self.suggester:
+            self.compare_add_tag.set_suggester(self.suggester)
+        self.compare_add_tag.returnPressed.connect(self._add_tags_to_compared_images)
+        self.compare_add_button = QPushButton("選択画像へ追加")
+        self.compare_add_button.clicked.connect(self._add_tags_to_compared_images)
+        edit_row.addWidget(self.compare_add_tag, 1); edit_row.addWidget(self.compare_add_button)
+        right_layout.addLayout(edit_row)
+        self.compare_remove_button = QPushButton("比較表で選択したタグを選択画像から削除")
+        self.compare_remove_button.clicked.connect(self._remove_compared_tags)
+        right_layout.addWidget(self.compare_remove_button)
         splitter.addWidget(left); splitter.addWidget(right); splitter.setSizes([700, 450])
         layout.addWidget(splitter)
         self._populate_compare_categories()
@@ -257,6 +273,8 @@ class TagCleansingView(QWidget):
                       "全画像共通" if present_count == count else "差分あり"]
             for col, value in enumerate(values):
                 cell = QTableWidgetItem(value)
+                if col == 0:
+                    cell.setData(Qt.UserRole, key)
                 if col == 3:
                     cell.setForeground(Qt.green if present_count == count else Qt.yellow)
                 self.compare_table.setItem(row, col, cell)
@@ -266,6 +284,83 @@ class TagCleansingView(QWidget):
             f"選択した {count} 枚を比較中\n共通タグ: {common} 種　|　差分タグ: {diff} 種\n"
             f"カテゴリ: {self.compare_category.currentText()}\n"
             "表記ゆれ（空白/アンダースコア）は同一タグとして比較します。"
+        )
+
+    def _selected_compare_images(self):
+        return [item for item in self.dataset.items if str(item.image_path) in self._compare_selected_paths]
+
+    def _add_tags_to_compared_images(self):
+        targets = self._selected_compare_images()
+        tags = []
+        seen_tags = set()
+        for tag in parse_tags(self.compare_add_tag.text()):
+            key = normalize_tag(tag)
+            if key and key not in seen_tags:
+                seen_tags.add(key); tags.append(tag)
+        if not targets:
+            QMessageBox.information(self, "画像未選択", "タグを追加する画像を選択してください。")
+            return
+        if not tags:
+            QMessageBox.information(self, "タグ未入力", "追加するタグを入力してください。")
+            return
+        planned = [
+            (item, [tag for tag in tags
+                    if normalize_tag(tag) not in {normalize_tag(current) for current in item.current_tags}])
+            for item in targets
+        ]
+        changed_items = [(item, additions) for item, additions in planned if additions]
+        if not changed_items:
+            self.compare_hint.setText(f"選択した {len(targets)} 枚には入力したタグがすべて付いています。")
+            return
+        self.backup_mgr.push_undo_state(self.dataset)
+        for item, additions in changed_items:
+            item.current_tags.extend(additions)
+        self.compare_add_tag.clear()
+        self._after_compare_edit(len(changed_items), "選択画像へタグを追加")
+
+    def _remove_compared_tags(self):
+        targets = self._selected_compare_images()
+        selected_rows = self.compare_table.selectionModel().selectedRows()
+        keys = {
+            self.compare_table.item(index.row(), 0).data(Qt.UserRole)
+            for index in selected_rows
+            if self.compare_table.item(index.row(), 0)
+        }
+        keys.discard(None)
+        if not targets:
+            QMessageBox.information(self, "画像未選択", "タグを削除する画像を選択してください。")
+            return
+        if not keys:
+            QMessageBox.information(self, "タグ未選択", "比較表から削除するタグを1つ以上選択してください。")
+            return
+        all_paths = {str(item.image_path) for item in self.dataset.items}
+        deleting_global_common = any(
+            len(targets) == len(self.dataset.items)
+            and {str(item.image_path) for item in targets} == all_paths
+            and all(any(normalize_tag(tag) == key for tag in item.current_tags) for item in self.dataset.items)
+            for key in keys
+        )
+        if deleting_global_common:
+            QMessageBox.information(
+                self, "全画像共通タグ", "データセット全体に付いている共通タグは、このタブから削除できません。"
+            )
+            return
+        changed_items = [
+            item for item in targets
+            if any(normalize_tag(tag) in keys for tag in item.current_tags)
+        ]
+        if not changed_items:
+            return
+        self.backup_mgr.push_undo_state(self.dataset)
+        for item in changed_items:
+            item.current_tags = [tag for tag in item.current_tags if normalize_tag(tag) not in keys]
+        self._after_compare_edit(len(changed_items), "選択画像から比較タグを削除")
+
+    def _after_compare_edit(self, image_count, action):
+        self.refresh()
+        self.data_changed.emit()
+        QMessageBox.information(
+            self, "処理完了", f"{action}しました。変更画像数: {image_count} 枚\nCtrl+Zで元に戻せます。"
         )
 
     def _build_stats_tab(self):
