@@ -395,7 +395,13 @@ class TagCleansingView(QWidget):
         layout.addLayout(filter_row)
         split = QSplitter(Qt.Horizontal)
         left = QWidget(); left_layout = QVBoxLayout(left)
-        self.findings_table = self._table(["確認項目", "タグ / 画像", "カテゴリ", "該当数", "候補・内容"])
+        self.findings_table = self._table(["種別", "タグ / 画像", "カテゴリ", "枚数", "候補・内容"])
+        self.findings_table.setWordWrap(False)
+        header = self.findings_table.horizontalHeader()
+        for column, width in ((0, 105), (1, 150), (2, 78), (3, 48)):
+            header.setSectionResizeMode(column, QHeaderView.Interactive)
+            self.findings_table.setColumnWidth(column, width)
+        header.setSectionResizeMode(4, QHeaderView.Stretch)
         self.findings_table.itemSelectionChanged.connect(self._show_finding_details)
         left_layout.addWidget(self.findings_table)
         right = QWidget(); right_layout = QVBoxLayout(right)
@@ -410,15 +416,17 @@ class TagCleansingView(QWidget):
         actions = QHBoxLayout()
         self.btn_finding_replace = QPushButton("タグを置換"); self.btn_finding_replace.clicked.connect(self._replace_finding_tag)
         self.btn_finding_remove = QPushButton("タグを削除"); self.btn_finding_remove.clicked.connect(self._remove_finding_tag)
+        actions.addWidget(self.btn_finding_replace); actions.addWidget(self.btn_finding_remove)
+        right_layout.addLayout(actions)
+        actions = QHBoxLayout()
         self.btn_finding_dictionary = QPushButton("辞書エディタで分類")
         self.btn_finding_dictionary.clicked.connect(self._edit_finding_dictionary)
         self.btn_finding_open_image = QPushButton("選択画像を開く")
         self.btn_finding_open_image.clicked.connect(self._open_finding_image)
-        for button in (self.btn_finding_replace, self.btn_finding_remove,
-                       self.btn_finding_dictionary, self.btn_finding_open_image):
-            actions.addWidget(button)
+        actions.addWidget(self.btn_finding_dictionary); actions.addWidget(self.btn_finding_open_image)
         right_layout.addLayout(actions)
-        split.addWidget(left); split.addWidget(right); split.setSizes([650, 450]); layout.addWidget(split)
+        split.addWidget(left); split.addWidget(right); split.setSizes([760, 440]); layout.addWidget(split)
+        split.setStretchFactor(0, 7); split.setStretchFactor(1, 4)
 
     def refresh_findings(self):
         if not hasattr(self, "findings_table"):
@@ -518,6 +526,24 @@ class TagCleansingView(QWidget):
             entry["count"], entry["tag"].casefold(),
         ))
         self._visible_findings = visible
+        short_reason = {
+            "アンダースコア/スペース表記ゆれ": "表記ゆれ",
+            "矛盾するタグの併存": "矛盾",
+            "Danbooru CSV未登録": "CSV未登録",
+            "辞書外タグ（CSV既知）": "辞書外・CSV既知",
+            "辞書外タグ（CSV未知）": "辞書外・CSV未知",
+            "孤立タグ（1〜2枚）": "孤立タグ",
+            "キャプションなし": "txtなし",
+            "タグなし画像": "タグなし",
+            "タグ数が少ない画像": "タグ数少",
+            "タグ頻度": "頻度",
+        }
+        short_category = {
+            "subject": "主題", "appearance": "外見", "attire": "衣装",
+            "sexual_attire": "NSFW", "clothing": "衣装", "face_hair": "顔・髪",
+            "expression": "表情", "action": "動作", "pose_action": "動作",
+            "scene": "背景", "background_scene": "背景", "other": "その他",
+        }
         self.findings_table.blockSignals(True)
         self.findings_table.setRowCount(len(visible))
         for row, entry in enumerate(visible):
@@ -525,15 +551,18 @@ class TagCleansingView(QWidget):
             if entry["kind"] == "image":
                 candidate_text = f"タグ数: {entry['tag_count']}"
             elif not candidate_text:
-                candidate_text = f"全画像の {entry['count'] / max(1, stats.image_count):.1%} に出現"
+                candidate_text = f"出現率 {entry['count'] / max(1, stats.image_count):.1%}"
             category = entry.get("category", "その他")
-            if category == "other": category = "その他"
-            values = [" / ".join(entry["reasons"]), entry.get("display_tag", entry["tag"]),
+            category = short_category.get(category, category)
+            values = [" / ".join(short_reason.get(reason, reason) for reason in entry["reasons"]), entry.get("display_tag", entry["tag"]),
                       category, str(entry["count"]), candidate_text]
             for column, value in enumerate(values):
                 cell = QTableWidgetItem(value)
                 if column == 0:
                     cell.setData(Qt.UserRole, row)
+                    cell.setToolTip("\n".join(entry["reasons"]))
+                elif column == 4:
+                    cell.setToolTip(candidate_text)
                 self.findings_table.setItem(row, column, cell)
         self.findings_table.blockSignals(False)
         self.finding_count.setText(f"{len(visible)} 件")
