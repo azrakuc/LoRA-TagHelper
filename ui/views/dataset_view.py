@@ -1,15 +1,34 @@
 from pathlib import Path
 from typing import Optional, List
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, QObject, QThread
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QFileDialog, QComboBox, QGroupBox, QFrame, QListWidget, QMessageBox
+    QFileDialog, QComboBox, QGroupBox, QFrame, QListWidget, QMessageBox,
+    QProgressDialog,
 )
 
 from core.dataset import DatasetModel
 from core.config_manager import ConfigManager
 from core.backup_manager import BackupManager
+
+
+class _DatasetLoadWorker(QObject):
+    finished = Signal(str, object, str)
+
+    def __init__(self, dataset, backup_mgr, folder_path):
+        super().__init__()
+        self.dataset = dataset
+        self.backup_mgr = backup_mgr
+        self.folder_path = Path(folder_path)
+
+    def run(self):
+        try:
+            backup_path = self.backup_mgr.create_backup_before_empty_txt_creation(self.folder_path)
+            self.dataset.load(str(self.folder_path), create_missing_txt=True)
+            self.finished.emit(str(self.folder_path), backup_path, "")
+        except Exception as error:
+            self.finished.emit(str(self.folder_path), None, str(error))
 
 
 class DatasetView(QWidget):
@@ -23,6 +42,9 @@ class DatasetView(QWidget):
         self.config_mgr = config_mgr
         self.backup_mgr = backup_mgr or BackupManager()
         self.last_empty_txt_backup_path: Optional[Path] = None
+        self._load_thread = None
+        self._load_worker = None
+        self._load_progress = None
 
         self.setAcceptDrops(True)
         self._init_ui()
@@ -149,23 +171,51 @@ class DatasetView(QWidget):
         path = Path(folder_path)
         if not path.is_dir():
             return
+        if self._load_thread and self._load_thread.isRunning():
+            return
 
         self.lbl_stats.setToolTip("")
         self.last_empty_txt_backup_path = None
-        backup_path = None
-        try:
-            backup_path = self.backup_mgr.create_backup_before_empty_txt_creation(path)
-        except OSError as error:
+        self._load_progress = QProgressDialog("バックアップと画像・txtを読み込み中…", "", 0, 0, self)
+        self._load_progress.setWindowTitle("データ読み込み")
+        self._load_progress.setWindowModality(Qt.ApplicationModal)
+        self._load_progress.setCancelButton(None)
+        self._load_progress.setMinimumDuration(0)
+        self._load_progress.setAutoClose(False)
+        self._load_progress.setAutoReset(False)
+        self._load_progress.show()
+        self.drop_frame.setEnabled(False)
+        self.combo_recent.setEnabled(False)
+        self.btn_clear_recent.setEnabled(False)
+
+        self._load_thread = QThread(self)
+        self._load_worker = _DatasetLoadWorker(self.dataset, self.backup_mgr, path)
+        self._load_worker.moveToThread(self._load_thread)
+        self._load_thread.started.connect(self._load_worker.run)
+        self._load_worker.finished.connect(self._on_folder_load_finished)
+        self._load_worker.finished.connect(self._load_thread.quit)
+        self._load_worker.finished.connect(self._load_worker.deleteLater)
+        self._load_thread.finished.connect(self._load_thread.deleteLater)
+        self._load_thread.finished.connect(self._clear_load_worker)
+        self._load_thread.start()
+
+    def _on_folder_load_finished(self, folder_path: str, backup_path, error: str):
+        self.drop_frame.setEnabled(True)
+        self.combo_recent.setEnabled(True)
+        self.btn_clear_recent.setEnabled(bool(self.config_mgr.recent_folders))
+        if error:
+            self._close_load_progress()
             QMessageBox.critical(
                 self,
-                "txtバックアップエラー",
-                "既存txtのバックアップに失敗したため、空txtの作成を中止しました。\n\n"
+                "データ読み込みエラー",
+                "バックアップまたはデータ読み込みに失敗しました。\n"
+                "空txtの作成はバックアップ完了後に行われます。\n\n"
                 f"{error}",
             )
             return
-        self.last_empty_txt_backup_path = backup_path
 
-        self.dataset.load(str(path), create_missing_txt=True)
+        path = Path(folder_path)
+        self.last_empty_txt_backup_path = backup_path
         self.config_mgr.add_recent_folder(str(path))
         self._update_recent_combo()
 
@@ -182,6 +232,9 @@ class DatasetView(QWidget):
             self.lbl_stats.setToolTip(f"空txt作成前のバックアップ:\n{backup_path}")
         self.btn_start.setEnabled(total > 0)
         self.folder_loaded.emit(str(path))
+        # Keep the activity indicator visible while connected views finish
+        # refreshing and the dataset summary is shown.
+        self._close_load_progress()
         if self.dataset.failed_txt_creations:
             failures = "\n".join(
                 f"{path.name}: {error}"
@@ -194,6 +247,15 @@ class DatasetView(QWidget):
                 "該当画像はタグコピペの適用先として使えません。\n\n"
                 f"{failures}",
             )
+
+    def _close_load_progress(self):
+        if self._load_progress:
+            self._load_progress.close()
+            self._load_progress = None
+
+    def _clear_load_worker(self):
+        self._load_thread = None
+        self._load_worker = None
 
     def dragEnterEvent(self, event):
         if event.mimeData().hasUrls():

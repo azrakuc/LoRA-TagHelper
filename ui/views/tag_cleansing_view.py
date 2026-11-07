@@ -52,6 +52,7 @@ class TagCleansingView(QWidget):
         self._compare_selected_paths = set()
         self._compare_page = 0
         self._compare_page_size = 80
+        self._findings_dirty = True
         self._init_ui()
 
     def _load_csv_tags(self):
@@ -70,6 +71,7 @@ class TagCleansingView(QWidget):
         self.subtabs.addTab(self.compare_tab, "🖼️ 画像比較")
         self.subtabs.addTab(self.stats_tab, "📊 集計・確認")
         self.subtabs.addTab(self.ai_tab, "🧪 AIチェック")
+        self.subtabs.currentChanged.connect(self._on_subtab_changed)
         layout.addWidget(self.subtabs)
         self.refresh()
 
@@ -261,9 +263,16 @@ class TagCleansingView(QWidget):
         self._update_comparison()
 
     def activate(self):
-        """Load image thumbnails the first time this tab is opened."""
+        """Load comparison thumbnails when needed; defer statistics until opened."""
         self._compare_grid_loaded = True
-        self.refresh()
+        self._refresh_ai_status()
+        if self.subtabs.currentIndex() == 1 and self._findings_dirty:
+            self.refresh_findings()
+        self._refresh_compare_grid()
+
+    def _on_subtab_changed(self, index):
+        if index == 1 and self._findings_dirty:
+            self.refresh_findings()
 
     def _update_comparison(self):
         selected = [item for item in self.dataset.items if str(item.image_path) in self._compare_selected_paths]
@@ -409,12 +418,20 @@ class TagCleansingView(QWidget):
 
     def _build_stats_tab(self):
         layout = QVBoxLayout(self.stats_tab)
-        top = QHBoxLayout()
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(6)
+        top_widget = QWidget()
+        top_widget.setFixedHeight(30)
+        top = QHBoxLayout(top_widget)
+        top.setContentsMargins(0, 0, 0, 0)
         self.stats_summary = QLabel("データセットを読み込んでください")
         top.addWidget(self.stats_summary, 1)
         refresh = QPushButton("更新"); refresh.clicked.connect(self.refresh); top.addWidget(refresh)
-        layout.addLayout(top)
-        filter_row = QHBoxLayout()
+        layout.addWidget(top_widget)
+        filter_widget = QWidget()
+        filter_widget.setFixedHeight(30)
+        filter_row = QHBoxLayout(filter_widget)
+        filter_row.setContentsMargins(0, 0, 0, 0)
         filter_row.addWidget(QLabel("確認項目:"))
         self.finding_filter = QComboBox()
         self.finding_filter.addItems([
@@ -425,7 +442,7 @@ class TagCleansingView(QWidget):
         filter_row.addWidget(self.finding_filter, 1)
         self.finding_count = QLabel()
         filter_row.addWidget(self.finding_count)
-        layout.addLayout(filter_row)
+        layout.addWidget(filter_widget)
         split = QSplitter(Qt.Horizontal)
         left = QWidget(); left_layout = QVBoxLayout(left)
         self.findings_table = self._table(["種別", "タグ / 画像", "カテゴリ", "枚数", "候補・内容"])
@@ -458,7 +475,7 @@ class TagCleansingView(QWidget):
         self.btn_finding_open_image.clicked.connect(self._open_finding_image)
         actions.addWidget(self.btn_finding_dictionary); actions.addWidget(self.btn_finding_open_image)
         right_layout.addLayout(actions)
-        split.addWidget(left); split.addWidget(right); split.setSizes([760, 440]); layout.addWidget(split)
+        split.addWidget(left); split.addWidget(right); split.setSizes([760, 440]); layout.addWidget(split, 1)
         split.setStretchFactor(0, 7); split.setStretchFactor(1, 4)
 
     def refresh_findings(self):
@@ -600,6 +617,7 @@ class TagCleansingView(QWidget):
         self.findings_table.blockSignals(False)
         self.finding_count.setText(f"{len(visible)} 件")
         self._clear_finding_details()
+        self._findings_dirty = False
 
     def _current_finding(self):
         row = self.findings_table.currentRow()
@@ -811,10 +829,12 @@ class TagCleansingView(QWidget):
 
     def refresh(self):
         self._refresh_ai_status()
+        self._findings_dirty = True
         current_category = self.compare_category.currentData()
         self._populate_compare_categories()
         index = self.compare_category.findData(current_category)
         if index >= 0:
             self.compare_category.setCurrentIndex(index)
         self._refresh_compare_grid()
-        self.refresh_findings()
+        if self.subtabs.currentIndex() == 1:
+            self.refresh_findings()

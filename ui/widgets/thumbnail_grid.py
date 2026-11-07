@@ -171,6 +171,10 @@ class ThumbnailCard(QFrame):
 
     def set_action_selected(self, selected: bool):
         self.chk_select.setChecked(selected)
+        # Callers may block checkbox signals while synchronizing selections;
+        # refresh the card styling explicitly so a cleared selection loses its
+        # blue highlight immediately.
+        self.update_style()
 
     def set_active_focused(self, focused: bool):
         self._is_active_selected = focused
