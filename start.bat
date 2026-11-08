@@ -3,9 +3,15 @@ setlocal
 chcp 65001 > nul
 cd /d "%~dp0"
 
-set "PYTHON_EXE=python"
-if defined VIRTUAL_ENV if exist "%VIRTUAL_ENV%\Scripts\python.exe" set "PYTHON_EXE=%VIRTUAL_ENV%\Scripts\python.exe"
-if not defined VIRTUAL_ENV if exist "%~dp0..\.venv\Scripts\python.exe" set "PYTHON_EXE=%~dp0..\.venv\Scripts\python.exe"
+set "VENV_DIR=%~dp0.venv"
+set "PYTHON_EXE=%VENV_DIR%\Scripts\python.exe"
+
+if not exist "%PYTHON_EXE%" (
+    echo Python environment is not installed.
+    echo Run setup.bat once, then run start.bat again.
+    pause
+    exit /b 1
+)
 
 echo Starting LoRA-TagHelper...
 "%PYTHON_EXE%" lora-taghelper.py

@@ -1,7 +1,7 @@
 import os
 import re
 from pathlib import Path
-from typing import List, Optional, Dict, Any, Union
+from typing import List, Optional, Dict, Any, Union, Callable
 from .tag_parser import parse_tags, format_tags
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
@@ -98,7 +98,8 @@ class DatasetModel:
             self.load()
 
     def load(
-        self, folder_path: Optional[str] = None, *, create_missing_txt: bool = False
+        self, folder_path: Optional[str] = None, *, create_missing_txt: bool = False,
+        progress_callback: Optional[Callable[[str, int, int], None]] = None,
     ) -> None:
         if folder_path:
             self.folder_path = Path(folder_path)
@@ -111,21 +112,27 @@ class DatasetModel:
 
         # フォルダ直下の画像ファイルを自然順ソート（1, 2, ..., 10）で取得
         entries = sorted(list(self.folder_path.iterdir()), key=natural_sort_key)
-        for entry in entries:
-            if entry.is_file() and entry.suffix.lower() in IMAGE_EXTENSIONS:
-                if create_missing_txt:
-                    txt_path = entry.with_suffix(".txt")
-                    try:
-                        # Exclusive creation leaves existing captions untouched, even if
-                        # another process creates the sidecar after the initial check.
-                        with txt_path.open("x", encoding="utf-8"):
-                            pass
-                        self.created_txt_count += 1
-                    except FileExistsError:
+        image_entries = [
+            entry for entry in entries
+            if entry.is_file() and entry.suffix.lower() in IMAGE_EXTENSIONS
+        ]
+        total = len(image_entries)
+        for index, entry in enumerate(image_entries, start=1):
+            if create_missing_txt:
+                txt_path = entry.with_suffix(".txt")
+                try:
+                    # Exclusive creation leaves existing captions untouched, even if
+                    # another process creates the sidecar after the initial check.
+                    with txt_path.open("x", encoding="utf-8"):
                         pass
-                    except OSError as error:
-                        self.failed_txt_creations.append((txt_path, str(error)))
-                self.items.append(ImageItem(entry))
+                    self.created_txt_count += 1
+                except FileExistsError:
+                    pass
+                except OSError as error:
+                    self.failed_txt_creations.append((txt_path, str(error)))
+            self.items.append(ImageItem(entry))
+            if progress_callback:
+                progress_callback("画像確認・不足txt作成中", index, total)
 
     @property
     def total_images(self) -> int:

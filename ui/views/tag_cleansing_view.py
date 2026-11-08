@@ -62,6 +62,11 @@ class TagCleansingView(QWidget):
         # TagSuggester already loaded the CSV at application startup.
         return {entry.tag for entry in getattr(self.suggester, "entries", [])}
 
+    def set_suggester(self, suggester):
+        self.suggester = suggester
+        self.csv_tags = self._load_csv_tags()
+        self.compare_add_tag.set_suggester(suggester)
+
     def _init_ui(self):
         layout = QVBoxLayout(self)
         self.subtabs = QTabWidget()

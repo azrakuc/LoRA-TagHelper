@@ -1,0 +1,88 @@
+"""Review tag classification conflicts before merging another JSON dictionary."""
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QPushButton,
+    QTableWidget, QTableWidgetItem, QVBoxLayout,
+)
+
+from core.dictionary_merger import find_dictionary_conflicts
+
+
+class DictionaryMergeDialog(QDialog):
+    def __init__(self, existing, incoming, parent=None):
+        super().__init__(parent)
+        self.existing = existing
+        self.incoming = incoming
+        self.conflicts = find_dictionary_conflicts(existing, incoming)
+        self.choice_widgets = {}
+        self.setWindowTitle("JSON辞書の更新をマージ")
+        self.resize(940, 600)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel(
+            f"競合するタグ分類・別名: {len(self.conflicts)} 件。"
+            "初期値はすべて取り込み側です。各行で採用する情報を選べます。"
+        ))
+        shortcuts = QHBoxLayout()
+        self.btn_prefer_incoming = QPushButton("すべて取り込み側を優先")
+        self.btn_prefer_existing = QPushButton("すべて現在の辞書を優先")
+        self.btn_prefer_incoming.clicked.connect(lambda: self._set_all("incoming"))
+        self.btn_prefer_existing.clicked.connect(lambda: self._set_all("existing"))
+        shortcuts.addWidget(self.btn_prefer_incoming)
+        shortcuts.addWidget(self.btn_prefer_existing)
+        shortcuts.addStretch(1)
+        layout.addLayout(shortcuts)
+
+        self.table = QTableWidget(len(self.conflicts), 5)
+        self.table.setHorizontalHeaderLabels(["種類", "タグ / 別名", "現在の辞書", "取り込み側", "採用"])
+        self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.setColumnWidth(0, 90)
+        self.table.setColumnWidth(1, 230)
+        self.table.setColumnWidth(2, 190)
+        self.table.setColumnWidth(3, 190)
+        for row, conflict in enumerate(self.conflicts):
+            kind = "タグ分類" if conflict["kind"] == "tag" else "別名"
+            if conflict["kind"] == "tag":
+                current_text = self._tag_location_label(self.existing, conflict["current"])
+                incoming_text = self._tag_location_label(self.incoming, conflict["incoming"])
+            else:
+                current_text = f"→ {conflict['current']['target']}"
+                incoming_text = f"→ {conflict['incoming']['target']}"
+            for column, value in enumerate((kind, conflict["name"], current_text, incoming_text)):
+                cell = QTableWidgetItem(value)
+                cell.setFlags(cell.flags() & ~Qt.ItemIsEditable)
+                self.table.setItem(row, column, cell)
+            selector = QComboBox()
+            selector.addItem("取り込み側", "incoming")
+            selector.addItem("現在の辞書", "existing")
+            selector.setToolTip("競合した情報のどちらをマージ結果に残すか選択します")
+            self.table.setCellWidget(row, 4, selector)
+            self.choice_widgets[(conflict["kind"], conflict["key"])] = selector
+            self.table.setRowHeight(row, 30)
+        layout.addWidget(self.table, 1)
+
+        buttons = QDialogButtonBox()
+        self.merge_button = buttons.addButton("マージを実行", QDialogButtonBox.AcceptRole)
+        self.merge_button.clicked.connect(self.accept)
+        buttons.addButton(QDialogButtonBox.Cancel)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def _tag_location_label(self, dictionary, location):
+        category = dictionary["categories"].get(location["category"], {})
+        category_label = category.get("label", location["category"])
+        subcategory_id = location.get("subcategory")
+        if subcategory_id is None:
+            return str(category_label)
+        subcategory = category.get("subcategories", {}).get(subcategory_id, {})
+        return f"{category_label} > {subcategory.get('label', subcategory_id)}"
+
+    def _set_all(self, source):
+        for selector in self.choice_widgets.values():
+            selector.setCurrentIndex(selector.findData(source))
+
+    def selected_choices(self):
+        return {key: selector.currentData() for key, selector in self.choice_widgets.items()}

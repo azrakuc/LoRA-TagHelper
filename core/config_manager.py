@@ -44,6 +44,7 @@ DEFAULT_CONFIG = {
     "tag_group_order": DEFAULT_GROUP_ORDER,
     "custom_tag_groups": {},
     "tag_dictionary_path": "",
+    "autocomplete_csv_path": "",
     "tag_dictionary_mode": "legacy",
     "tag_dictionary_group_order": [],
     "other_position": "keep",
@@ -218,6 +219,14 @@ class ConfigManager:
     @tag_dictionary_path.setter
     def tag_dictionary_path(self, path: str) -> None:
         self.config["tag_dictionary_path"] = str(path or "")
+
+    @property
+    def autocomplete_csv_path(self) -> str:
+        return str(self.config.get("autocomplete_csv_path", "") or "")
+
+    @autocomplete_csv_path.setter
+    def autocomplete_csv_path(self, path: str) -> None:
+        self.config["autocomplete_csv_path"] = str(path or "").strip()
 
     @property
     def tag_dictionary_available(self) -> bool:

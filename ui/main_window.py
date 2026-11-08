@@ -57,7 +57,10 @@ class MainWindow(QMainWindow):
 
         # コアマネージャーの初期化
         self.config_mgr = ConfigManager()
-        self.tag_suggester = TagSuggester(dictionary_path=self.config_mgr.tag_dictionary_path or None)
+        self.tag_suggester = TagSuggester(
+            csv_path=self.config_mgr.autocomplete_csv_path or None,
+            dictionary_path=self.config_mgr.tag_dictionary_path or None,
+        )
         self.dataset = DatasetModel()
         self.cleaner = TagCleaner(self.dataset)
         self.history_mgr = HistoryManager()
@@ -83,6 +86,7 @@ class MainWindow(QMainWindow):
             self.dataset, self.config_mgr, parent=self, backup_mgr=self.backup_mgr
         )
         self.dataset_view.folder_loaded.connect(self._on_folder_loaded)
+        self.dataset_view.loading_changed.connect(self._on_dataset_loading_changed)
         self.dataset_view.start_cleaning_requested.connect(self.run_auto_clean)
 
         self.tag_check_view = TagCheckView(
@@ -124,6 +128,7 @@ class MainWindow(QMainWindow):
         self.settings_view = SettingsView(self.config_mgr, parent=self)
         self.settings_view.set_suggester(self.tag_suggester)
         self.settings_view.settings_saved.connect(self._on_settings_saved)
+        self.settings_view.dictionary_updated.connect(self._on_settings_dictionary_updated)
 
         # タブへの登録
         self.tabs.addTab(self.dataset_view, "📂 1. データセット選択")
@@ -191,6 +196,11 @@ class MainWindow(QMainWindow):
         folder = QFileDialog.getExistingDirectory(self, "LoRA学習用画像フォルダを選択")
         if folder:
             self.dataset_view.load_folder(folder)
+
+    def _on_dataset_loading_changed(self, loading: bool):
+        for index in range(1, self.tabs.count()):
+            self.tabs.setTabEnabled(index, not loading)
+        self.menuBar().setEnabled(not loading)
 
     def _on_folder_loaded(self, folder_path: str):
         self.backup_mgr.clear_undo()
@@ -503,12 +513,31 @@ class MainWindow(QMainWindow):
         QMessageBox.information(self, "復元完了", message)
 
     def _on_settings_saved(self):
+        self.tag_suggester = TagSuggester(
+            csv_path=self.config_mgr.autocomplete_csv_path or None,
+            dictionary_path=self.config_mgr.tag_dictionary_path or None,
+        )
+        self.tag_check_view.txt_add_tag.set_suggester(self.tag_suggester)
+        self.tag_set_equalizer_view.set_suggester(self.tag_suggester)
+        self.tag_cleansing_view.set_suggester(self.tag_suggester)
+        self.settings_view.set_suggester(self.tag_suggester)
         self.preview_view.refresh_category_order()
         self.tag_set_equalizer_view.btn_open_external_editor.setEnabled(
             bool(self.config_mgr.external_editor_path)
         )
         self.tag_cleansing_view.refresh()
         self.status_bar.showMessage("設定を保存しました。", 3000)
+
+    def _on_settings_dictionary_updated(self, dictionary_path: str):
+        configured_path = self.config_mgr.tag_dictionary_path
+        if not configured_path:
+            return
+        try:
+            if Path(configured_path).resolve() != Path(dictionary_path).resolve():
+                return
+        except OSError:
+            return
+        self._on_cleansing_dictionary_saved()
 
     def _on_cleansing_dictionary_saved(self):
         self.preview_view.refresh_category_order()

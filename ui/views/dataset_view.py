@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt, Signal, QObject, QThread
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QFileDialog, QComboBox, QGroupBox, QFrame, QListWidget, QMessageBox,
-    QProgressDialog,
+    QProgressBar,
 )
 
 from core.dataset import DatasetModel
@@ -14,6 +14,7 @@ from core.backup_manager import BackupManager
 
 
 class _DatasetLoadWorker(QObject):
+    progress = Signal(str, int, int)
     finished = Signal(str, object, str)
 
     def __init__(self, dataset, backup_mgr, folder_path):
@@ -24,8 +25,26 @@ class _DatasetLoadWorker(QObject):
 
     def run(self):
         try:
-            backup_path = self.backup_mgr.create_backup_before_empty_txt_creation(self.folder_path)
-            self.dataset.load(str(self.folder_path), create_missing_txt=True)
+            last_progress = {"phase": None, "current": 0}
+
+            def callback(phase, current, total):
+                step = max(1, total // 100) if total > 0 else 1
+                if (
+                    phase != last_progress["phase"]
+                    or current - last_progress["current"] >= step
+                    or current >= total
+                ):
+                    self.progress.emit(phase, current, total)
+                    last_progress["phase"] = phase
+                    last_progress["current"] = current
+
+            backup_path = self.backup_mgr.create_backup_before_empty_txt_creation(
+                self.folder_path, progress_callback=callback
+            )
+            self.dataset.load(
+                str(self.folder_path), create_missing_txt=True,
+                progress_callback=callback,
+            )
             self.finished.emit(str(self.folder_path), backup_path, "")
         except Exception as error:
             self.finished.emit(str(self.folder_path), None, str(error))
@@ -34,6 +53,7 @@ class _DatasetLoadWorker(QObject):
 class DatasetView(QWidget):
     folder_loaded = Signal(str)       # folder_path
     start_cleaning_requested = Signal()
+    loading_changed = Signal(bool)
 
     def __init__(self, dataset: DatasetModel, config_mgr: ConfigManager,
                  parent=None, backup_mgr: Optional[BackupManager] = None):
@@ -44,7 +64,6 @@ class DatasetView(QWidget):
         self.last_empty_txt_backup_path: Optional[Path] = None
         self._load_thread = None
         self._load_worker = None
-        self._load_progress = None
 
         self.setAcceptDrops(True)
         self._init_ui()
@@ -124,6 +143,17 @@ class DatasetView(QWidget):
 
         main_layout.addWidget(self.info_group)
 
+        self.loading_progress_widget = QWidget()
+        progress_layout = QVBoxLayout(self.loading_progress_widget)
+        progress_layout.setContentsMargins(0, 0, 0, 0)
+        self.loading_progress_label = QLabel("読み込み準備中...")
+        self.loading_progress_bar = QProgressBar()
+        self.loading_progress_bar.setTextVisible(True)
+        progress_layout.addWidget(self.loading_progress_label)
+        progress_layout.addWidget(self.loading_progress_bar)
+        self.loading_progress_widget.hide()
+        main_layout.addWidget(self.loading_progress_widget)
+
         # 開始ボタン
         self.btn_start = QPushButton("🚀 自動整理を実行して確認画面へ進む ▶")
         self.btn_start.setObjectName("primaryBtn")
@@ -176,22 +206,20 @@ class DatasetView(QWidget):
 
         self.lbl_stats.setToolTip("")
         self.last_empty_txt_backup_path = None
-        self._load_progress = QProgressDialog("バックアップと画像・txtを読み込み中…", "", 0, 0, self)
-        self._load_progress.setWindowTitle("データ読み込み")
-        self._load_progress.setWindowModality(Qt.ApplicationModal)
-        self._load_progress.setCancelButton(None)
-        self._load_progress.setMinimumDuration(0)
-        self._load_progress.setAutoClose(False)
-        self._load_progress.setAutoReset(False)
-        self._load_progress.show()
+        self.loading_progress_label.setText("読み込み準備中...")
+        self.loading_progress_bar.setRange(0, 0)
+        self.loading_progress_widget.show()
         self.drop_frame.setEnabled(False)
         self.combo_recent.setEnabled(False)
         self.btn_clear_recent.setEnabled(False)
+        self.btn_start.setEnabled(False)
+        self.loading_changed.emit(True)
 
         self._load_thread = QThread(self)
         self._load_worker = _DatasetLoadWorker(self.dataset, self.backup_mgr, path)
         self._load_worker.moveToThread(self._load_thread)
         self._load_thread.started.connect(self._load_worker.run)
+        self._load_worker.progress.connect(self._update_load_progress)
         self._load_worker.finished.connect(self._on_folder_load_finished)
         self._load_worker.finished.connect(self._load_thread.quit)
         self._load_worker.finished.connect(self._load_worker.deleteLater)
@@ -204,7 +232,9 @@ class DatasetView(QWidget):
         self.combo_recent.setEnabled(True)
         self.btn_clear_recent.setEnabled(bool(self.config_mgr.recent_folders))
         if error:
-            self._close_load_progress()
+            self.btn_start.setEnabled(self.dataset.total_images > 0)
+            self._hide_load_progress()
+            self.loading_changed.emit(False)
             QMessageBox.critical(
                 self,
                 "データ読み込みエラー",
@@ -234,7 +264,8 @@ class DatasetView(QWidget):
         self.folder_loaded.emit(str(path))
         # Keep the activity indicator visible while connected views finish
         # refreshing and the dataset summary is shown.
-        self._close_load_progress()
+        self._hide_load_progress()
+        self.loading_changed.emit(False)
         if self.dataset.failed_txt_creations:
             failures = "\n".join(
                 f"{path.name}: {error}"
@@ -248,10 +279,17 @@ class DatasetView(QWidget):
                 f"{failures}",
             )
 
-    def _close_load_progress(self):
-        if self._load_progress:
-            self._load_progress.close()
-            self._load_progress = None
+    def _update_load_progress(self, phase: str, current: int, total: int):
+        self.loading_progress_label.setText(phase)
+        if total > 0:
+            self.loading_progress_bar.setRange(0, total)
+            self.loading_progress_bar.setValue(current)
+            self.loading_progress_bar.setFormat(f"%p% ({current}/{total})")
+        else:
+            self.loading_progress_bar.setRange(0, 0)
+
+    def _hide_load_progress(self):
+        self.loading_progress_widget.hide()
 
     def _clear_load_worker(self):
         self._load_thread = None

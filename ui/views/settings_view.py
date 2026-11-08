@@ -1,5 +1,7 @@
 import json
+import shutil
 from pathlib import Path
+from datetime import datetime
 from typing import List, Optional, Dict
 
 from PySide6.QtCore import Qt, Signal
@@ -7,11 +9,14 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QListWidget, QListWidgetItem, QLineEdit, QFileDialog,
     QMessageBox, QGroupBox, QSplitter, QInputDialog, QFrame,
-    QTabWidget, QSpinBox, QComboBox, QPlainTextEdit, QCheckBox, QFormLayout,
+    QTabWidget, QSpinBox, QComboBox, QPlainTextEdit, QCheckBox, QFormLayout, QDialog,
     QScrollArea,
 )
 
 from core.config_manager import ConfigManager
+from core.dictionary_merger import (
+    collect_tag_locations, merge_tag_dictionaries, validate_merge_dictionary,
+)
 from core.default_tag_dict import DEFAULT_TAG_GROUPS, DEFAULT_GROUP_ORDER
 from core.tag_dictionary import (
     build_custom_tag_dict, build_empty_dictionary_template,
@@ -19,6 +24,7 @@ from core.tag_dictionary import (
 )
 from core.tag_sorter import parse_fixed_tag_positions
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
+from ui.widgets.dictionary_merge_dialog import DictionaryMergeDialog
 
 
 class TagListEditor(QGroupBox):
@@ -174,6 +180,7 @@ class TagListEditor(QGroupBox):
 
 class TagSortSettingsWidget(QWidget):
     changed = Signal()
+    dictionary_updated = Signal(str)
 
     def __init__(self, config_mgr: ConfigManager, parent=None):
         super().__init__(parent)
@@ -255,6 +262,13 @@ class TagSortSettingsWidget(QWidget):
         self.btn_clear_dictionary.clicked.connect(self._clear_dictionary)
         dictionary_path_row.addWidget(self.btn_clear_dictionary)
         dictionary_layout.addLayout(dictionary_path_row)
+
+        self.btn_merge_dictionary = QPushButton("他のJSON更新をマージ...")
+        self.btn_merge_dictionary.setToolTip(
+            "現在選択中の辞書を残し、別のJSON辞書からタグ分類や新しいタグを取り込みます。"
+        )
+        self.btn_merge_dictionary.clicked.connect(self._merge_dictionary)
+        dictionary_layout.addWidget(self.btn_merge_dictionary)
 
         self.lbl_dictionary_status = QLabel()
         self.lbl_dictionary_status.setWordWrap(True)
@@ -464,6 +478,71 @@ class TagSortSettingsWidget(QWidget):
         self._update_dictionary_status()
         self.changed.emit()
 
+    def _merge_dictionary(self):
+        target_text = self.dictionary_path_edit.text().strip()
+        if not target_text or not Path(target_text).is_file():
+            QMessageBox.information(
+                self, "マージ先の辞書がありません",
+                "先に現在使用するJSON辞書を選択または作成してください。",
+            )
+            return
+        target_path = Path(target_text)
+        incoming_text, _ = QFileDialog.getOpenFileName(
+            self,
+            "取り込むJSON辞書を選択",
+            str(target_path.parent),
+            "JSONファイル (*.json)",
+        )
+        if not incoming_text:
+            return
+        incoming_path = Path(incoming_text)
+        try:
+            if incoming_path.resolve() == target_path.resolve():
+                raise ValueError("マージ元に現在の辞書と同じファイルは選択できません")
+            existing = validate_merge_dictionary(load_tag_dictionary(target_path))
+            incoming = validate_merge_dictionary(load_tag_dictionary(incoming_path))
+        except (OSError, ValueError, TypeError) as error:
+            QMessageBox.critical(
+                self, "辞書を読み込めません",
+                f"マージ元またはマージ先のJSON辞書を読み込めませんでした。\n\n{error}",
+            )
+            return
+
+        dialog = DictionaryMergeDialog(existing, incoming, self)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        try:
+            merged = merge_tag_dictionaries(existing, incoming, dialog.selected_choices())
+            backup_dir = target_path.parent / ".lora_taghelper_backups"
+            backup_dir.mkdir(parents=True, exist_ok=True)
+            backup_path = backup_dir / (
+                f"{target_path.name}.{datetime.now():%Y%m%d-%H%M%S-%f}.bak"
+            )
+            shutil.copy2(target_path, backup_path)
+            temporary_path = target_path.with_name(target_path.name + ".tmp")
+            with temporary_path.open("w", encoding="utf-8", newline="\n") as handle:
+                json.dump(merged, handle, ensure_ascii=False, indent=2)
+                handle.write("\n")
+            temporary_path.replace(target_path)
+        except (OSError, TypeError, ValueError) as error:
+            QMessageBox.critical(
+                self, "辞書マージエラー",
+                f"辞書をマージできませんでした。元の辞書をバックアップしています。\n\n{error}",
+            )
+            return
+
+        self._populate_group_order(build_group_order(merged))
+        self._update_dictionary_status()
+        self.changed.emit()
+        self.dictionary_updated.emit(str(target_path))
+        QMessageBox.information(
+            self, "辞書マージ完了",
+            f"マージしました。\n"
+            f"現在のタグ: {len(collect_tag_locations(existing))} 件\n"
+            f"マージ後のタグ: {len(collect_tag_locations(merged))} 件\n"
+            f"バックアップ: {backup_path}",
+        )
+
     def _update_dictionary_status(self) -> bool:
         path = self.dictionary_path_edit.text().strip()
         self.group_order_box.setEnabled(True)
@@ -627,11 +706,13 @@ class TagSortSettingsWidget(QWidget):
 
 class SettingsView(QWidget):
     settings_saved = Signal()
+    dictionary_updated = Signal(str)
 
     def __init__(self, config_mgr: ConfigManager, parent=None):
         super().__init__(parent)
         self.config_mgr = config_mgr
         self._init_ui()
+        self.sort_settings_tab.dictionary_updated.connect(self.dictionary_updated.emit)
         self.load_from_config()
 
     def _init_ui(self):
@@ -697,6 +778,32 @@ class SettingsView(QWidget):
         self.sort_settings_scroll.setWidget(self.sort_settings_tab)
         tabs.addTab(self.sort_settings_scroll, "🏷️ タグ自動整列・辞書設定")
 
+        autocomplete_tab = QWidget()
+        autocomplete_layout = QVBoxLayout(autocomplete_tab)
+        autocomplete_layout.addWidget(QLabel(
+            "DanbooruタグのCSVを指定すると、タグ入力欄の候補に使用します。"
+            "CSVの1列目をタグ名、2列目を翻訳として読み込みます。言語は問いません。"
+        ))
+        autocomplete_path_row = QHBoxLayout()
+        self.autocomplete_csv_path_edit = QLineEdit()
+        self.autocomplete_csv_path_edit.setReadOnly(True)
+        self.autocomplete_csv_path_edit.setPlaceholderText(
+            "未指定時は output/danbooru-machine-jp.csv を使用"
+        )
+        autocomplete_path_row.addWidget(self.autocomplete_csv_path_edit, 1)
+        self.btn_browse_autocomplete_csv = QPushButton("CSVを選択...")
+        self.btn_browse_autocomplete_csv.clicked.connect(self._browse_autocomplete_csv)
+        autocomplete_path_row.addWidget(self.btn_browse_autocomplete_csv)
+        self.btn_clear_autocomplete_csv = QPushButton("標準に戻す")
+        self.btn_clear_autocomplete_csv.clicked.connect(self.autocomplete_csv_path_edit.clear)
+        autocomplete_path_row.addWidget(self.btn_clear_autocomplete_csv)
+        autocomplete_layout.addLayout(autocomplete_path_row)
+        autocomplete_layout.addWidget(QLabel(
+            "選択したCSVは初期導入に含まれません。配布元から入手してファイルを選択してください。"
+        ))
+        autocomplete_layout.addStretch(1)
+        tabs.addTab(autocomplete_tab, "🔤 オートコンプリート辞書")
+
         ai_tab = QWidget()
         ai_layout = QVBoxLayout(ai_tab)
         ai_layout.addWidget(QLabel("AIタグチェック（OpenAI互換API・任意）"))
@@ -745,6 +852,7 @@ class SettingsView(QWidget):
     def load_from_config(self):
         self.editor_always.set_tags(self.config_mgr.always_delete_tags)
         self.editor_check.set_tags(self.config_mgr.check_before_delete_tags)
+        self.autocomplete_csv_path_edit.setText(self.config_mgr.autocomplete_csv_path)
         self.external_editor_path_edit.setText(self.config_mgr.external_editor_path)
         self.ai_base_url_edit.setText(self.config_mgr.ai_base_url)
         self.ai_api_key_edit.setText(self.config_mgr.ai_api_key)
@@ -767,6 +875,16 @@ class SettingsView(QWidget):
         )
         if path:
             self.external_editor_path_edit.setText(path)
+
+    def _browse_autocomplete_csv(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "オートコンプリート用Danbooru CSVを選択",
+            self.autocomplete_csv_path_edit.text().strip(),
+            "CSVファイル (*.csv);;すべてのファイル (*.*)",
+        )
+        if path:
+            self.autocomplete_csv_path_edit.setText(path)
 
     def set_suggester(self, suggester):
         for editor in (self.editor_always, self.editor_check,
@@ -809,11 +927,22 @@ class SettingsView(QWidget):
             return
 
         selected_dictionary_path = self.sort_settings_tab.dictionary_path_edit.text().strip()
+        autocomplete_csv_path = self.autocomplete_csv_path_edit.text().strip()
+        if autocomplete_csv_path:
+            csv_path = Path(autocomplete_csv_path)
+            if not csv_path.is_file() or csv_path.suffix.lower() != ".csv":
+                QMessageBox.critical(
+                    self,
+                    "CSV辞書設定エラー",
+                    "選択したオートコンプリート辞書CSVが見つかりません。ファイルを選び直すか、標準設定に戻してください。",
+                )
+                return
         self.config_mgr.always_delete_tags = self.editor_always.get_tags()
         self.config_mgr.check_before_delete_tags = self.editor_check.get_tags()
         self.config_mgr.fixed_tag_count = self.sort_settings_tab.spin_default_fixed.value()
         self.config_mgr.fixed_tag_positions = self.sort_settings_tab.get_fixed_tag_positions()
         self.config_mgr.tag_dictionary_path = selected_dictionary_path
+        self.config_mgr.autocomplete_csv_path = autocomplete_csv_path
         dictionary_available = bool(
             selected_dictionary_path and Path(selected_dictionary_path).is_file()
         )

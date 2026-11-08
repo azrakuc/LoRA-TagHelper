@@ -82,7 +82,10 @@ class BackupManager:
 
         return backup_dir
 
-    def create_backup_before_empty_txt_creation(self, folder_path: Path) -> Optional[Path]:
+    def create_backup_before_empty_txt_creation(
+        self, folder_path: Path,
+        progress_callback: Optional[Callable[[str, int, int], None]] = None,
+    ) -> Optional[Path]:
         """Back up existing image sidecars before adding empty sidecars."""
         folder = Path(folder_path)
         if not folder.is_dir():
@@ -104,8 +107,11 @@ class BackupManager:
         )
         backup_dir.mkdir(parents=True, exist_ok=False)
         try:
-            for txt_path in existing_txt_paths:
+            total = len(existing_txt_paths)
+            for index, txt_path in enumerate(existing_txt_paths, start=1):
                 shutil.copy2(txt_path, backup_dir / txt_path.name)
+                if progress_callback:
+                    progress_callback("既存txtをバックアップ中", index, total)
         except Exception:
             shutil.rmtree(backup_dir, ignore_errors=True)
             raise

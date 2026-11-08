@@ -37,10 +37,24 @@ LoRA学習用画像のキャプション（.txt）に記載されたタグを整
 ## 起動方法
 
 ### Windowsの場合
-`start.bat` をダブルクリックして起動します。
+初回のみ `setup.bat` を実行して、プロジェクト専用の `.venv` と必要なパッケージを準備します。セットアップ後は `start.bat` をダブルクリックして起動します。Python 3.10 以降と、セットアップ時のインターネット接続が必要です。
 
 ### コマンドラインから起動する場合
 ```bash
+setup.bat
+start.bat
+```
+
+手動で環境を準備する場合は次のコマンドを実行します。
+```bash
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe lora-taghelper.py
+```
+
+Windows以外では、仮想環境を有効化してから次のコマンドで起動します。
+```bash
+python -m pip install -r requirements.txt
 python lora-taghelper.py [対象フォルダパス]
 ```
 
