@@ -24,6 +24,7 @@ from core.ai_assist import (
     SessionStore, detect_style, prepare_image, to_booru, to_caption,
 )
 from core.dataset import DatasetModel, ImageItem
+from core.tag_edit_service import add_tags, remove_tags
 from ui.style import LABEL_HINT, set_label_role
 from ui.thumbnails import ThumbnailIconCache
 from ui.widgets.candidate_panel import CandidatePanel
@@ -630,19 +631,11 @@ class AITagAssistView(QWidget):
     # ================================================================ タグの追加・削除
     def _append_tags(self, keys: list[str]) -> int:
         """選択中の画像に、まだ付いていないタグを追加する（既存タグは変更しない）."""
-        planned = []
-        for item in self.targets():
-            present = set(self._keys(item.current_tags))
-            additions = [to_caption(key, self._style) for key in keys if key not in present]
-            if additions:
-                planned.append((item, additions))
-        if not planned:
-            return 0
+        # 判定は Danbooru 形式で行い、追加する表記はデータセットに合わせる
+        tags = [to_caption(key, self._style) for key in keys]
         with self.undo_stack.record(self.dataset):
-            for item, additions in planned:
-                item.current_tags.extend(additions)
-                item.has_txt = True
-        return sum(len(additions) for _, additions in planned)
+            added = add_tags(self.targets(), tags, match=to_booru)
+        return sum(len(additions) for _, additions in added)
 
     def add_checked(self) -> None:
         session = self.session()
@@ -682,21 +675,15 @@ class AITagAssistView(QWidget):
         session = self.session()
         if not keys or session is None:
             return
-        planned = []
-        for item in self.targets():
-            original = set(self._keys(item.original_tags))
-            kept = [t for t in item.current_tags if to_booru(t) not in keys or to_booru(t) in original]
-            if kept != item.current_tags:
-                planned.append((item, kept))
-        if not planned:
-            return
+        # 元のキャプションにあったタグは外さない（AI は既存タグを変えない）
         with self.undo_stack.record(self.dataset):
-            for item, kept in planned:
-                item.current_tags = kept
+            changed_items = remove_tags(self.targets(), keys, match=to_booru, keep_original=True)
+        if not changed_items:
+            return
         for key in keys:
             session.add_rejected(key)
         session.log.append(ChatEntry(role="info", text=f"外した: {', '.join(sorted(keys))}"))
-        self._after_edit(len(planned))
+        self._after_edit(len(changed_items))
 
     def _after_edit(self, changed: int) -> None:
         self._save_store()

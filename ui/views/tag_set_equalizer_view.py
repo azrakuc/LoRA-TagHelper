@@ -16,6 +16,7 @@ from core.dataset import DatasetModel, ImageItem
 from core.default_tag_dict import DEFAULT_TAG_GROUPS
 from core.tag_dictionary import build_category_labels, normalize_tag
 from core.tag_parser import parse_tags
+from core.tag_edit_service import add_tags
 from core.tag_sorter import TagSorter
 from ui.thumbnails import ThumbnailIconCache
 from ui.widgets.tag_autocomplete_text_edit import TagAutocompleteTextEdit
@@ -382,20 +383,11 @@ class TagSetEqualizerView(QWidget):
             if target.has_txt and str(target.image_path) != self._copied_from_path
         ]
 
-        additions = []
-        for target in applicable:
-            existing = {normalize_tag(tag) for tag in target.current_tags}
-            additions.append([
-                tag for tag in self._copied_tags
-                if normalize_tag(tag) not in existing
-            ])
-        changed = sum(bool(tags) for tags in additions)
-        if changed:
-            with self.undo_stack.record(self.dataset):
-                for target, tags in zip(applicable, additions):
-                    if tags:
-                        target.current_tags.extend(tags)
-                        self._pasted_target_paths.add(str(target.image_path))
+        with self.undo_stack.record(self.dataset):
+            pasted = add_tags(applicable, self._copied_tags)
+        for target, _tags in pasted:
+            self._pasted_target_paths.add(str(target.image_path))
+        changed = len(pasted)
 
         skipped_source = sum(
             1 for target in targets

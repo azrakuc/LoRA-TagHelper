@@ -1,6 +1,7 @@
 from typing import List, Dict, Set, Any
 from .dataset import DatasetModel, ImageItem
 from .tag_parser import remove_exact_tag, deduplicate_tags, parse_tags, strip_tag_weight
+from .tag_edit_service import MATCH_NORMALIZED, add_tags
 
 
 def exclude_always_delete_tags(check_tags: List[str], always_delete_tags: List[str]) -> List[str]:
@@ -151,22 +152,7 @@ class TagCleaner:
     def add_tags_to_items(self, tags_text: str, target_items: List[ImageItem]) -> int:
         """
         指定された画像アイテム群に新しいタグ（カンマ区切り可）を追加する。
-        既に含まれているタグは重複追加しない。
+        既に付いているタグ（正規化して同じもの。例: Smile と smile）と、入力内の重複は追加しない。
         変更のあった画像数を返す。
         """
-        new_tags = parse_tags(tags_text)
-        if not new_tags:
-            return 0
-
-        modified_count = 0
-        for item in target_items:
-            current_set = set(item.current_tags)
-            tags_to_add = [t for t in new_tags if t not in current_set]
-            if tags_to_add:
-                item.current_tags.extend(tags_to_add)
-                item.has_txt = True  # 明示的にタグが付与されたためtxtありとして扱う
-                modified_count += 1
-
-        return modified_count
-
-
+        return len(add_tags(target_items, parse_tags(tags_text), match=MATCH_NORMALIZED))

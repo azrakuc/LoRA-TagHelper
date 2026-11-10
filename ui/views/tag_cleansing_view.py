@@ -27,6 +27,7 @@ from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from ui.views.image_detail_view import ImageDetailDialog
 from ui.views.ai_assist_view import AITagAssistView
 from core.tag_parser import parse_tags
+from core.tag_edit_service import add_tags, remove_tags, replace_tag, tags_on_every_item, unique_tags
 
 
 # --- 確認項目（findings）の理由ラベル -------------------------------------------
@@ -435,30 +436,18 @@ class TagCleansingView(QWidget):
 
     def _add_tags_to_compared_images(self):
         targets = self._selected_compare_images()
-        tags = []
-        seen_tags = set()
-        for tag in parse_tags(self.compare_add_tag.text()):
-            key = normalize_tag(tag)
-            if key and key not in seen_tags:
-                seen_tags.add(key); tags.append(tag)
+        tags = unique_tags(parse_tags(self.compare_add_tag.text()))
         if not targets:
             QMessageBox.information(self, "画像未選択", "タグを追加する画像を選択してください。")
             return
         if not tags:
             QMessageBox.information(self, "タグ未入力", "追加するタグを入力してください。")
             return
-        planned = [
-            (item, [tag for tag in tags
-                    if normalize_tag(tag) not in {normalize_tag(current) for current in item.current_tags}])
-            for item in targets
-        ]
-        changed_items = [(item, additions) for item, additions in planned if additions]
+        with self.undo_stack.record(self.dataset):
+            changed_items = add_tags(targets, tags)
         if not changed_items:
             self.compare_hint.setText(f"選択した {len(targets)} 枚には入力したタグがすべて付いています。")
             return
-        with self.undo_stack.record(self.dataset):
-            for item, additions in changed_items:
-                item.current_tags.extend(additions)
         self.compare_add_tag.clear()
         self._after_compare_edit(len(changed_items), "選択画像へタグを追加")
 
@@ -478,26 +467,20 @@ class TagCleansingView(QWidget):
             QMessageBox.information(self, "タグ未選択", "比較表から削除するタグを1つ以上選択してください。")
             return
         all_paths = {str(item.image_path) for item in self.dataset.items}
-        deleting_global_common = any(
-            len(targets) == len(self.dataset.items)
-            and {str(item.image_path) for item in targets} == all_paths
-            and all(any(normalize_tag(tag) == key for tag in item.current_tags) for item in self.dataset.items)
-            for key in keys
+        # 全画像を選んで、全画像に付いているタグ（トリガーワードなど）を消そうとした場合は止める
+        deleting_global_common = (
+            {str(item.image_path) for item in targets} == all_paths
+            and bool(tags_on_every_item(self.dataset.items, keys))
         )
         if deleting_global_common:
             QMessageBox.information(
                 self, "全画像共通タグ", "データセット全体に付いている共通タグは、このタブから削除できません。"
             )
             return
-        changed_items = [
-            item for item in targets
-            if any(normalize_tag(tag) in keys for tag in item.current_tags)
-        ]
+        with self.undo_stack.record(self.dataset):
+            changed_items = remove_tags(targets, keys)
         if not changed_items:
             return
-        with self.undo_stack.record(self.dataset):
-            for item in changed_items:
-                item.current_tags = [tag for tag in item.current_tags if normalize_tag(tag) not in keys]
         self._after_compare_edit(len(changed_items), "選択画像から比較タグを削除")
 
     def _after_compare_edit(self, image_count, action):
@@ -744,43 +727,22 @@ class TagCleansingView(QWidget):
         replacement = self.finding_replacement.text().strip()
         if not targets or not replacement:
             return
-        if not any(
-            tag != replacement and normalize_tag(tag) == entry["key"]
-            for item in targets for tag in item.current_tags
-        ):
-            return
         with self.undo_stack.record(self.dataset):
-            for item in targets:
-                replacement_key = normalize_tag(replacement)
-                already_has_replacement = any(
-                    normalize_tag(tag) == replacement_key and normalize_tag(tag) != entry["key"]
-                    for tag in item.current_tags
-                )
-                replaced = []
-                replacement_inserted = already_has_replacement
-                for tag in item.current_tags:
-                    if normalize_tag(tag) == entry["key"]:
-                        if not replacement_inserted:
-                            replaced.append(replacement); replacement_inserted = True
-                    else:
-                        replaced.append(tag)
-                item.current_tags = replaced
-        self._finish_finding_edit(len(targets), "タグを置換")
+            changed_items = replace_tag(targets, entry["key"], replacement)
+        if not changed_items:
+            return
+        self._finish_finding_edit(len(changed_items), "タグを置換")
 
     def _remove_finding_tag(self):
         entry, targets = self._finding_targets()
         if not entry or not targets:
             return
-        if len(targets) == len(self.dataset.items) and all(
-            any(normalize_tag(tag) == entry["key"] for tag in item.current_tags)
-            for item in self.dataset.items
-        ):
+        if tags_on_every_item(self.dataset.items, [entry["key"]]):
             QMessageBox.information(self, "全画像共通タグ", "全画像に付いているタグは、このタブから削除できません。")
             return
         with self.undo_stack.record(self.dataset):
-            for item in targets:
-                item.current_tags = [tag for tag in item.current_tags if normalize_tag(tag) != entry["key"]]
-        self._finish_finding_edit(len(targets), "タグを削除")
+            changed_items = remove_tags(targets, [entry["key"]])
+        self._finish_finding_edit(len(changed_items), "タグを削除")
 
     def _edit_finding_dictionary(self):
         entry, _targets = self._finding_targets()

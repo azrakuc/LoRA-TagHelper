@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 
 from core.dataset import ImageItem
 from core.tag_parser import parse_tags, format_tags, deduplicate_tags
+from core.tag_edit_service import set_tags
 from ui.style import LABEL_HINT, set_label_role
 
 
@@ -164,7 +165,7 @@ class ImageDetailDialog(QDialog):
 
     def _on_text_changed(self):
         new_text = self.txt_caption.toPlainText()
-        self.item.current_tags = parse_tags(new_text)
+        set_tags(self.item, parse_tags(new_text))
         self.caption_changed.emit(self.item)
 
     def _deduplicate_caption(self):

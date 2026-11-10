@@ -112,6 +112,10 @@ class TagCleanerTest(TempDirTestCase):
         self.assertEqual(first.current_tags, ["a", "b", "c"])
         self.assertEqual(second.current_tags, ["a", "b", "c"])
         self.assertTrue(second.has_txt)
-        self.assertEqual(cleaner.add_tags_to_items("A", [first]), 1)
+        # Already present when compared normalized (Issue #1): case and "_"/space variants.
+        self.assertEqual(cleaner.add_tags_to_items("A", [first]), 0)
         self.assertEqual(cleaner.add_tags_to_items("a", [first]), 0)
         self.assertEqual(cleaner.add_tags_to_items(" , ", [first]), 0)
+        # The same tag typed twice is added once.
+        self.assertEqual(cleaner.add_tags_to_items("new tag, new_tag, new tag", [first]), 1)
+        self.assertEqual(first.current_tags, ["a", "b", "c", "new tag"])

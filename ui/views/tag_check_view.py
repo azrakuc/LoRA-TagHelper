@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 from core.dataset import DatasetModel, ImageItem
 from core.tag_cleaner import TagCleaner
 from core.tag_parser import parse_tags
+from core.tag_edit_service import set_tags
 from core.undo_stack import UndoStack
 from core.history_manager import HistoryManager
 from ui.widgets.thumbnail_grid import ThumbnailGrid
@@ -328,7 +329,7 @@ class TagCheckView(QWidget):
         if new_tags != self.current_item.current_tags:
             # 画像を選んでから最初の変更のときだけ Undo に積む（1文字ごとには積まない）
             self.undo_stack.push_once(self.dataset, self._caption_edit_session)
-        self.current_item.current_tags = new_tags
+            set_tags(self.current_item, new_tags)
         self.data_changed.emit()
 
     def _set_all_checked(self, checked: bool):

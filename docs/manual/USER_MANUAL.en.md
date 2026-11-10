@@ -193,7 +193,7 @@ Here you clean up, while looking at the images, the elements you do not want tra
 1. Select images by ticking "Select" (選択) on their cards. "☑ Select all" and "☐ Clear all" also work.
 2. Type tags into "➕ Add tags" and press "Add to selected images" (選択した画像に追加).
    - Separate several tags with commas to add them at once.
-   - Tags an image already has are not added again.
+   - Tags an image already has are not added again. Tags that differ only in case or in `_` versus spaces (for example `Smile` and `smile`, or `long_hair` and `long hair`) count as the same tag.
 
 ---
 

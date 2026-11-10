@@ -140,7 +140,7 @@ The seven tabs along the top are meant to be worked through from left to right.
 - If unconfirmed images remain when you delete, the app shows a warning.
 - Each deletion is recorded in the deletion history ([6.4](#64-deletion-history-historyjson)).
 - **Adding tags to the selected images:** you can add several tags separated by commas.
-  - Tags already present are not added again.
+  - Tags already present are not added again (case and `_`/space differences count as the same tag; see [section 5](#5-tag-handling-parsing-matching-notation)). A tag typed twice in the input is added once.
   - New tags go at the end; nothing is re-sorted.
 - Double-clicking an image opens a large preview. You can page through the images and edit each caption directly.
 
@@ -316,12 +316,19 @@ Without a CSV, only the built-in basic tags are suggested.
 |---|---|
 | Parsing | Split on commas, trim whitespace and drop empty tags. Order is kept |
 | Writing | Join with `, ` on one line |
-| Deletion and duplicate checks | **Exact match**, case-sensitive. Partial matches are never removed |
+| Removing always-delete and check-before-delete tags | **Exact match**, case-sensitive. Partial matches are never removed |
+| "Already present?" when adding tags (tabs 2, 4, 6) | **Normalized comparison** (same as "Dictionary and category lookup" below). `smile` is not added to an image that has `Smile`. Duplicates in the input are merged |
+| Removing and replacing in tab 6 | Normalized comparison. All spellings of a tag (such as `long_hair` and `Long Hair`) are removed or replaced together |
+| Adding and removing in AI tag completion | Danbooru-form comparison ("AI and Danbooru dictionary lookup" below). Only tags that were not in the original caption can be removed |
+| Menu "Deduplicate tags in all images" | Exact match |
 | Dictionary and category lookup | Normalize first: lowercase → `_` to space → trim → collapse repeated spaces |
 | AI and Danbooru dictionary lookup | Normalize first: unescape parentheses → lowercase → whitespace to `_` (Danbooru form) |
 | Weight stripping | Remove outer `( )` and a trailing `:number` |
 | List order | Case-insensitive. Among tags that differ only in case, the all-lowercase one comes first, so the order is the same on every run |
 
+> Adding, removing and replacing tags is implemented in `core/tag_edit_service.py`; the comparison is chosen with the `match` argument (`exact` / `normalized` / a function).
+> The rule "tags on every image cannot be removed" is used only by tab 6 (`tags_on_every_item`).
+>
 > There are several normalization rules for different purposes. Issue #7 discusses merging them.
 
 ---
@@ -482,7 +489,8 @@ lora-taghelper.py        Entry point
 core/                    Logic with no Qt dependency
   dataset.py             Loads images and captions (DatasetModel / ImageItem)
   tag_parser.py          Parses and writes tags, strips weights
-  tag_cleaner.py         Automatic cleanup, check-tag counting and deletion, tag addition
+  tag_cleaner.py         Automatic cleanup, check-tag counting and deletion
+  tag_edit_service.py    Adding, removing and replacing tags (with the choice of comparison)
   tag_sorter.py          Sorting and categorization
   tag_dictionary.py      JSON dictionary loading, normalization, sort keys
   dictionary_io.py       Dictionary backups and saving through a temporary file
