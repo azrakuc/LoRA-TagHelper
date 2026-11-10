@@ -6,6 +6,7 @@ and the legacy TagSorter API, which expects a custom dict and group order.
 """
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -30,18 +31,33 @@ DEFAULT_CATEGORY_TEMPLATE = [
 ]
 
 
-def normalize_tag(value: str) -> str:
-    """Normalize a tag so underscore/whitespace variants match reliably.
+_ESCAPED_PAREN = re.compile(r"\\([()])")
 
-    lowercase -> underscores to spaces -> trim -> collapse repeated spaces.
-    This is the single implementation used across the app (tag_sorter included).
+
+def normalize_tag(value: str) -> str:
+    """タグを照合用の形（スペース形式）にする。リポジトリ内で唯一の正規化の実装（Issue #7）。
+
+    1. 括弧のエスケープを外す（``\\(`` → ``(``。画像生成で強調の記号と区別するための書き方）
+    2. 小文字にする
+    3. アンダースコアを空白にする
+    4. 空白（半角・全角スペース、タブ、改行など）を1つの半角スペースにまとめ、前後を取り除く
+
+    例: ``Long_Hair`` / ``long　hair``（全角スペース）/ ``long\\thair`` → ``long hair``、
+    ``Foo \\(Bar\\)`` → ``foo (bar)``。
+
+    アプリ本体（分類・追加時の重複判定・表記ゆれの検出など）はこの形で比べる。
+    AIタグ補完と Danbooru 辞書は、同じ結果を Danbooru 形式にした to_booru_tag を使う。
+    辞書生成ツール（tools/）もこの関数を使う。
     """
     if value is None:
         return ""
-    text = str(value).lower().replace("_", " ").strip()
-    while "  " in text:
-        text = text.replace("  ", " ")
-    return text
+    text = _ESCAPED_PAREN.sub(r"\1", str(value)).lower().replace("_", " ")
+    return " ".join(text.split())
+
+
+def to_booru_tag(value: str) -> str:
+    """normalize_tag の結果を Danbooru 形式（空白をアンダースコア）にする。例: ``Long Hair`` → ``long_hair``。"""
+    return normalize_tag(value).replace(" ", "_")
 
 
 def tag_sort_key(tag: str) -> Tuple[str, bool, str]:

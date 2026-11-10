@@ -319,15 +319,18 @@ CSV がない場合は、組み込みの基本タグだけを候補にします�
 | タブ6の削除・置換 | 正規化して比べる。同じタグの表記違い（`long_hair` と `Long Hair` など）をまとめて削除・置換する |
 | AIタグ補完の追加・取り外し | Danbooru 形式で比べる（下の「AI・Danbooru 辞書の照合」）。取り外せるのは、元のキャプションになかったタグだけ |
 | メニュー「全画像の重複タグを整理」 | 完全一致 |
-| 辞書・分類の照合 | 正規化してから照合する：小文字にする → `_` をスペースにする → 前後の空白を取り除く → 連続した空白を1つにする |
-| AI・Danbooru 辞書の照合 | 正規化してから照合する：括弧のエスケープを外す → 小文字にする → 空白を `_` にする（Danbooru 形式） |
+| 辞書・分類の照合 | 正規化してから照合する：括弧のエスケープを外す（`\(` → `(`）→ 小文字にする → `_` を空白にする → 空白（半角・全角スペース、タブ、改行など）を1つの半角スペースにまとめ、前後を取り除く |
+| AI・Danbooru 辞書の照合 | 上と同じ正規化の結果を、空白を `_` にした Danbooru 形式で比べる |
 | 重みの除去 | 外側の `( )` と、末尾の `:数値` を取り除く |
 | 一覧の並び順 | 大文字・小文字を区別しない順。同じになる表記同士は、小文字の表記を先にする（実行ごとに順序が変わらない） |
 
 > タグの追加・削除・置換は `core/tag_edit_service.py` にまとめてあり、比べ方は引数 `match`（`exact` ／ `normalized` ／ 関数）で指定します。
 > 「全画像に付いているタグは削除できない」という制約は、タブ6だけが使います（`tags_on_every_item`）。
 >
-> 照合のための正規化が、用途ごとに複数あります。これをまとめる案は Issue #7 で検討しています。
+> 正規化の実装は `core/tag_dictionary.normalize_tag`（スペース形式）の1つだけです。Danbooru 形式は `to_booru_tag` で、同じ結果の空白を `_` にしたものです。
+> AIタグ補完、Danbooru 辞書、辞書生成ツール（`tools/`）も、この実装を使います。
+> 例: `Long_Hair`、`long　hair`（全角スペース）、`long⇥hair`（タブ）は、すべて `long hair` として扱います。`Saber \(Fate\)` は `saber (fate)` です。
+> キャプションに書かれた表記は変えません（比べるときだけ使います）。
 
 ---
 
@@ -525,6 +528,23 @@ tests/                   unittest
 - `core/` は Qt に依存させません。
 - 重い処理は `start_worker` で別スレッドで実行します。
   - ワーカーのシグナルには、QObject の**バウンドメソッド**をつないでください。ラムダや関数をつなぐと、その処理がワーカー側のスレッドで動いてしまいます。
+
+### 辞書生成ツール（`tools/`）
+
+リポジトリのルートで実行します。タグの正規化には、アプリと同じ `core/tag_dictionary.normalize_tag` を使います（スクリプトの中で core を読み込むので、追加の設定は要りません）。
+
+```bash
+# Danbooru から人気タグを取得する（ネット接続が必要）
+python tools/fetch_danbooru_tags.py --output output/danbooru_tags.json
+# 取得したタグを、ベース辞書のカテゴリに当てはめた候補辞書を作る
+python tools/build_seed_dictionary.py --input output/danbooru_tags.json --output output/seed_dictionary.json
+# Danbooru のタググループ Wiki から、並び順付きの辞書を作る（ネット接続が必要）
+python tools/build_wiki_tag_dictionary.py --output output/tag_dictionary_wiki.json
+```
+
+- どのスクリプトも `--help` で引数の一覧を表示します。`--dry-run` を付けると、ファイルを書かずに内容だけを表示します。
+- `python -m tools.build_seed_dictionary ...` の形でも実行できます。
+- 生成した辞書は確認用で、アプリの設定は変えません。使うときは、設定の「使用するJSON辞書」で選ぶか、「他のJSON更新をマージ...」で取り込みます。
 
 ---
 

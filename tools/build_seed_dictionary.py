@@ -12,21 +12,23 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import sys
 from collections import Counter
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Tuple
 
+# python tools/<script>.py でも python -m tools.<script> でも、リポジトリの core を使えるようにする
+_ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(_ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(_ROOT_DIR))
+
+from core.tag_dictionary import normalize_tag  # noqa: E402  タグの正規化はアプリと同じ実装を使う（Issue #7）
+
 DEFAULT_BASE_DICTIONARY = Path(__file__).with_name("minimal_tag_dictionary.json")
 TAG_NAME_FIELDS = ("name", "tag", "value")
 TAG_COUNT_FIELDS = ("post_count", "count", "frequency")
-
-
-def normalize_tag(tag: str) -> str:
-    # 単体実行スクリプトのため独自実装。アプリ側の正本は core/tag_dictionary.normalize_tag。
-    # 差分: こちらはタブ等の空白もまとめて1つの空白にする。
-    return " ".join(tag.strip().lower().replace("_", " ").split())
 
 
 def read_source(path: Path) -> List[Any]:

@@ -14,17 +14,14 @@ from pathlib import Path
 
 from rapidfuzz import fuzz, process
 
+from ..tag_dictionary import to_booru_tag
+
 # Danbooru カテゴリ番号: 0 general, 1 artist, 3 copyright, 4 character, 5 meta
 EXCLUDED_DANBOORU_CATEGORIES = {"1", "3", "4", "5"}
 
-_ESCAPED_PAREN = re.compile(r"\\([()])")
-_SPACES = re.compile(r"\s+")
-
-
-def normalize_tag(raw: str) -> str:
-    """表記ゆれを吸収した正規形（小文字・空白→_・括弧エスケープ解除）."""
-    t = _ESCAPED_PAREN.sub(r"\1", raw.strip()).lower()
-    return _SPACES.sub("_", t)
+# Danbooru 形式の正規化（小文字・括弧エスケープ解除・空白→_）。実装は core.tag_dictionary にまとめてある
+# （アプリ本体の normalize_tag と同じ規則で、空白をアンダースコアにしたもの。Issue #7）
+normalize_tag = to_booru_tag
 
 
 @dataclass

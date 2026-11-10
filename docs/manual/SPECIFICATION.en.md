@@ -323,15 +323,18 @@ Without a CSV, only the built-in basic tags are suggested.
 | Removing and replacing in tab 6 | Normalized comparison. All spellings of a tag (such as `long_hair` and `Long Hair`) are removed or replaced together |
 | Adding and removing in AI tag completion | Danbooru-form comparison ("AI and Danbooru dictionary lookup" below). Only tags that were not in the original caption can be removed |
 | Menu "Deduplicate tags in all images" | Exact match |
-| Dictionary and category lookup | Normalize first: lowercase → `_` to space → trim → collapse repeated spaces |
-| AI and Danbooru dictionary lookup | Normalize first: unescape parentheses → lowercase → whitespace to `_` (Danbooru form) |
+| Dictionary and category lookup | Normalize first: unescape parentheses (`\(` → `(`) → lowercase → `_` to space → collapse all whitespace (half- and full-width spaces, tabs, newlines and so on) into one space and trim |
+| AI and Danbooru dictionary lookup | The same normalization, compared in Danbooru form (spaces turned into `_`) |
 | Weight stripping | Remove outer `( )` and a trailing `:number` |
 | List order | Case-insensitive. Among tags that differ only in case, the all-lowercase one comes first, so the order is the same on every run |
 
 > Adding, removing and replacing tags is implemented in `core/tag_edit_service.py`; the comparison is chosen with the `match` argument (`exact` / `normalized` / a function).
 > The rule "tags on every image cannot be removed" is used only by tab 6 (`tags_on_every_item`).
 >
-> There are several normalization rules for different purposes. Issue #7 discusses merging them.
+> There is a single normalization implementation, `core/tag_dictionary.normalize_tag` (space form). The Danbooru form is `to_booru_tag`, the same result with spaces turned into `_`.
+> AI tag completion, the Danbooru dictionary and the dictionary tools (`tools/`) all use it.
+> For example, `Long_Hair`, `long　hair` (full-width space) and `long⇥hair` (tab) are all treated as `long hair`, and `Saber \(Fate\)` as `saber (fate)`.
+> The spelling in the caption is never changed; normalization is only used for comparison.
 
 ---
 
@@ -529,6 +532,23 @@ tests/                   unittest
 - Keep `core/` free of Qt dependencies.
 - Run heavy work on a background thread with `start_worker`.
   - Connect worker signals to **bound methods** of a QObject. A lambda or plain function connected there runs on the worker thread.
+
+### Dictionary tools (`tools/`)
+
+Run them from the repository root. They normalize tags with the app's own `core/tag_dictionary.normalize_tag` (each script loads core itself, so no extra setup is needed).
+
+```bash
+# Download popular tags from Danbooru (needs an internet connection)
+python tools/fetch_danbooru_tags.py --output output/danbooru_tags.json
+# Build a candidate dictionary by mapping those tags onto a base dictionary's categories
+python tools/build_seed_dictionary.py --input output/danbooru_tags.json --output output/seed_dictionary.json
+# Build an ordered dictionary from Danbooru tag-group wiki pages (needs an internet connection)
+python tools/build_wiki_tag_dictionary.py --output output/tag_dictionary_wiki.json
+```
+
+- Every script lists its arguments with `--help`. `--dry-run` prints the result without writing files.
+- `python -m tools.build_seed_dictionary ...` also works.
+- Generated dictionaries are for review and do not change the app's settings. To use one, select it under "JSON dictionary in use" or bring it in with "Merge updates from another JSON...".
 
 ---
 

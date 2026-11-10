@@ -119,6 +119,17 @@ class BooruDictionaryTest(TempDirTestCase):
 
 
 # ---------------------------------------------------------------- 表記の変換
+class SharedNormalizationTest(unittest.TestCase):
+    """Issue #7: AI と Danbooru 辞書は、アプリ本体と同じ正規化（の Danbooru 形式）を使う."""
+
+    def test_booru_normalize_is_core_implementation(self):
+        from core.tag_dictionary import to_booru_tag
+
+        self.assertIs(normalize_tag, to_booru_tag)
+        self.assertEqual(normalize_tag("Saber \\(Fate\\)"), "saber_(fate)")
+        self.assertEqual(normalize_tag("long\u3000hair"), "long_hair")
+
+
 class TagFormatTest(unittest.TestCase):
     def test_detect_style(self):
         self.assertTrue(detect_style(["long hair", "1girl", "^_^"]).use_spaces)

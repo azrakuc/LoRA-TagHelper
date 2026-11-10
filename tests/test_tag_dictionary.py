@@ -11,6 +11,7 @@ from core.tag_dictionary import (
     build_empty_dictionary_template,
     build_group_order,
     build_legacy_group_map,
+    to_booru_tag,
     build_tag_dict_index,
     load_tag_dictionary,
     normalize_tag,
@@ -48,8 +49,30 @@ class NormalizeTagTest(unittest.TestCase):
         self.assertEqual(normalize_tag("a _ b"), "a b")
         self.assertEqual(normalize_tag("^_^"), "^ ^")
 
-    def test_does_not_collapse_tabs(self):
-        self.assertEqual(normalize_tag("long\thair"), "long\thair")
+    def test_collapses_every_kind_of_whitespace(self):
+        # Issue #7: tabs, full-width spaces, no-break spaces and newlines count as one space.
+        for text in ("long\thair", "long\u3000hair", "long\u00a0hair", "long\nhair", "\u3000long \t hair\u3000"):
+            self.assertEqual(normalize_tag(text), "long hair", repr(text))
+
+    def test_escaped_parentheses_match_plain_ones(self):
+        # Issue #7: "\(" is prompt syntax to keep parentheses literal; it is the same tag.
+        self.assertEqual(normalize_tag("Saber \\(Fate\\)"), "saber (fate)")
+        self.assertEqual(normalize_tag("saber_(fate)"), "saber (fate)")
+        self.assertEqual(normalize_tag("(tag)"), "(tag)")  # unescaped parentheses are kept
+
+    def test_booru_form_is_the_same_rule_with_underscores(self):
+        cases = {
+            "Long Hair": "long_hair",
+            "long\u3000hair": "long_hair",
+            "saber \\(fate\\)": "saber_(fate)",
+            "^_^": "^_^",
+            ";_;": ";_;",
+            "1girl": "1girl",
+            "long__hair": "long_hair",
+        }
+        for text, expected in cases.items():
+            self.assertEqual(to_booru_tag(text), expected, repr(text))
+            self.assertEqual(to_booru_tag(text).replace("_", " "), normalize_tag(text))
 
     def test_none_and_non_string(self):
         self.assertEqual(normalize_tag(None), "")

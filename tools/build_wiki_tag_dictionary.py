@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -16,17 +17,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List
 
+# python tools/<script>.py でも python -m tools.<script> でも、リポジトリの core を使えるようにする
+_ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(_ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(_ROOT_DIR))
+
+from core.tag_dictionary import normalize_tag  # noqa: E402  タグの正規化はアプリと同じ実装を使う（Issue #7）
+
 DEFAULT_API_BASE = "https://danbooru.donmai.us"
 DEFAULT_CONFIG = Path(__file__).with_name("tag_group_sources.json")
 DEFAULT_USER_AGENT = "LoRA-TagHelper-DictionarySeed/1.0"
 WIKI_LINK_PATTERN = re.compile(r"\[\[([^\]\|#]+)(?:#[^\]\|]*)?(?:\|[^\]]*)?\]\]")
 MAX_NAME_COMMA_TAGS = 100
-
-
-def normalize_tag(value: str) -> str:
-    # 単体実行スクリプトのため独自実装。アプリ側の正本は core/tag_dictionary.normalize_tag。
-    # 差分: こちらはタブ等の空白もまとめて1つの空白にする。
-    return " ".join(value.strip().lower().replace("_", " ").split())
 
 
 def request_json(url: str, timeout: float, retries: int) -> Any:
