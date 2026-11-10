@@ -1,0 +1,544 @@
+# LoRA-TagHelper Specification
+
+English | [日本語](SPECIFICATION.ja.md)
+
+This document brings together the README and the current behavior of the implementation, as of commit `105042d`. For step-by-step instructions, see the [user manual](USER_MANUAL.en.md).
+
+Labels in quotes, such as "Delete from all matching images", are translations of the Japanese UI labels. The app's UI is in Japanese.
+
+---
+
+## Contents
+
+1. [Overview](#1-overview)
+2. [Requirements, installation and launch](#2-requirements-installation-and-launch)
+3. [Screens and workflow](#3-screens-and-workflow)
+4. [Features](#4-features)
+5. [Tag handling (parsing, matching, notation)](#5-tag-handling-parsing-matching-notation)
+6. [Files and data formats](#6-files-and-data-formats)
+7. [Safety (save, backup, undo, restore)](#7-safety-save-backup-undo-restore)
+8. [Data sent outside the app](#8-data-sent-outside-the-app)
+9. [Architecture (for developers)](#9-architecture-for-developers)
+10. [Tests](#10-tests)
+11. [Known limitations and open issues](#11-known-limitations-and-open-issues)
+
+---
+
+## 1. Overview
+
+LoRA-TagHelper is a desktop tool for cleaning up the tags in a LoRA training dataset, which is a set of images, each with a caption `.txt` of the same name.
+
+- The app works with two tag lists:
+  - **Always-delete tags** are removed automatically when a folder is loaded.
+  - **Check-before-delete tags** are reviewed against the images before you decide.
+- The original `.txt` files stay untouched until you press "Confirm and save". A backup is always made right before saving.
+- Other features:
+  - Sorting tags by category
+  - Copying tags between images
+  - Comparing and auditing tags across the dataset
+  - AI suggestions for missing tags (AI tag completion)
+- All normal editing runs locally. Data leaves the machine only when you use AI tag completion ([section 8](#8-data-sent-outside-the-app)).
+
+---
+
+## 2. Requirements, installation and launch
+
+| Item | Details |
+|---|---|
+| OS | Windows is the main target. The app also runs on other operating systems through Python |
+| Python | 3.10 or later |
+| GUI | PySide6 6.5 or later |
+| Dependencies | `requirements.txt`: PySide6, Pillow, google-genai, openai, pydantic, rapidfuzz, keyring |
+
+### Windows
+
+1. Run `setup.bat` once. It creates a project-local `.venv` and installs `requirements.txt`. This step needs an internet connection.
+2. Launch the app with `start.bat`. If `.venv` is missing, the script tells you to run `setup.bat` and exits.
+
+> Run `setup.bat` again whenever the dependencies change. AI tag completion, for example, added new packages.
+
+### Manual setup
+
+```bash
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe lora-taghelper.py [dataset folder]
+```
+
+- The entry point is `lora-taghelper.py`. `lora_taghelper.py` is a compatibility wrapper that only runs it.
+- If you pass a folder as an argument, the app loads that folder at startup.
+
+---
+
+## 3. Screens and workflow
+
+The seven tabs along the top are meant to be worked through from left to right.
+
+```text
+[📂 1. Dataset] → [🏷️ 2. Tag review] → [📋 3. Sort & save] → [🔁 4. Tag copy & save]
+→ [📜 5. Deletion history] → [🧹 6. Tag cleansing] → [⚙️ 7. Settings]
+```
+
+| Tab | Purpose |
+|---|---|
+| 1. Dataset | Pick a folder (drag and drop, or a recent folder), run the automatic cleanup on load, and see a summary |
+| 2. Tag review | For each check-before-delete tag, review the matching images, then delete or keep the tag. Add tags to the selected images and edit captions one by one |
+| 3. Sort & save | Sort tags by category, review the diff and save to `.txt`. Fix dictionary categories on the spot |
+| 4. Tag copy & save | Pick tags from a source image by category and add them to several images. Integrates with an external editor |
+| 5. Deletion history | Browse and search the deleted-tag history, and restore from a backup |
+| 6. Tag cleansing | Sub-tabs: "Image comparison", "Statistics & checks", "🤖 AI tag completion" |
+| 7. Settings | Sub-tabs: "Auto-delete / check tags", "Tag sorting & dictionary", "Autocomplete dictionary" (which also holds the external editor setting), "🤖 AI tag completion" |
+
+### Menu and shortcuts
+
+| Action | Shortcut |
+|---|---|
+| Open folder | `Ctrl+O` |
+| Go to sort & save | `Ctrl+S` |
+| Undo the last change | `Ctrl+Z` |
+| Exit | Menu only (Qt assigns no standard shortcut on Windows) |
+| Deduplicate tags in all images / Restore from a backup | Menu only |
+
+---
+
+## 4. Features
+
+### 4.1 Loading a dataset (tab 1)
+
+- **Images:** `.png` `.jpg` `.jpeg` `.webp` `.bmp` `.gif` files directly in the folder. Extensions match in any case.
+  - Subfolders are not read.
+  - Files are listed in natural order, so `2.png` comes before `10.png`.
+- **Captions:** the `.txt` file with the same name as the image.
+  - The app reads it as UTF-8 first, then retries as CP932 (Shift_JIS).
+  - Leading and trailing whitespace is removed.
+- **Images without a caption:**
+  1. All existing `.txt` files are backed up first.
+  2. Then an empty `.txt` is created for each such image. Files are created exclusively, so an existing file is never overwritten.
+  - You can use these empty files as targets in tab 4.
+- **Strip weights:** on every load, emphasis syntax such as `(tag:1.2)`, `((tag))` or `tag:0.8` becomes the plain tag (in memory).
+- **Automatic cleanup:** runs these steps in memory, then moves to tab 2. It can be undone.
+  - When `ui_settings.auto_clean_on_load` in `config.json` is `true` (the default), it runs automatically on load.
+  - When it is `false`, the "🚀 Run automatic cleanup and go to review" button runs it. This setting cannot be changed from the UI.
+  1. **Remove always-delete tags:** tags that **exactly** match an always-delete tag are removed. Partial matches are never removed.
+  2. **Count check tags:** the matching images are counted for each check-before-delete tag.
+- **Summary:** the screen shows the selected folder, the total number of images, and how many have a `.txt` and how many do not.
+- **Unsaved changes:** before reloading (for example with "Reload from disk"), the app asks whether to discard them.
+- **Missing JSON dictionary:** if the configured dictionary is not found, the app uses the built-in categories and the user custom dictionary.
+
+### 4.2 Tag review (tab 2)
+
+- The left pane lists the check-before-delete tags found in the dataset, with their image counts.
+  - When a tag is in both lists, the always-delete list wins and the tag is left out of this list.
+- Each tag has three actions.
+
+  | Action | Behavior |
+  |---|---|
+  | Delete from all matching images | Removes the tag, by exact match, from every image that has it |
+  | Delete from confirmed images only | Removes the tag only from images whose "Confirmed" box is checked |
+  | Keep | Does nothing |
+
+- If unconfirmed images remain when you delete, the app shows a warning.
+- Each deletion is recorded in the deletion history ([6.4](#64-deletion-history-historyjson)).
+- **Adding tags to the selected images:** you can add several tags separated by commas.
+  - Tags already present are not added again.
+  - New tags go at the end; nothing is re-sorted.
+- Double-clicking an image opens a large preview. You can page through the images and edit each caption directly.
+
+### 4.3 Sort & save (tab 3)
+
+Sorting works as follows (`core/tag_sorter.py`).
+
+1. Tags with an **explicit position** (`tag = position`, counted from 1) are set aside.
+2. Of the remaining tags, the first **N fixed tags** stay where they are. N ranges from 0 to 20 and defaults to 1.
+3. The rest are put into groups by category.
+   - The groups follow the **category order**, and `other` always comes last.
+   - With a JSON dictionary, tags inside each group follow the order of the dictionary's `tags` array, which is the subcategory order.
+   - Tags that are not in the dictionary go to the end of their group. Tags that rank equally keep their original order (stable sort).
+4. The tags from step 1 are inserted at their positions. Explicit positions take priority over the fixed tags.
+
+**How a tag's category is decided:**
+
+| Situation | Category |
+|---|---|
+| JSON dictionary in use | The category from the dictionary. An alias (`aliases`) takes the category of its canonical tag |
+| Strict mode on | Tags not in the dictionary go to `other` |
+| Strict mode off | Tags not in the dictionary are guessed with built-in rules |
+| No JSON dictionary | Built-in categories plus the user custom dictionary |
+
+**Diff view:** removed tags have a red background and strike-through, added tags have a green background, and the selected category has a yellow outline.
+
+**Saving:** "💾 Confirm and save" makes a backup, then writes only the `.txt` files that changed ([section 7](#7-safety-save-backup-undo-restore)).
+
+**Dictionary editing:** "✏ Edit dictionary" lets you change the categories of the selected image's tags and save them to the JSON dictionary. The dictionary is backed up first and replaced through a temporary file.
+
+### 4.4 Tag copy & save (tab 4)
+
+- Pick one source image. Its tags are shown with a count per category. Choose the categories you want to copy.
+- You can edit the tags to copy as comma-separated text, with autocomplete.
+- Select several target images and add the tags.
+  - Existing tags on the targets are kept.
+  - Only tags that are not already there are appended (merge).
+  - The change can be undone.
+- **External editor:** launches the configured executable with the dataset folder.
+  - Changes made in the external editor are not detected automatically. Use "Reload from disk" to bring them in.
+
+### 4.5 Deletion history (tab 5)
+
+- Lists the dataset folders you have worked on and the deletion records, with search.
+- Each record holds the file name, the deleted tag, the caption before and after, the time and whether the image was confirmed.
+- "Restore from this backup" brings back all the `.txt` files from the chosen point ([7.4](#74-restoring-from-a-backup)).
+
+### 4.6 Tag cleansing (tab 6)
+
+| Sub-tab | What it does |
+|---|---|
+| Image comparison | With one image selected, lists its tags. With several, shows the common tags and differences by category, and which images have each tag |
+| Statistics & checks | Gathers tag frequency, isolated tags, images with few tags, notation variants, contradictions, tags missing from the CSV and tags missing from the dictionary into one review list |
+| 🤖 AI tag completion | The AI suggests missing tags ([4.7](#47-ai-tag-completion-sub-tab-of-tab-6)) |
+
+**Image comparison:**
+- Uses the same top-level categories as tab 3. Subcategories are not shown.
+- You can add tags to all selected images.
+- You can delete the tags selected in the comparison table from the selected images. Tags shared by every image in the dataset cannot be deleted here.
+- Thumbnails use a shared cache and are shown 80 at a time.
+- You can filter by file name and move between pages.
+
+**Problems that "Statistics & checks" finds:**
+- Underscore and space variants of the same tag
+- Contradicting tags on the same image, for example `long hair` with `short hair`, two different person counts, or `smile` with `expressionless`
+- Tags not in the Danbooru CSV
+- Tags not in the JSON dictionary
+
+Selecting an entry lets you replace or delete the tag, categorize it in the dictionary, or open the image details, right there.
+
+All edits in this tab happen in memory and can be undone. To write them to disk, save from tab 3 or tab 4. The AI tag completion view also has its own save button.
+
+### 4.7 AI tag completion (sub-tab of tab 6)
+
+From a short description such as "studying in a classroom", the AI suggests the Danbooru tags that are missing.
+
+#### Setup
+
+| Item | Details |
+|---|---|
+| Tag dictionary | The Danbooru tag CSV set in tab 7, "Autocomplete dictionary". If none is set, `output/danbooru-machine-jp.csv` is used |
+| Provider | Gemini (the default) or any OpenAI-compatible API (OpenAI, OpenRouter, LM Studio, Ollama, vLLM and others) |
+| API key | Stored in Windows Credential Manager under the service name `LoRA-TagHelper`. The environment variables `GEMINI_API_KEY`, `GOOGLE_API_KEY` and `OPENAI_API_KEY` also work |
+
+#### How it works
+
+1. Select an image, type a description and press `Enter` to send it.
+2. Check the candidates you want and press "Add checked tags" (`Ctrl+Enter`).
+   - High-confidence candidates are checked from the start.
+   - `Alt+1` to `Alt+9` also toggle the checks.
+3. Answer the AI's questions with "Yes", "No" or "Skip".
+   - An answer only adds the matching tags. It does not call the API.
+4. With several images selected, you can add shared tags, such as the background, to all of them at once.
+
+#### Guarantees
+
+- **Existing tags are never changed.** The AI only adds tags. The only tags you can remove are the ones you added, that is, tags that were not in the original caption.
+- **Candidates are checked against the dictionary.** The AI's output goes through these checks in order, and anything that fails is dropped.
+  1. Is the tag in the dictionary, including aliases? If not, the app corrects it to a close spelling (using rapidfuzz). If no close tag is found either, the tag is dropped.
+  2. Meta tags, artist, copyright and character tags, and always-delete tags are dropped.
+  3. Tags that already exist, are pending addition, or were rejected are dropped.
+  4. When focus categories are set, a tag whose category is known and outside the focus is dropped.
+  5. If no valid candidate remains, the app fills in candidates from a reverse dictionary search, labeled "dictionary search".
+- **Notation follows the dataset.** The app detects how most tags in the dataset are written and converts added tags to match.
+  - It checks whether tags use spaces or underscores, and whether parentheses are escaped (`\(`).
+- **Categories match tab 3.** The "Focus categories" buttons narrow which aspects the AI suggests.
+  - The selection is saved separately for multi-image mode and single-image mode.
+- **Images are sent only on request.** Only when you turn on "📷 Attach image" and send, the current image is resized (512 px on the long side by default), converted to JPEG and sent. The toggle turns itself off after sending.
+- **Added tags are unsaved changes.** They show up in the other tabs right away and can be undone.
+
+#### Token saving and limits
+
+- The app never sends the full conversation. It sends only this state:
+  - Existing tags (up to 60) and tags pending addition
+  - Rejected tags and answered questions
+  - Recent inputs, focus categories and missing categories
+  - Hints from the dictionary (up to 15)
+- The AI answers in a compact JSON format.
+
+  ```json
+  {"s":[["tag","h"]],"p":[["tag","m"]],"q":[{"i":"id","t":"question","y":["tag"],"n":["tag"]}]}
+  ```
+
+  - `s`: tags the input states directly.
+  - `p`: tags inferred from the context.
+  - `q`: questions. `y` lists the tags to add for "yes", and `n` the tags to add for "no".
+  - A malformed response is retried once.
+- Sending the same request again reuses the earlier response (`ai_cache.json`, up to 300 entries).
+- When the per-minute or per-day limit is reached, the app stops before sending. Usage is kept in `ai_usage.json` for the last 30 days.
+
+#### Resuming a conversation
+
+For each image, the rejected candidates, answered questions, inputs and chat log are saved to `<dataset>/.lora_taghelper_ai/state.json`. You can pick up where you left off after restarting the app.
+
+#### Main settings (defaults)
+
+| Setting | Default |
+|---|---|
+| Provider | `gemini` |
+| Gemini model / thinking level | `gemini-3.5-flash-lite` / `minimal` |
+| OpenAI-compatible base URL / model | `http://localhost:11434/v1` / `gemma3` |
+| OpenAI-compatible JSON mode / image input | On / Off |
+| Temperature / max output tokens | 0.2 / 400 |
+| Response timeout | 90 seconds |
+| Requests per minute / per day | 10 / 0 (unlimited) |
+| Max candidates (s / p) / max questions | 8 / 8 / 2 |
+| Response cache | On |
+| Long side of sent images | 512 px |
+
+Settings from the retired "AI check" feature (`ai_api_key` / `ai_base_url` / `ai_model`) are carried over to the OpenAI-compatible settings at startup. A plain-text API key is moved to Credential Manager and then removed from `config.json`.
+
+### 4.8 Tag input assistance (autocomplete)
+
+Available in the tag input fields of tabs 2, 4, 6 and 7.
+
+- The dictionary is a Danbooru tag CSV. Column 1 is read as the tag name and column 2 as the translation. The translation column is optional.
+- After you type 3 or more characters, up to 12 candidates appear, in the order they appear in the CSV.
+- Choose with `↑` / `↓` and confirm with `Tab` / `Enter`.
+  - Confirming adds `, ` at the end so you can keep typing.
+- `Esc` closes the list.
+
+Without a CSV, only the built-in basic tags are suggested.
+
+---
+
+## 5. Tag handling (parsing, matching, notation)
+
+| Operation | Rule |
+|---|---|
+| Parsing | Split on commas, trim whitespace and drop empty tags. Order is kept |
+| Writing | Join with `, ` on one line |
+| Deletion and duplicate checks | **Exact match**, case-sensitive. Partial matches are never removed |
+| Dictionary and category lookup | Normalize first: lowercase → `_` to space → trim → collapse repeated spaces |
+| AI and Danbooru dictionary lookup | Normalize first: unescape parentheses → lowercase → whitespace to `_` (Danbooru form) |
+| Weight stripping | Remove outer `( )` and a trailing `:number` |
+| List order | Case-insensitive. Among tags that differ only in case, the all-lowercase one comes first, so the order is the same on every run |
+
+> There are several normalization rules for different purposes. Issue #7 discusses merging them.
+
+---
+
+## 6. Files and data formats
+
+### 6.1 Where files are stored
+
+| File | Location | Contents | In Git |
+|---|---|---|---|
+| `config.json` | App folder | Settings | No |
+| `history.json` | App folder | Deletion history | No |
+| `ai_usage.json` / `ai_cache.json` | Same folder as `config.json` | AI usage / response cache | No |
+| `.lora_taghelper_backups/<timestamp>/` | Each dataset folder | `.txt` backups made before saving, restoring and creating empty files | No |
+| `.lora_taghelper_backups/<name>.<timestamp>.bak` | Next to the JSON dictionary | Dictionary backups made before each update | No |
+| `.lora_taghelper_ai/state.json` | Each dataset folder | AI tag completion conversation state | No |
+| `output/` | App folder | Generated dictionaries and CSVs. Default CSV: `output/danbooru-machine-jp.csv`. Recommended dictionary: `output/tag_dictionary_refined.json` | No |
+| `config.example.json` | App folder | Example settings file | Yes |
+
+### 6.2 Settings file (config.json)
+
+At startup the file is merged over the defaults. `ui_settings` is merged one level deep, so missing keys take their defaults. If the file is broken, the app starts with the defaults.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `always_delete_tags` | array | `masterpiece`, `best quality`, `high quality`, `ultra-detailed`, `absurdres` | Always-delete tags |
+| `check_before_delete_tags` | array | `1girl`, `solo`, `looking at viewer`, `smile`, `standing`, `sitting`, `simple background`, `white background` | Check-before-delete tags |
+| `recent_folders` | array | `[]` | Recently opened folders |
+| `ui_settings.thumbnail_size` | number | `160` | Not used at present |
+| `ui_settings.theme` | string | `dark` | Not used at present (the theme is always dark) |
+| `ui_settings.auto_clean_on_load` | boolean | `true` | Whether to clean up on load (not editable from the UI) |
+| `ui_settings.external_editor_path` | string | `""` | External editor executable |
+| `fixed_tag_count` | number | `1` | Number of fixed leading tags |
+| `tag_group_order` | array | Built-in group order | Category order for the built-in categories |
+| `custom_tag_groups` | object | `{}` | User custom dictionary (tag → group). Not used while a JSON dictionary is in use |
+| `tag_dictionary_path` | string | `""` | Path to the JSON dictionary |
+| `tag_dictionary_mode` | string | `legacy` | `legacy` (built-in) or `json` |
+| `tag_dictionary_group_order` | array | `[]` | Category order for the JSON dictionary |
+| `other_position` | string | `keep` | How `other` is placed |
+| `fixed_tag_positions` | object | `{}` | Explicit positions (tag → position) |
+| `autocomplete_csv_path` | string | `""` | Path to the Danbooru tag CSV |
+| `ai_assist` | object | Defaults in [4.7](#47-ai-tag-completion-sub-tab-of-tab-6) | AI tag completion settings. API keys are never stored here |
+
+### 6.3 JSON dictionary
+
+```json
+{
+  "version": 1,
+  "updated_at": "2026-10-28T00:00:00Z",
+  "category_order": ["body_count", "hair", "face", "...", "other"],
+  "categories": {
+    "hair": { "label": "髪", "tags": ["long hair", "short hair"] },
+    "other": { "label": "その他", "tags": [], "position": "keep" }
+  },
+  "aliases": { "long_hair": "long hair" },
+  "rules": { "legacy_group_map": { "clothing": "tops" } }
+}
+```
+
+- `category_order`: the order of the categories. This is the sort order.
+- `categories.<id>.tags`: the tags in the category. The array order is the order inside the group.
+  - Subcategories are expressed by listing the tags in this array in subcategory order.
+- `aliases`: maps an alias to its canonical tag. An alias is put in its canonical tag's category.
+- `rules.legacy_group_map`: maps the built-in groups to categories in the dictionary.
+
+**Loading:** the loaded dictionary is cached. It is read again when the file's path, modification time or size changes.
+
+**Merging** ("Merge updates from another JSON..." in settings):
+- New categories, tags and aliases are added.
+- Existing category definitions and rules keep the current dictionary's values.
+- When the two dictionaries put the same tag or alias in different places, you choose from a list. The incoming dictionary's value is preselected.
+
+### 6.4 Deletion history (history.json)
+
+```json
+{
+  "version": 2,
+  "projects": [{ "path": "C:/dataset/a", "...": "..." }],
+  "records": [{
+    "folder_path": "C:/dataset/a", "filename": "001.png", "deleted_tag": "smile",
+    "before_caption": "1girl, smile", "after_caption": "1girl",
+    "is_checked": true, "timestamp": "2026-11-10 12:00:00"
+  }]
+}
+```
+
+The older format, a file holding only an array of records, can still be read.
+
+### 6.5 Danbooru tag CSV
+
+- The basic format is two columns, `tag,translation`, with no header.
+- Column positions can be changed (`DictConfig`), so the tagcomplete format (`name,category,count,aliases`) can also be read.
+- The encoding is UTF-8, with or without a BOM.
+- The CSV is not shipped with the app. You can get one from, for example, [booru-japanese-tag](https://github.com/boorutan/booru-japanese-tag).
+
+---
+
+## 7. Safety (save, backup, undo, restore)
+
+### 7.1 Edits happen in memory
+
+Every edit changes the tag lists in memory. The `.txt` files are written only when you save.
+
+### 7.2 Saving
+
+1. Every `.txt` in the dataset is copied to `<dataset>/.lora_taghelper_backups/YYYYMMDD_HHMMSS_ffffff/`.
+   - If a folder with that name already exists, the timestamp is advanced 1 microsecond at a time until a free name is found.
+2. Only the `.txt` files of changed images are written, as UTF-8.
+   - Image files are never modified.
+   - No new `.txt` is created for an image you have not tagged.
+3. If some files fail to write, the rest are still saved. The app reports how many succeeded and failed, and lists the failed files.
+
+### 7.3 Undo
+
+- Before a bulk change, a tag addition or edit, or an AI tag completion add or remove, the app records the state of the whole dataset. Up to 30 steps are kept.
+- `Ctrl+Z` goes back one step at a time.
+- An action that changes nothing is not recorded.
+
+### 7.4 Restoring from a backup
+
+1. The app checks that the chosen backup sits directly inside the dataset's `.lora_taghelper_backups`.
+2. The current state on disk is saved as a new backup, so a mistaken restore can be undone.
+3. `.txt` files that are not in the backup are deleted.
+   - Empty `.txt` files are kept, since they were created after the backup taken before empty files were made.
+4. The backed-up `.txt` files are copied back and the dataset is reloaded. The undo history is cleared.
+
+### 7.5 Exiting
+
+If a save, a load or an AI response is still in progress, the app waits for it to finish before closing.
+
+---
+
+## 8. Data sent outside the app
+
+| Feature | Destination | What is sent |
+|---|---|---|
+| AI tag completion | The configured provider (Gemini or an OpenAI-compatible API) | Existing tags, your input, rejected tags, answered questions and dictionary hints. A resized image only when "📷 Attach image" is on |
+| Everything else | Nothing is sent | — |
+
+- API keys are never stored in `config.json`.
+- With a local LLM such as Ollama, you can use AI tag completion without sending anything off the machine.
+- Before using an external service, check how that provider handles your data.
+
+---
+
+## 9. Architecture (for developers)
+
+```text
+lora-taghelper.py        Entry point
+core/                    Logic with no Qt dependency
+  dataset.py             Loads images and captions (DatasetModel / ImageItem)
+  tag_parser.py          Parses and writes tags, strips weights
+  tag_cleaner.py         Automatic cleanup, check-tag counting and deletion, tag addition
+  tag_sorter.py          Sorting and categorization
+  tag_dictionary.py      JSON dictionary loading, normalization, sort keys
+  dictionary_io.py       Dictionary backups and saving through a temporary file
+  dictionary_merger.py   Dictionary merging and conflict detection
+  tag_quality_checker.py Statistics and problem detection
+  tag_suggester.py       Autocomplete candidates
+  config_manager.py      Settings and dictionary cache
+  backup_manager.py      Saving, backups, restore, undo
+  history_manager.py     Deletion history
+  ai_assist/             AI tag completion
+    service.py           Single entry point that ties the parts together (AIAssistService)
+    assistant.py         Builds requests, handles caching and retries
+    prompt.py            Instructions and the state that is sent
+    validator.py         Parses responses and checks them against the dictionary
+    booru_dictionary.py  Danbooru dictionary (lookup, translations, reverse search, spelling correction)
+    categories.py        CategoryMap (shares tab 3's categories)
+    tag_format.py        Converts between Danbooru form and the dataset's notation
+    session_store.py     Saves conversation state
+    settings.py          AISettings, API keys, migration of old settings
+    llm/                 gemini / openai_compat / usage (usage tracking and cache)
+ui/                      PySide6 screens
+  main_window.py         Tab layout, menus, save and load flow, waiting on exit
+  views/                 One view per tab (including ai_assist_view.py and ai_assist_settings.py)
+  widgets/               Thumbnail grid, dictionary editor, candidate panel, autocomplete fields
+  workers.py             Shared background-task helpers (FunctionWorker / start_worker)
+  thumbnails.py          Shared thumbnail cache
+  style.py               Theme and label styles
+tools/                   Dictionary build scripts (fetching from Danbooru, generating dictionaries)
+tests/                   unittest
+```
+
+**Conventions:**
+- Keep `core/` free of Qt dependencies.
+- Run heavy work on a background thread with `start_worker`.
+  - Connect worker signals to **bound methods** of a QObject. A lambda or plain function connected there runs on the worker thread.
+
+---
+
+## 10. Tests
+
+```bash
+python -m unittest discover -s tests -t .
+```
+
+- UI tests are skipped when PySide6 is not installed.
+- AI tests are skipped when pydantic or rapidfuzz is not installed.
+- To run without a display, set `QT_QPA_PLATFORM=offscreen`.
+- With all dependencies installed, 223 tests pass.
+- The AI tests use a fake LLM. They never connect to a real API.
+
+---
+
+## 11. Known limitations and open issues
+
+These are tracked in GitHub Issues.
+
+| Issue | Topic |
+|---|---|
+| #1 | Move the code that rewrites tags into a service, and sort out the different matching rules |
+| #2 | Share one helper for recording undo steps |
+| #3 | Rework how views are told to refresh, generalizing "refresh when shown" |
+| #4 | Split the large files: tag cleansing, settings, main window, and the AI tag completion view |
+| #5 | Use CategoryMap for all categorization in tag cleansing |
+| #6 | Unify thumbnail loading and reconsider the Pillow dependency |
+| #7 | Merge the tag normalization implementations |
+| #8 | Verify AI tag completion against the real Gemini and OpenAI-compatible APIs |
+
+**Other limitations:**
+- Changes made in an external editor are not detected automatically. Use "Reload from disk".
+- Images in subfolders are not loaded.
+- If a save fails partway, the files already written stay written. To undo them, restore from the backup.

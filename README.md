@@ -1,88 +1,67 @@
 # LoRA-TagHelper
 
-LoRA学習用画像のキャプション（.txt）に記載されたタグを整理・クレンジングするためのデスクトップ支援ツールです。
+**English** | [日本語](#日本語)
 
-自動生成されたタグを「**問答無用の削除タグ**」と「**削除前要チェックタグ**」の2つに分類し、安全かつ最短操作で整理できます。
+A desktop tool for organizing and cleaning up the tags in the captions (`.txt`) of LoRA training images.
 
----
+## Features
 
-## 主な機能と特徴
+- **Automatic removal of unwanted tags:** Registered tags, such as quality tags, are removed automatically when a folder is loaded (exact matches only).
+- **Review before removing:** Decide whether to keep or remove tags such as composition and pose while viewing the matching images.
+- **Tag sorting:** Sorts tags in the order subject → appearance → outfit → expression → action → background. The order can be adjusted in a JSON dictionary.
+- **Tag copy:** Pick tags such as outfit tags from one image and add them to other images at once.
+- **Dataset-wide review:** Compare tags between images and find spelling variants, contradictions and tags that are not in the dictionary.
+- **🤖 AI tag completion:** From a sentence such as "studying in a classroom", AI suggests missing Danbooru tags. Supports Gemini and OpenAI-compatible APIs (including local LLMs).
+- **Safe saving:** Files do not change until you press Save. A backup is made automatically before saving, so you can always restore the originals. `Ctrl+Z` undoes changes.
 
-1. **問答無用の削除タグ（自動削除）**
-   - 画質タグ（masterpiece, best quality 等）など、無条件で削除したいタグを登録。
-   - フォルダ読込時に確認なしで自動削除（完全一致のみ、部分一致誤削除なし）。
-2. **削除前要チェックタグ（確認後削除）**
-   - 構図・背景・ポーズタグ（1girl, solo, smile, white background 等）など、画像内容を見ながら残すか消すか判断したいタグを登録。
-   - タグごとに該当画像数を集計し、サムネイル一覧で直感的に確認。
-   - 「全該当画像から削除」「確認済み画像だけ削除」「保留」の柔軟な操作。未確認画像が残っている場合は警告ダイアログを表示。
-3. **選択画像へのタグ追加 & 複数選択機能**
-   - サムネイル一覧で画像を選択（「☑ 全選択」「☐ 全解除」ボタン、個別チェックボックス）。
-   - 「➕ 追加タグ」フォームから、選択した画像群へカンマ区切りで新しいタグを一括追加（重複自動防止、Undo対応）。
-4. **高速サムネイルグリッド & 画像拡大・キャプション直接編集**
-   - サムネイル一覧から画像をクリックで選択、ダブルクリックまたは 🔍 で大画面拡大表示。
-   - キャプションテキストの直接編集、重複タグのワンクリック整理。
-5. **差分（Diff）プレビュー & 安全な保存**
-   - ユーザーが「確定して保存」ボタンを押すまで元の `.txt` は一切変更されません。
-   - 変更前後のキャプションをハイライト差分表示（追加タグは緑、削除タグは赤）。
-   - 保存直前にタイムスタンプ付きの自動バックアップを作成（いつでもワンクリックで復元可能）。
-   - `.txt` がない画像には勝手にファイルを生成しません。
-6. **Undo & 履歴管理**
-   - 直前の一括変更・タグ追加・タグ編集を `Ctrl+Z` で取り消し可能。
-   - 削除したタグの履歴（ファイル名、削除タグ、削除前キャプション、日時、確認状態）を永続化し、後から検索・確認可能。
-7. **設定・タグリストの優先順位**
-   - 同じタグが双方のリストに登録された場合、設定画面で警告を表示し、「問答無用の削除タグ」が最優先されます。
-8. **🤖 AIタグ補完（タグクレンジング）**
-   - 「教室で勉強している」のような自然文から、不足しているDanbooruタグをAIが提案。チェックした候補を追加、AIからの質問には「はい／いいえ」で回答（APIは呼ばない）。
-   - AIはタグを追加するだけで既存タグは変更しません。出力は辞書で検証し、存在しないタグは補正または除外。
-   - Gemini（無料枠）または OpenAI互換API（Ollama などのローカルLLMを含む）に対応。APIキーは Windows の資格情報マネージャーに保存。
-   - トークン節約のため、会話の全文ではなく状態だけを短い形式で送信。画像は指示したときだけ縮小して送信。
-   - 設定方法と使い方は [利用マニュアル](docs/manual/USER_MANUAL.md) を参照。
+Information is sent outside your computer only when you use AI tag completion.
+
+## Getting started (Windows)
+
+Python 3.10 or later is required.
+
+1. Run `setup.bat` (the first time, and after each update).
+2. Start the tool with `start.bat`.
+
+For other operating systems and the dictionary files to prepare first, see the user manual.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [User manual](docs/manual/USER_MANUAL.en.md) | From installation to using each screen, settings and troubleshooting |
+| [Specification](docs/manual/SPECIFICATION.en.md) | Behavior rules, file formats, settings, structure and tests |
 
 ---
 
-## 起動方法
+## 日本語
 
-### Windowsの場合
-初回のみ `setup.bat` を実行して、プロジェクト専用の `.venv` と必要なパッケージを準備します。セットアップ後は `start.bat` をダブルクリックして起動します。Python 3.10 以降と、セットアップ時のインターネット接続が必要です。
+LoRA 学習用画像のキャプション（`.txt`）に書かれたタグを、整理・クレンジングするためのデスクトップツールです。
 
-### コマンドラインから起動する場合
-```bash
-setup.bat
-start.bat
-```
+### 主な機能
 
-手動で環境を準備する場合は次のコマンドを実行します。
-```bash
-python -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-.venv\Scripts\python.exe lora-taghelper.py
-```
+- **不要なタグの自動削除:** 画質タグなど、登録したタグをフォルダの読み込み時に自動で消します（完全一致のみ）。
+- **確認してから削除:** 構図やポーズなどのタグを、該当する画像を見ながら残すか消すか決められます。
+- **タグの並べ替え:** 被写体 → 外見 → 衣装 → 表情 → 動作 → 背景の順に整列します。並び順は JSON 辞書で調整できます。
+- **タグのコピー:** 1枚の画像から衣装などのタグを選び、ほかの画像へまとめて追加します。
+- **全体の見直し:** 画像同士のタグを比べたり、表記ゆれ・矛盾・辞書にないタグを洗い出したりできます。
+- **🤖 AIタグ補完:** 「教室で勉強している」のような文章から、足りない Danbooru タグを AI が提案します。Gemini と OpenAI 互換 API（ローカル LLM を含む）に対応しています。
+- **安全な保存:** 保存ボタンを押すまでファイルは変わりません。保存の前に自動でバックアップを作り、いつでも元に戻せます。`Ctrl+Z` で取り消しもできます。
 
-Windows以外では、仮想環境を有効化してから次のコマンドで起動します。
-```bash
-python -m pip install -r requirements.txt
-python lora-taghelper.py [対象フォルダパス]
-```
+外部に情報を送るのは、AIタグ補完を使ったときだけです。
 
----
+### はじめ方（Windows）
 
-## 画面構成と操作フロー
+Python 3.10 以降が必要です。
 
-1. **📂 1. データセット選択**:
-   - 画像フォルダを選択（またはドラッグ＆ドロップ）。
-   - 「自動整理を実行して確認画面へ進む」をクリック。
-2. **🏷️ 2. タグ整理・削除前確認**:
-   - 左側で要チェックタグを選択。
-   - 右側で該当画像サムネイルを確認し、必要に応じて「確認済」をチェック。
-   - 「全該当画像から削除」または「確認済画像だけ削除」を実行。
-3. **📋 3. タグソート・保存**:
-   - 変更対象ファイルと差分を確認。
-   - 「確定して保存」をクリックして `.txt` を更新。
-4. **🔁 4. タグコピペ・保存**:
-   - コピー元画像からカテゴリを選び、コピー対象タグを確認欄で編集（不要タグの削除・タグの追加）してから、複数画像へ追加。
-   - 既存タグは残し、重複するタグは追加しません。変更はUndoでき、保存前に差分を確認できます。
-   - 設定した外部エディタでデータセットを開き、編集後は「ディスクから再読み込み」で最新のキャプションを取り込めます。
-5. **📜 5. 削除履歴**:
-   - 過去に削除したタグや画像ごとの履歴を閲覧・検索。
-6. **⚙️ 6. 設定**:
-   - 2種類のタグリストを編集・追加・削除・インポート/エクスポート。
+1. `setup.bat` を実行します（最初の1回と、アップデートの後）。
+2. `start.bat` で起動します。
+
+ほかの OS での起動方法や、最初に用意しておく辞書ファイルについては、利用マニュアルを参照してください。
+
+### ドキュメント
+
+| 文書 | 内容 |
+|---|---|
+| [利用マニュアル](docs/manual/USER_MANUAL.ja.md) | インストールから各画面の使い方、設定、困ったときの対処まで |
+| [仕様書](docs/manual/SPECIFICATION.ja.md) | 動作の規則、ファイル形式、設定項目、構成、テスト |

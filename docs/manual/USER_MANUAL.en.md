@@ -1,0 +1,556 @@
+# LoRA-TagHelper User Manual
+
+English | [日本語](USER_MANUAL.ja.md)
+
+This manual explains how to use LoRA-TagHelper, starting from installation.
+
+- For file formats and internal rules, see the [specification](SPECIFICATION.en.md).
+- The app's UI is in Japanese. Screen and button names are given here as English translations, with the Japanese label in parentheses the first time they appear, so you can find them on screen.
+
+---
+
+## Contents
+
+1. [Introduction](#1-introduction)
+2. [Installation and launch](#2-installation-and-launch)
+3. [Screen layout and workflow](#3-screen-layout-and-workflow)
+4. [Tab 1: Dataset](#4-tab-1-dataset)
+5. [Tab 2: Tag review](#5-tab-2-tag-review)
+6. [Tab 3: Sort & save](#6-tab-3-sort--save)
+7. [Tab 4: Tag copy & save](#7-tab-4-tag-copy--save)
+8. [Tab 5: Deletion history](#8-tab-5-deletion-history)
+9. [Tab 6: Tag cleansing](#9-tab-6-tag-cleansing)
+10. [Tag input assistance (autocomplete)](#10-tag-input-assistance-autocomplete)
+11. [Tab 7: Settings](#11-tab-7-settings)
+12. [How the dictionary works (advanced)](#12-how-the-dictionary-works-advanced)
+13. [Troubleshooting](#13-troubleshooting)
+
+---
+
+## 1. Introduction
+
+LoRA-TagHelper is a tool for cleaning up the tags in a LoRA training dataset. A dataset is a folder of images, each with a caption `.txt` of the same name.
+
+### What you can do
+
+- Remove unwanted tags, such as quality tags, automatically on load (**always-delete tags**)
+- Decide whether to keep or remove tags such as composition and pose while looking at the images (**check-before-delete tags**)
+- Sort tags by category: subject → appearance → attire → expression → action → scene
+- Copy a set of tags, such as an outfit, from one image to many others
+- Compare and audit tags across the whole dataset to find notation variants and contradictions
+- Have an AI suggest missing tags from a short description such as "studying in a classroom" (**AI tag completion**)
+
+### Built-in safety
+
+- **Files do not change until you save.** All edits happen inside the app. A `.txt` is rewritten only when you press a save button.
+- **A backup is always made before saving.** Even after saving, you can go back from "📜 5. Deletion history".
+- **`Ctrl+Z` undoes changes.** You can go back up to 30 steps.
+- **Normal features run entirely on your computer.** Data is sent outside only when you use AI tag completion.
+
+---
+
+## 2. Installation and launch
+
+### Requirements
+
+- Windows (other operating systems can run the app through Python)
+- Python 3.10 or later
+- An internet connection (for the first setup only)
+
+### On Windows
+
+1. Double-click `setup.bat` in the folder (first time only).
+   - It creates a Python environment for the app (`.venv`) and installs the required libraries.
+   - Setup is done when "Setup completed." appears.
+2. Double-click `start.bat` to launch the app.
+
+> **After updating the app, run `setup.bat` again.** New features may need new libraries.
+
+### Manual launch
+
+```bash
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe lora-taghelper.py
+```
+
+On other operating systems, activate the virtual environment and run `python lora-taghelper.py [folder]`. If you give a folder, it is loaded at startup.
+
+### Files worth preparing first
+
+| File | Used by | Where to set it |
+|---|---|---|
+| A Danbooru tag CSV (for example `danbooru-machine-jp.csv`) | Tag input assistance, statistics & checks, AI tag completion | Tab 7, "🔤 Autocomplete dictionary" (オートコンプリート辞書) |
+| A JSON dictionary (recommended: `output/tag_dictionary_refined.json`) | Tag sorting (categories) | Tab 7, "🏷️ Tag sorting & dictionary" (タグ自動整列・辞書設定) |
+
+You can get a CSV from sources such as [booru-japanese-tag](https://github.com/boorutan/booru-japanese-tag). The app does not include one.
+
+---
+
+## 3. Screen layout and workflow
+
+The seven tabs along the top are meant to be worked through from left to right.
+
+```text
+[📂 1. Dataset] → [🏷️ 2. Tag review] → [📋 3. Sort & save] → [🔁 4. Tag copy & save]
+→ [📜 5. Deletion history] → [🧹 6. Tag cleansing] → [⚙️ 7. Settings]
+```
+
+Japanese tab names: データセット選択 / タグ整理・削除前確認 / タグソート・保存 / タグコピペ・保存 / 削除履歴 / タグクレンジング / 設定.
+
+### Basic workflow
+
+1. In **tab 1**, load a folder. Unwanted tags are removed automatically and you move to tab 2.
+2. In **tab 2**, decide for each check-before-delete tag whether to remove it, while looking at the images.
+3. In **tab 3**, sort the tags, review the changes and press "💾 Confirm and save".
+
+As needed, copy tags in tab 4 or review the whole dataset in tab 6.
+
+### Menus
+
+| Menu | Item | Shortcut |
+|---|---|---|
+| File (ファイル) | 📂 Open folder... | `Ctrl+O` |
+| File | 💾 Sort & save... (goes to tab 3) | `Ctrl+S` |
+| File | Exit (終了) | — |
+| Edit (編集) | ↩️ Undo the last change | `Ctrl+Z` |
+| Edit | 🔄 Deduplicate tags in all images | — |
+| Tools (ツール) | ⏪ Restore from a backup... | — |
+
+The status bar at the bottom shows the number of images, how many have a `.txt`, the number of unsaved changes, and whether undo is available.
+
+---
+
+## 4. Tab 1: Dataset
+
+### Loading a folder
+
+Choose the folder that holds your images and `.txt` files in any of these ways.
+
+- Press "📂 Select folder..." (フォルダを選択...)
+- Drag and drop the folder onto the window
+- Pick it from "Recent folders" (最近開いたフォルダ). "Clear history" (履歴を消去) empties that list
+
+The app reads `.png` `.jpg` `.jpeg` `.webp` `.bmp` `.gif` images. It does not look inside subfolders.
+
+### What happens automatically on load
+
+1. **Weight removal:** training weight syntax such as `(tag:1.2)` or `((tag))` is turned back into plain tags.
+2. **Empty `.txt` creation:** an empty `.txt` is created for each image that has none.
+   - The existing `.txt` files are backed up first.
+   - Existing `.txt` files are not changed.
+   - You can use the empty files as targets for pasting tags in tab 4.
+3. **Automatic cleanup:** always-delete tags are removed, check-before-delete tags are counted, and you move to tab 2.
+
+If automatic cleanup on load is turned off, press "🚀 Run automatic cleanup and go to review ▶" (自動整理を実行して確認画面へ進む).
+
+### Dataset summary
+
+Shows the selected folder, the total number of images, and how many have a `.txt` and how many do not.
+
+---
+
+## 5. Tab 2: Tag review
+
+Here you clean up, while looking at the images, the elements you do not want trained and the tags you want removed from only some images. Examples are `swimsuit` when training a swimsuit, or a pose tag that only some images have.
+
+### Layout
+
+| Area | Contents |
+|---|---|
+| Left | The list of check-before-delete tags: tag name, matching images, confirmed, unconfirmed, status |
+| Lower left | Action buttons for the selected tag |
+| Upper right | Thumbnails of the images that have the tag |
+| Middle right | The ➕ "Add tags" (追加タグ) field |
+| Lower right | Caption editor for the selected image |
+
+### Cleaning up a tag
+
+1. Select a tag on the left, for example `bikini`. The images that have it appear on the right.
+2. Check the images, and tick "Confirmed" (確認済) on each card you have reviewed. The card turns green.
+   - "Mark all images with this tag as confirmed" and "Mark all images as unconfirmed" switch them in bulk.
+3. Choose an action.
+
+| Button | Behavior |
+|---|---|
+| "Delete from all matching images" (全該当画像から削除) | Removes the tag from every image that has it. If unconfirmed images remain, you are asked to confirm |
+| "Delete from confirmed images only" (確認済画像だけ削除) | Removes the tag only from images marked "Confirmed". Unconfirmed images keep it |
+| "Keep (do not delete)" (保留) | Does nothing |
+
+- Only tags whose name matches exactly are removed. Removing `hat` leaves `red hat` in place.
+- Removed tags are recorded in "📜 5. Deletion history".
+
+### Viewing images large and editing captions
+
+- Double-click an image, or press 🔍 on its card, to open a large view.
+- Use "◀ Previous image" and "Next image ▶" to page through the images and edit each caption directly.
+- "🔄 Deduplicate tags" (重複タグを整理) merges tags that appear twice.
+- "Mark this image as confirmed" sets the confirmed flag.
+
+### Adding tags to the selected images
+
+1. Select images by ticking "Select" (選択) on their cards. "☑ Select all" and "☐ Clear all" also work.
+2. Type tags into "➕ Add tags" and press "Add to selected images" (選択した画像に追加).
+   - Separate several tags with commas to add them at once.
+   - Tags an image already has are not added again.
+
+---
+
+## 6. Tab 3: Sort & save
+
+Sort the tags into an order that suits training, review the changes and save them to `.txt`.
+
+### Layout
+
+| Area | Contents |
+|---|---|
+| Top | The number of fixed leading tags, "↕ Sort tags" (タグを整列), "💾 Confirm and save (update txt)" (確定して保存) |
+| Category bar | The order of the top-level categories. "↑", "↓" and "Default order" (初期順) change it |
+| Left | The file list: original tag count, new tag count, whether it changed |
+| Right | The selected image's thumbnail, the caption diff, "✏ Edit dictionary" (辞書を編集) |
+
+The diff uses these marks.
+
+- **Red background with strike-through:** removed tags
+- **Green background:** added tags
+- **Yellow outline:** tags in the category selected on the category bar
+
+### Recommended steps
+
+1. Set **fixed leading tags** if needed. This is how many tags at the start stay put, from 0 to 20. For example, set `1` if the first tag is your trigger word.
+2. Press "↕ Sort tags".
+3. Select an image on the left and check the order in the diff on the right.
+4. If a tag is in the wrong category, press "✏ Edit dictionary".
+   - The image's tags are listed.
+   - Choose the right category (for example, change `choker` to `attire`) and press "Save". The JSON dictionary is updated and the change takes effect at once.
+5. When everything looks right, press "💾 Confirm and save (update txt)".
+   - All `.txt` files are backed up before saving.
+   - Only the `.txt` files of changed images are written.
+
+---
+
+## 7. Tab 4: Tag copy & save
+
+Use this with a series of images that share an outfit or character, when you want to give the other images the same outfit tags as one image.
+
+### Steps
+
+1. **Source (left):** select one reference image.
+   - Its tags are shown with a count per category, for example `attire (6)`.
+2. Tick the categories you want to copy. "Select all" and "Clear all" also work.
+3. Check the "Tags to copy" (コピー対象タグ) field.
+   - You can edit it directly as comma-separated text: remove tags you do not want, or add new ones.
+   - After 3 or more characters, dictionary suggestions appear.
+4. Press "Copy edited tags" (編集したタグをコピー).
+5. **Targets (right):** select the images to tag. Hold `Ctrl` or `Shift` while clicking to select several.
+6. Press "Add tags to selected images" (選択画像へタグを追加).
+
+**How it behaves:**
+- Tags the target images already have are kept.
+- Of the copied tags, only those not already present are appended.
+- Images that received tags are marked with a green row and ✓. The mark clears when you save.
+- If you edit the tag field after copying, press "Copy edited tags" again.
+
+### Saving and the external editor
+
+- "💾 Save changes to txt" (変更をtxtへ保存) makes a backup, then saves.
+- "Open folder in external editor" (外部エディタでフォルダを開く) opens the dataset folder in the tool you configured, such as BooruDatasetTagManager.
+  - If you have unsaved changes, you are asked to confirm, because the external editor only sees saved files.
+- After saving in the external editor, press "Reload from disk" (ディスクから再読み込み) to bring in the latest content.
+  - This discards unsaved changes, so you are asked to confirm.
+
+---
+
+## 8. Tab 5: Deletion history
+
+See when, in which dataset, and which tags were removed, and go back to a backup if needed.
+
+| Area | Contents |
+|---|---|
+| Projects (プロジェクト) | The dataset folders you have worked on |
+| Restore points (復元ポイント) | The backups of the selected project, with the save time and the number of `.txt` files |
+| Deletion history / Summary by tag (削除履歴 / タグ別まとめ) | The records of removed tags. Filter with "Tag:" and "File:" ("Clear", "Refresh") |
+
+### Going back
+
+1. Select a restore point and press "Restore to the selected point" (選択したポイントへ復元).
+2. All `.txt` files return to that point.
+   - The current state is backed up first, so a mistaken restore can be reversed.
+   - Restoring clears the undo history.
+
+You can do the same from the menu: Tools → "⏪ Restore from a backup...".
+
+---
+
+## 9. Tab 6: Tag cleansing
+
+This tab is for reviewing the tags of the whole dataset. It has three sub-tabs.
+
+Every change made here is unsaved, and `Ctrl+Z` undoes it. To write to the files, save from tab 3 or tab 4. The AI tag completion view also has its own save button.
+
+### 9.1 🖼️ Image comparison (画像比較)
+
+Compare the tags of several images side by side, and add or remove tags in bulk.
+
+- Tick the images you want to compare in the list on the left.
+  - With one image, its tag list is shown.
+  - With several, the tags they all share and the tags only some have are shown by category, along with which images have each tag.
+- "Compare category" (比較カテゴリ) narrows the view, for example to background only or pose only. It starts at "All categories". The categories are the same top-level categories as tab 3.
+- Use "Filter by file name" and "← Previous" / "Next →" to find images while selecting (80 per page).
+  - "Select all shown" and "Clear selection" also work.
+- **Add tags:** type tags in the field and press "Add to selected images". They are added to every selected image.
+- **Remove tags:** select tag rows in the comparison table (several are allowed) and press "Remove selected tags from images".
+  - Tags shared by every image cannot be removed here.
+- **Fix categories:** select tag rows and press "Edit shown tags in dictionary". The same dictionary editor as tab 3 opens.
+  - With no row selected, all shown tags are included.
+- Double-click a thumbnail to open the same detail view as tab 2.
+
+### 9.2 📊 Statistics & checks (集計・確認)
+
+Problems across the whole dataset are gathered into one list.
+
+| Item | Contents |
+|---|---|
+| Tag frequency | How many images have each tag |
+| Isolated tags | Tags that only one image has |
+| Images with few tags | Images with few tags, or none |
+| Notation variants | Tags written both with underscores and spaces, such as `long_hair` and `long hair` |
+| Contradictions | Tags that should not appear together, such as `long hair` and `short hair` |
+| Not in the CSV | Tags missing from the Danbooru tag CSV (possible typos) |
+| Not in the dictionary | Tags the JSON dictionary does not categorize |
+
+Selecting an entry shows the matching images, the reason and suggested fixes. You can act right there:
+
+- "Replace tag"
+- "Remove tag"
+- "Categorize in dictionary editor"
+- "Open selected image"
+
+### 9.3 🤖 AI tag completion (AIタグ補完)
+
+Describe the scene in words, and the AI suggests the Danbooru tags that are missing.
+
+**Before you start (in tab 7):**
+- Set the Danbooru tag CSV in "🔤 Autocomplete dictionary".
+- Set the provider and API key in "🤖 AI tag completion" ([11.4](#114--ai-tag-completion)).
+
+**How to use it:**
+1. Select an image in the list on the left, type something like "cooking in a kitchen" and press `Enter` (or "Send").
+2. In the candidate list, tick the tags you want and press "Add checked tags (Ctrl+Enter)".
+   - Confident candidates are ticked from the start.
+   - Double-click a candidate or use `Alt+1` to `Alt+9` to toggle it.
+3. If the AI asks a question, for example "Is the character sitting?", answer "Yes", "No" or "Skip".
+   - The tags that match your answer are added. Nothing is sent to the AI at this point.
+4. For images of the same scene, hold `Ctrl` or `Shift` and click to select several, then add shared tags such as the background to all of them at once.
+5. Added tags appear in "Added tags (unsaved)" at the lower right.
+   - To take one back, select it and press "Remove selected tags (Delete)".
+   - Write them with "💾 Save to txt (after backup)" or with the save in tab 3.
+
+**Good to know:**
+- **Existing tags are never changed.** The AI only adds tags. The tags under "Original tags (the AI does not change them)" cannot be removed here.
+- **The AI's answers are checked against the dictionary.** Tags not in the dictionary are corrected to a close spelling or dropped. Meta tags and always-delete tags are never suggested.
+- **Notation follows your dataset.** The app detects whether your captions use spaces or underscores, and adds tags in the same style.
+- **You can narrow what the AI suggests.** Use the "Focus categories" buttons. For example, pick background when adding to many images at once, and expression when working image by image. The choice is saved separately for multi-image and single-image work.
+- **Images are sent only when you ask.** Only when "📷 Attach image" is on and you send, the current image is shrunk and sent. The toggle turns itself off afterwards.
+- **You can pick up where you left off.** Rejected candidates, answered questions and the chat log are saved in `.lora_taghelper_ai/` inside the dataset folder. After closing the app, you can continue next time.
+- **Traffic is kept low.**
+  - Instead of the whole conversation, only the needed information, such as the current tags and rejected candidates, is sent.
+  - Sending the same request again reuses the earlier answer.
+  - If a per-minute or per-day limit would be exceeded, the app stops before sending.
+
+---
+
+## 10. Tag input assistance (autocomplete)
+
+The tag input fields in tabs 2, 4, 6 and 7 show tag suggestions.
+
+**Setup:**
+- In tab 7, "🔤 Autocomplete dictionary", press "Select CSV..." and choose a Danbooru tag CSV.
+  - Column 1 is read as the tag name and column 2 as the translation. The translation column is optional.
+  - Any file name or language is fine.
+- If none is selected, `output/danbooru-machine-jp.csv` is used. "Reset to default" (標準に戻す) returns to that.
+
+**How to use it:**
+1. Type 3 or more characters, for example `whi`, and suggestions appear.
+   - Each shows the tag and its translation, such as `white shirt — 白いシャツ`. Up to 12 are shown.
+2. Choose with `↓` / `↑` and confirm with `Tab` or `Enter`.
+   - Pressing `Enter` without choosing takes the top suggestion.
+3. Confirming adds `, ` after the tag, so you can go straight on to the next one, for example `ple` → `pleated skirt`.
+4. Press `Esc` or click outside the field to close the suggestions.
+
+---
+
+## 11. Tab 7: Settings
+
+Settings have four sub-tabs. After changing anything, press "💾 Save settings" (設定を保存).
+
+### 11.1 🗑️ Auto-delete / check tags (自動削除・要チェックタグ)
+
+**1. Always-delete tags (removed without asking)**
+
+Tags removed immediately, without confirmation, when a folder is loaded.
+
+- Example: quality tags (`masterpiece`, `best quality`, `high quality`)
+- Example: noise tags (`monochrome`, `greyscale`, `watermark`, `signature`)
+- Example: person-count tags for a LoRA with a fixed number of people (`1girl`, `solo`, only if needed)
+
+**2. Check-before-delete tags (handled after review)**
+
+Tags listed in tab 2, so you can look at the images before deciding whether to remove them.
+
+- Example: clothing and accessories (`glasses`, `hat`, `jacket`, `socks`, `shoes`)
+- Example: pose and composition (`sitting`, `standing`, `close-up`)
+- Example: character-specific features (`ribbon`, `hair ornament`, `cat ears`)
+
+**Editing the lists:**
+- Type a tag and press "➕ Add". Separate tags with commas to add several at once.
+- "✏️ Edit", "🗑️ Delete" and "Clear all" change the list.
+- "📂 Load from txt" and "💾 Save to txt" exchange the list with a text file.
+- If the same tag is in both lists, **the always-delete list wins**, and a yellow warning appears at the top of the screen.
+
+### 11.2 🏷️ Tag sorting & dictionary (タグ自動整列・辞書設定)
+
+Controls how tab 3 sorts tags.
+
+**Basic sort settings**
+- **Default number of fixed leading tags:** the starting value of "fixed leading tags" in tab 3 (initially `1`).
+- "🔄 Reset to default order" returns the category order to its initial state.
+
+**Explicit tag positions**
+
+Puts specific tags at a fixed position (counted from 1), regardless of the category order. Write one per line as `tag = position`.
+
+```text
+# Example: trigger word first, swimsuit fifth
+my_character_trigger = 1
+swimsuit = 5
+```
+
+**JSON dictionary in use**
+
+- The recommended file is `output/tag_dictionary_refined.json`. It is based on Danbooru Wiki categories and covers about 2,900 common tags with refined subcategories (clothes, head, outerwear, underwear, shoes and so on).
+- "Select JSON...": choose a dictionary file. When it loads, the number of categories and tags is shown in green.
+- "Create new dictionary...": creates an empty dictionary template.
+- "Merge updates from another JSON...": brings the contents of another dictionary into the current one.
+  - The current dictionary is backed up to `.lora_taghelper_backups` first.
+  - New categories, tags and aliases are added. Existing category definitions and rules stay as they are in the current dictionary.
+  - When the two dictionaries put the same tag in different categories, you choose from a list. The incoming side is selected at first, so switch only the rows you want to keep to "current dictionary". "Prefer incoming for all" and "Prefer current for all" also work.
+- "Clear": stops using the dictionary and goes back to the built-in categories.
+
+**Strict mode**
+
+- Setting: "Send tags not in the JSON dictionary to 'other' (strict mode)". **On** is recommended.
+- **Off:** tags not in the dictionary are still categorized by simple built-in rules (for example, tags containing `shirt` go to attire).
+- **On:** tags not in the dictionary all go to `other` (at the end). The order defined by the dictionary is preserved.
+
+**Category order (sorted top to bottom)**
+
+Use "▲ Up" and "▼ Down" to change the order of the top-level categories. The initial order is:
+
+1. `subject` (number of people, subject)
+2. `appearance` (hair, eyes, face, body)
+3. `attire` (clothing, accessories)
+4. `expression`
+5. `action` (pose, held items)
+6. `scene` (composition, background)
+7. `other` (everything else; always last)
+
+**User custom dictionary**
+
+- When no JSON dictionary is in use, you can assign your own tags, including ones not on Danbooru, to any category.
+- While a JSON dictionary is in use, this section is greyed out. To change categories in the JSON dictionary, use "✏ Edit dictionary" in tab 3.
+
+### 11.3 🔤 Autocomplete dictionary and external editor (オートコンプリート辞書・外部編集エディタ)
+
+- **Autocomplete dictionary:** see [section 10](#10-tag-input-assistance-autocomplete). The CSV chosen here is also used by statistics & checks and by AI tag completion.
+- **External editor:** use "Browse..." to choose the executable (`.exe`) launched from tab 4, such as BooruDatasetTagManager, a text editor or VS Code. The dataset folder is passed to it at launch.
+
+### 11.4 🤖 AI tag completion
+
+Sets up the AI (LLM) used by AI tag completion in tab 6.
+
+| Item | Details |
+|---|---|
+| Provider | "Gemini" (the default, with a free tier) or "OpenAI-compatible" |
+| Gemini | Model (initially `gemini-3.5-flash-lite`), thinking level, API key |
+| OpenAI-compatible | Base URL (`…/v1`), model, API key, JSON mode, and whether the model accepts images. Works with OpenAI, OpenRouter, LM Studio, Ollama, vLLM and others. For an AI running on your own computer (a local LLM), the API key can stay empty |
+| Limits & token saving | Response reuse, temperature, response timeout (seconds), per-minute and per-day limits, max output tokens, number of existing tags sent, number of dictionary hints, max candidates and questions, size of sent images (long side in px) |
+
+- **Where API keys are kept:** not in the settings file, but in Windows Credential Manager. You can also set them with the environment variables `GEMINI_API_KEY` / `OPENAI_API_KEY`.
+- **Free-tier limits:** check the actual values in Google AI Studio and enter them as the per-minute and per-day limits.
+- **Carrying over old settings:** settings from the former "AI check" feature (endpoint, model, API key) are carried over to the "OpenAI-compatible" settings the first time the app starts. The API key is moved to Credential Manager and removed from the settings file.
+- **What is sent:** when you use an external service, your current tags and the text you typed are sent. If you attach an image, a shrunk copy is sent too. Check the terms of the service you use.
+
+---
+
+## 12. How the dictionary works (advanced)
+
+### Two levels: top-level categories and subcategories
+
+The JSON dictionary has two levels: top-level categories, each with subcategories.
+
+```text
+Top-level categories (category_order)
+  └── attire
+        ├── outfit    (uniforms, dresses, swimsuits and other full outfits)
+        ├── headwear  (hats, hairbands, ribbons)
+        ├── neckwear  (ties, chokers)
+        ├── tops      (shirts, blouses, hoodies)
+        ├── bottoms   (skirts, pants)
+        ├── legwear   (socks, thighhighs, tights)
+        └── footwear  (shoes, sneakers, boots)
+```
+
+### Sort order
+
+1. Tags are first grouped by the **order of the top-level categories** (subject → appearance → attire …).
+2. Inside each group, tags are ordered by the **order of the subcategories** (tops → bottoms → legwear → footwear …).
+3. Tags in the same subcategory keep their order from the original caption.
+
+### Editing the dictionary inside the app
+
+"✏ Edit dictionary" in tab 3 lets you change a tag's category on screen and save it, without editing the JSON file by hand. A backup of the dictionary is made before saving.
+
+---
+
+## 13. Troubleshooting
+
+### Q1. I removed tags by mistake. Can I get them back?
+
+**A. Yes, in any of these ways.**
+- For the last action, use `Ctrl+Z` (undo).
+- If you have not saved yet, press "Reload from disk" in tab 4, or open the same folder again in tab 1. This returns to the state on disk.
+- If you have already saved, use a restore point in "📜 5. Deletion history" to return to the state before saving.
+
+### Q2. Tags I changed in an external editor do not show up in the app.
+
+**A. Press "Reload from disk" in tab 4.**
+Changes made in an external editor are not loaded automatically.
+
+### Q3. Sorting does not change the order.
+
+**A. Check these two points.**
+- The tags may already be in category order.
+- If "fixed leading tags" is larger than the total number of tags, every tag is fixed and the order cannot change.
+
+### Q4. No tag suggestions appear.
+
+**A. Check the following.**
+- You have typed 3 or more characters.
+- A CSV is selected in tab 7, "🔤 Autocomplete dictionary", and the file exists.
+
+Without a CSV, only the built-in basic tags are suggested.
+
+### Q5. AI tag completion says the Danbooru tag CSV cannot be found.
+
+**A. Select a CSV in tab 7, "🔤 Autocomplete dictionary".**
+AI tag completion uses this CSV to check the AI's answers.
+
+### Q6. AI tag completion says a limit has been reached and will not send.
+
+**A. The per-minute or per-day limit has been reached.**
+Wait the number of seconds shown, then send again. You can change the limits in tab 7, "🤖 AI tag completion".
+
+---
+
+*LoRA-TagHelper User Manual Version 1.2*
