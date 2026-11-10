@@ -11,8 +11,8 @@ try:  # requirements.txt で入る依存。未導入の環境ではこのファ�
 except ImportError:
     raise unittest.SkipTest("AIタグ補完の依存（pydantic / rapidfuzz）が入っていません")
 
-from tests.helpers import TempDirTestCase
-from core.ai_assist.assistant import Assistant, AssistRequest
+from tests.helpers import PNG_GRAY_ALPHA, PNG_RGB, TempDirTestCase, write_png16
+from core.ai_assist.assistant import Assistant, AssistRequest, prepare_image
 from core.ai_assist.booru_dictionary import DictConfig, TagDictionary, normalize_tag
 from core.ai_assist.categories import UNCATEGORIZED, CategoryMap
 from core.ai_assist.coverage import missing_categories
@@ -225,6 +225,54 @@ class ValidatorTest(unittest.TestCase):
 
 
 # ---------------------------------------------------------------- アシスタント
+class PrepareImageTest(TempDirTestCase):
+    """AI に送る画像（Issue #9: 16ビットのグレースケールが真っ白にならないこと）."""
+
+    BRIGHT, DARK = 200 * 257, 60 * 257  # 16ビットで 200 / 60 の濃さ
+
+    def pixels(self, path):
+        import io
+
+        from PIL import Image
+
+        with Image.open(io.BytesIO(prepare_image(path))) as image:
+            self.assertEqual(image.format, "JPEG")
+            self.assertEqual(image.mode, "RGB")
+            return image.getpixel((10, 10)), image.getpixel((image.width - 10, 10))
+
+    def assert_levels(self, pixels):
+        (left, right) = pixels
+        for value in left:
+            self.assertAlmostEqual(value, 200, delta=3)
+        for value in right:
+            self.assertAlmostEqual(value, 60, delta=3)
+
+    def half(self, x, bright, dark):
+        return bright if x < 50 else dark
+
+    def test_grayscale16_keeps_levels(self):
+        path = write_png16(self.tmp / "g16.png", 100, 20, lambda x, y: (self.half(x, self.BRIGHT, self.DARK),))
+        self.assert_levels(self.pixels(path))
+
+    def test_other_16bit_png_modes_are_unchanged(self):
+        rgb = write_png16(self.tmp / "rgb48.png", 100, 20,
+                          lambda x, y: (self.half(x, self.BRIGHT, self.DARK),) * 3, PNG_RGB)
+        self.assert_levels(self.pixels(rgb))
+        gray_alpha = write_png16(self.tmp / "la16.png", 100, 20,
+                                 lambda x, y: (self.half(x, self.BRIGHT, self.DARK), 65535), PNG_GRAY_ALPHA)
+        self.assert_levels(self.pixels(gray_alpha))
+
+    def test_resized_to_max_side(self):
+        import io
+
+        from PIL import Image
+
+        path = self.tmp / "big.png"
+        Image.new("RGB", (1200, 600), (10, 20, 30)).save(path)
+        with Image.open(io.BytesIO(prepare_image(path, max_side=512))) as image:
+            self.assertEqual(image.size, (512, 256))
+
+
 class AssistantTest(TempDirTestCase):
     def make(self, replies, **settings):
         config = AISettings(**settings)

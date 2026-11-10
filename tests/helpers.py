@@ -4,9 +4,11 @@ All file-system work happens inside a TemporaryDirectory so that the
 repository's own config.json / history.json are never touched.
 """
 
+import struct
 import sys
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -15,6 +17,33 @@ if str(ROOT_DIR) not in sys.path:
 
 # Smallest valid PNG is not needed: the core layer only checks file suffixes.
 DUMMY_IMAGE_BYTES = b"not-a-real-image"
+
+
+PNG_GRAY = 0
+PNG_RGB = 2
+PNG_GRAY_ALPHA = 4
+_PNG_CHANNELS = {PNG_GRAY: 1, PNG_RGB: 3, PNG_GRAY_ALPHA: 2}
+
+
+def write_png16(path, width, height, pixel, color_type=PNG_GRAY):
+    """Write a 16-bit-per-channel PNG without Pillow (Pillow cannot save every 16-bit mode).
+
+    ``pixel(x, y)`` returns a tuple of 0-65535 values, one per channel of ``color_type``.
+    """
+    fmt = ">" + "H" * _PNG_CHANNELS[color_type]
+    raw = b"".join(
+        b"\x00" + b"".join(struct.pack(fmt, *pixel(x, y)) for x in range(width))
+        for y in range(height)
+    )
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    header = struct.pack(">IIBBBBB", width, height, 16, color_type, 0, 0, 0)
+    Path(path).write_bytes(
+        b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+    )
+    return Path(path)
 
 
 class TempDirTestCase(unittest.TestCase):

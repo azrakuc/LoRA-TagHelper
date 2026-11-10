@@ -319,6 +319,7 @@ Problems across the whole dataset are gathered into one list.
 | Contradictions | Tags that should not appear together, such as `long hair` and `short hair` |
 | Not in the CSV | Tags missing from the Danbooru tag CSV (possible typos) |
 | Not in the dictionary | Tags the JSON dictionary does not categorize |
+| 16-bit grayscale images | Images in a format that some training scripts load as plain white (filter "Image format notes", 画像形式の注意). Converting them to 8-bit (ordinary grayscale or RGB) in an image editor is the safe choice |
 
 Selecting an entry shows the matching images, the reason and suggested fixes. You can act right there:
 

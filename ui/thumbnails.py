@@ -31,6 +31,16 @@ def load_scaled_image(path: Union[str, Path], box: int) -> QImage:
     return reader.read()
 
 
+def is_grayscale16(path: Union[str, Path]) -> bool:
+    """16ビットのグレースケール画像（透過なし）なら True。ファイルの先頭だけを読み、デコードしない。
+
+    この形式は Pillow で RGB に変換すると、ほぼ真っ白になる（Issue #9）。Pillow で読み込む
+    学習スクリプトでも同じことが起こり得るため、集計・確認で知らせる。透過ありの16ビット
+    グレースケールや16ビットのカラー画像は、Pillow でも正しく読める。
+    """
+    return QImageReader(str(path)).imageFormat() == QImage.Format_Grayscale16
+
+
 def load_thumbnail_pixmap(path: Union[str, Path], box: int, oversample: int = 1) -> QPixmap:
     """QPixmap that fits in ``box`` x ``box``; a null QPixmap if unreadable.
 
@@ -143,6 +153,7 @@ class ThumbnailPixmapCache(_ThumbnailCache):
 __all__ = [
     "ThumbnailIconCache",
     "ThumbnailPixmapCache",
+    "is_grayscale16",
     "load_scaled_image",
     "load_thumbnail_icon",
     "load_thumbnail_pixmap",

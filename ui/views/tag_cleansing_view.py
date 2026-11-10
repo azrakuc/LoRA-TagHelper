@@ -21,7 +21,7 @@ from core.tag_dictionary import build_category_labels, normalize_tag, tag_sort_k
 from core.default_tag_dict import DEFAULT_GROUP_ORDER
 from core.tag_sorter import TagSorter
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
-from ui.thumbnails import ThumbnailIconCache
+from ui.thumbnails import ThumbnailIconCache, is_grayscale16
 from ui.widgets.thumbnail_grid import ThumbnailGrid
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from ui.views.image_detail_view import ImageDetailDialog
@@ -39,6 +39,15 @@ REASON_NO_CAPTION = "キャプションなし"
 REASON_NO_TAGS = "タグなし画像"
 REASON_FEW_TAGS = "タグ数が少ない画像"
 REASON_FREQUENCY_ONLY = "タグ頻度"
+REASON_GRAYSCALE16 = "16ビットのグレースケール画像"
+
+# 画像の確認項目のうち「タグ数が少ない画像」に入る理由
+REASONS_SPARSE_IMAGE = frozenset({REASON_NO_CAPTION, REASON_NO_TAGS, REASON_FEW_TAGS})
+# 詳細欄に出す補足
+REASON_ADVICE = {
+    REASON_GRAYSCALE16: ("Pillow で読み込む学習スクリプトやAIへの送信では、ほぼ真っ白な画像になることがあります。"
+                         "8ビット（通常のグレースケールやRGB）に変換しておくと安全です。"),
+}
 
 REASONS_OUTSIDE_DICTIONARY = frozenset({
     REASON_OUTSIDE_DICTIONARY_CSV_KNOWN, REASON_OUTSIDE_DICTIONARY_CSV_UNKNOWN,
@@ -56,10 +65,12 @@ REASON_SHORT_LABELS = {
     REASON_NO_TAGS: "タグなし",
     REASON_FEW_TAGS: "タグ数少",
     REASON_FREQUENCY_ONLY: "頻度",
+    REASON_GRAYSCALE16: "16bitグレー",
 }
 
 # 一覧の並び順（小さいほど上）。項目内で最も優先度の高い理由で並べる
 REASON_SORT_PRIORITY = {
+    REASON_GRAYSCALE16: 0,  # 学習データとして壊れて見えるため最優先
     ISSUE_CONTRADICTION: 0,
     ISSUE_SPACING_VARIANT: 1,
     ISSUE_CSV_UNKNOWN: 2,
@@ -78,6 +89,7 @@ FINDING_FILTERS = (
     ("all_tags", "すべてのタグ"),
     ("isolated", "孤立タグ"),
     ("sparse_images", "タグ数が少ない画像"),
+    ("image_format", "画像形式の注意"),
     ("spacing_variant", "表記ゆれ"),
     ("contradiction", "矛盾タグ"),
     ("csv_unknown", "CSV未登録タグ"),
@@ -90,6 +102,8 @@ _FILTER_REQUIRED_REASONS = {
     "contradiction": {ISSUE_CONTRADICTION},
     "csv_unknown": {ISSUE_CSV_UNKNOWN},
     "outside_dictionary": REASONS_OUTSIDE_DICTIONARY,
+    "sparse_images": REASONS_SPARSE_IMAGE,
+    "image_format": {REASON_GRAYSCALE16},
 }
 
 
@@ -99,8 +113,6 @@ def _finding_matches_filter(entry, filter_key) -> bool:
         return reasons != [REASON_FREQUENCY_ONLY]
     if filter_key == "all_tags":
         return entry["kind"] == "tag"
-    if filter_key == "sparse_images":
-        return entry["kind"] == "image"
     required = _FILTER_REQUIRED_REASONS.get(filter_key)
     if required is not None:
         return any(reason in required for reason in reasons)
@@ -127,6 +139,8 @@ class TagCleansingView(QWidget):
         self._compare_page = 0
         self._compare_page_size = 80
         self._findings_dirty = True
+        # 画像パス → ((更新時刻, サイズ), 16ビットのグレースケールか)。ファイルが変われば調べ直す
+        self._grayscale16_cache = {}
         self._init_ui()
 
     def _category_classifier(self):
@@ -570,10 +584,12 @@ class TagCleansingView(QWidget):
                     normalized_items[key].add(str(image.image_path))
                     normalized_variants[key].add(tag)
         isolated_count = sum(1 for paths in normalized_items.values() if len(paths) <= 2)
+        grayscale16_items = [item for item in self.dataset.items if self._is_grayscale16(item)]
         self.stats_summary.setText(
             f"画像 {stats.image_count} 枚　|　ユニークタグ {len(normalized_items)} 種　|　"
             f"孤立タグ {isolated_count} 種　|　タグ数5以下 {len(stats.sparse_images)} 枚　|　"
             f"タグなし {len(stats.empty_images)} 枚"
+            + (f"　|　16bitグレー {len(grayscale16_items)} 枚" if grayscale16_items else "")
             + ("　|　JSON辞書なし（辞書外タグは未判定）"
                if not (self.config_mgr and self.config_mgr.tag_dictionary_available) else "")
         )
@@ -623,11 +639,23 @@ class TagCleansingView(QWidget):
             if not entry["reasons"]:
                 entry["reasons"] = [REASON_FREQUENCY_ONLY]
             findings.append(entry)
+        image_findings = {}
+
+        def image_entry(item):
+            key = str(item.image_path)
+            if key not in image_findings:
+                image_findings[key] = {"kind": "image", "image": item, "tag": item.filename, "category": "画像",
+                                       "count": 1, "tag_count": len(item.current_tags), "reasons": [],
+                                       "candidates": []}
+            return image_findings[key]
+
         for item, tag_count in stats.sparse_images:
             reason = (REASON_NO_CAPTION if not item.has_txt
                       else (REASON_NO_TAGS if tag_count == 0 else REASON_FEW_TAGS))
-            findings.append({"kind": "image", "image": item, "tag": item.filename, "category": "画像",
-                             "count": 1, "tag_count": tag_count, "reasons": [reason], "candidates": []})
+            image_entry(item)["reasons"].append(reason)
+        for item in grayscale16_items:
+            image_entry(item)["reasons"].append(REASON_GRAYSCALE16)
+        findings.extend(image_findings.values())
 
         filter_key = self.finding_filter.currentData()
         visible = [entry for entry in findings if _finding_matches_filter(entry, filter_key)]
@@ -662,6 +690,20 @@ class TagCleansingView(QWidget):
         self._clear_finding_details()
         self._findings_dirty = False
 
+    def _is_grayscale16(self, item):
+        """16ビットのグレースケール画像か（ヘッダーだけを読む。結果はファイルが変わるまで使い回す）。"""
+        path = item.image_path
+        try:
+            stat = path.stat()
+        except OSError:
+            return False
+        signature = (stat.st_mtime_ns, stat.st_size)
+        cached = self._grayscale16_cache.get(str(path))
+        if cached is None or cached[0] != signature:
+            cached = (signature, is_grayscale16(path))
+            self._grayscale16_cache[str(path)] = cached
+        return cached[1]
+
     def _current_finding(self):
         row = self.findings_table.currentRow()
         return self._visible_findings[row] if 0 <= row < len(getattr(self, "_visible_findings", [])) else None
@@ -682,8 +724,10 @@ class TagCleansingView(QWidget):
             self._clear_finding_details(); return
         if entry["kind"] == "image":
             items = [entry["image"]]
+            advice = [REASON_ADVICE[reason] for reason in entry["reasons"] if reason in REASON_ADVICE]
             self.finding_detail.setText(
-                f"{entry['tag']}\n{entry['reasons'][0]}\nタグ数: {entry['tag_count']}"
+                f"{entry['tag']}\n{'、'.join(entry['reasons'])}\nタグ数: {entry['tag_count']}"
+                + "".join(f"\n{text}" for text in advice)
             )
             tag_action = False
         else:

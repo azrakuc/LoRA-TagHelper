@@ -34,12 +34,29 @@ class AssistRequest:
     image: bytes | None = None  # 指示された時のみ（縮小済みJPEG）
 
 
+# Pillow で 16ビットのグレースケール（PNG など）を開いたときのモード
+_HIGH_BIT_GRAY_MODES = {"I;16", "I;16L", "I;16B", "I;16N"}
+
+
+def _to_8bit(im):
+    """16ビットのグレースケール画像を8ビット（L）に縮める。それ以外はそのまま返す.
+
+    Pillow の convert("RGB") は 16ビットの値を 0〜255 で切り捨てるため、そのままでは
+    ほぼ真っ白な画像になる（Issue #9）。値を 256 で割って8ビットにしてから変換する。
+    古い Pillow は 16ビット PNG をモード "I"（32ビット整数）で開くため、値が 255 を
+    超えるときだけ同じように縮める。
+    """
+    if im.mode in _HIGH_BIT_GRAY_MODES or (im.mode == "I" and im.getextrema()[1] > 255):
+        return im.convert("I").point(lambda value: value * (1 / 256)).convert("L")
+    return im
+
+
 def prepare_image(path: str | Path, max_side: int = 512) -> bytes:
     """画像を縮小してJPEG化（トークン節約）."""
     from PIL import Image
 
     with Image.open(path) as im:
-        im = im.convert("RGB")
+        im = _to_8bit(im).convert("RGB")
         im.thumbnail((max_side, max_side))
         buf = io.BytesIO()
         im.save(buf, format="JPEG", quality=85)

@@ -6,7 +6,7 @@ import time
 import unittest
 from pathlib import Path
 
-from tests.helpers import TempDirTestCase
+from tests.helpers import PNG_GRAY_ALPHA, PNG_RGB, TempDirTestCase, write_png16
 
 try:
     import PySide6  # noqa: F401
@@ -23,7 +23,9 @@ if HAS_QT:
     APP = QApplication.instance() or QApplication([])
 
     from ui.dialogs import confirm_with_unsaved_changes, warn_failed_txt_creations
-    from ui.thumbnails import ThumbnailIconCache, ThumbnailPixmapCache, load_scaled_image, load_thumbnail_pixmap
+    from ui.thumbnails import (
+        ThumbnailIconCache, ThumbnailPixmapCache, is_grayscale16, load_scaled_image, load_thumbnail_pixmap,
+    )
     from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
     from ui.widgets.tag_autocomplete_text_edit import TagAutocompleteTextEdit
     from ui.widgets.tag_completion import comma_token_bounds, completion_suffix
@@ -233,6 +235,18 @@ class ThumbnailTest(TempDirTestCase):
         self.assertIs(cache.pixmap(path), pixmap)
         self.assertTrue(cache.pixmap(self.tmp / "missing.png").isNull())
         self.assertEqual(len(cache), 1)
+
+    def test_is_grayscale16(self):
+        gray16 = write_png16(self.tmp / "g16.png", 4, 4, lambda x, y: (30000,))
+        self.assertTrue(is_grayscale16(gray16))
+        # Formats Pillow reads correctly are not flagged.
+        self.assertFalse(is_grayscale16(write_png16(self.tmp / "rgb48.png", 4, 4, lambda x, y: (1, 2, 3), PNG_RGB)))
+        self.assertFalse(is_grayscale16(write_png16(self.tmp / "la16.png", 4, 4, lambda x, y: (1, 2), PNG_GRAY_ALPHA)))
+        self.assertFalse(is_grayscale16(self.make_image("rgb8.png", 4, 4)))
+        self.assertFalse(is_grayscale16(self.tmp / "missing.png"))
+        # Thumbnails show the real levels (Pillow used to show this image white).
+        pixmap = load_thumbnail_pixmap(write_png16(self.tmp / "dark.png", 40, 40, lambda x, y: (60 * 257,)), 20)
+        self.assertEqual(pixmap.toImage().pixelColor(10, 10).red(), 60)
 
     def test_thumbnail_card_uses_shared_loader(self):
         from core.dataset import ImageItem

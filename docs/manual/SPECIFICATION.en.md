@@ -213,6 +213,7 @@ Sorting works as follows (`core/tag_sorter.py`).
 - Contradicting tags on the same image, for example `long hair` with `short hair`, two different person counts, or `smile` with `expressionless`
 - Tags not in the Danbooru CSV
 - Tags not in the JSON dictionary
+- 16-bit grayscale images (without alpha). Converted to RGB with Pillow, this format turns almost white; training scripts that load images with Pillow may see the same, so converting to 8-bit is recommended. Detection reads only the file header (filter "Image format notes")
 
 Selecting an entry lets you replace or delete the tag, categorize it in the dictionary, or open the image details, right there.
 
@@ -253,7 +254,7 @@ From a short description such as "studying in a classroom", the AI suggests the 
   - It checks whether tags use spaces or underscores, and whether parentheses are escaped (`\(`).
 - **Categories match tab 3.** The "Focus categories" buttons narrow which aspects the AI suggests.
   - The selection is saved separately for multi-image mode and single-image mode.
-- **Images are sent only on request.** Only when you turn on "📷 Attach image" and send, the current image is resized (512 px on the long side by default), converted to JPEG and sent. The toggle turns itself off after sending.
+- **Images are sent only on request.** Only when you turn on "📷 Attach image" and send, the current image is resized (512 px on the long side by default), converted to JPEG and sent. The toggle turns itself off after sending. 16-bit grayscale images are reduced to 8-bit first (otherwise they would turn white).
 - **Added tags are unsaved changes.** They show up in the other tabs right away and can be undone.
 
 #### Token saving and limits
