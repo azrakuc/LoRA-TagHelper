@@ -2,10 +2,11 @@ import logging
 import copy
 import json
 from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import Callable, List, Dict, Any, Optional
 
 from .default_tag_dict import DEFAULT_GROUP_ORDER
 from .tag_cleaner import exclude_always_delete_tags
+from .tag_sorter import TagSorter
 from .tag_dictionary import (
     load_tag_dictionary,
     build_custom_tag_dict,
@@ -82,6 +83,8 @@ class ConfigManager:
         # JSON辞書の読み込み結果と派生データのキャッシュ（ファイルの更新を検知して破棄）
         self._dictionary_cache_signature: Optional[tuple] = None
         self._dictionary_cache: Dict[str, Any] = {}
+        # get_sort_category_classifier の結果（判定に使う設定が同じ間は使い回す）
+        self._sort_category_cache: Optional[tuple] = None
         self.load()
 
     def load(self) -> None:
@@ -355,6 +358,35 @@ class ConfigManager:
         if not dictionary:
             return None
         return self._cached_dictionary_value("tag_dict_index", build_tag_dict_index, dictionary)
+
+    def get_sort_category_classifier(self) -> Callable[[str], str]:
+        """タグ → タブ3の整列で入るカテゴリID を返す判定関数。
+
+        TagSorter と同じ判定（JSON辞書 / カスタム辞書 → 組み込み辞書 → ルール推定、
+        legacy_group_map と厳密モードを反映）を使う。カテゴリ順にないカテゴリは、整列でも
+        末尾（other）に並ぶため "other" を返す。
+        """
+        custom_dict = self.get_tag_dictionary_custom_dict()
+        legacy_group_map = self.get_tag_dictionary_legacy_group_map()
+        strict_mode = self.sort_strict_mode
+        order = tuple(self.get_tag_dictionary_group_order())
+        # JSON辞書の派生データはキャッシュ済みの同一オブジェクトなので同一性で比較できる。
+        # 組み込み分類のカスタム辞書は毎回作られるため、内容で比較する。
+        cache = self._sort_category_cache
+        if (cache and (cache[0] is custom_dict or cache[0] == custom_dict)
+                and (cache[1] is legacy_group_map or cache[1] == legacy_group_map)
+                and cache[2] == strict_mode and cache[3] == order):
+            return cache[4]
+
+        classify_group = TagSorter.build_group_classifier(custom_dict, legacy_group_map, strict_mode)
+        known = frozenset(order)
+
+        def classify(tag: str) -> str:
+            group = classify_group(tag)
+            return group if group in known else "other"
+
+        self._sort_category_cache = (custom_dict, legacy_group_map, strict_mode, order, classify)
+        return classify
 
     def get_category_labels(self) -> Dict[str, str]:
         """カテゴリID→表示名。JSON辞書のラベルを優先し、なければ組み込みグループ名。"""

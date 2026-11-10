@@ -18,7 +18,8 @@ from core.tag_quality_checker import (
     parse_dictionary_category_map,
 )
 from core.tag_dictionary import build_category_labels, normalize_tag, tag_sort_key
-from core.default_tag_dict import BUILTIN_TAG_DICT
+from core.default_tag_dict import DEFAULT_GROUP_ORDER
+from core.tag_sorter import TagSorter
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
 from ui.thumbnails import ThumbnailIconCache
 from ui.widgets.thumbnail_grid import ThumbnailGrid
@@ -127,6 +128,21 @@ class TagCleansingView(QWidget):
         self._findings_dirty = True
         self._init_ui()
 
+    def _category_classifier(self):
+        """タグ → カテゴリID（タブ3・4の整列と同じ判定。カテゴリ順にないものは other）。"""
+        if self.config_mgr:
+            return self.config_mgr.get_sort_category_classifier()
+        classify_group = TagSorter.build_group_classifier()
+
+        def classify(tag):
+            group = classify_group(tag)
+            return group if group in DEFAULT_GROUP_ORDER else "other"
+        return classify
+
+    def _category_labels(self):
+        # タブ3・4と同じ表示名（Task013）。label のない辞書カテゴリは ID のまま表示する
+        return self.config_mgr.get_category_labels() if self.config_mgr else build_category_labels(None)
+
     def _load_csv_tags(self):
         path = getattr(self.suggester, "csv_path", None)
         if not path or not Path(path).is_file():
@@ -224,25 +240,14 @@ class TagCleansingView(QWidget):
         self._populate_compare_categories()
 
     def _populate_compare_categories(self):
-        dictionary = self.config_mgr.load_tag_dictionary_data() if self.config_mgr else {}
-        self._compare_tag_categories = parse_dictionary_category_map(dictionary)
-        # Fill uncategorized JSON tags from the app's regular user/built-in mapping.
-        try:
-            configured = self.config_mgr.get_tag_dictionary_custom_dict() if self.config_mgr else {}
-            for tag, category in configured.items():
-                self._compare_tag_categories.setdefault(normalize_tag(tag), category)
-        except Exception:
-            pass
-        for tag, category in BUILTIN_TAG_DICT.items():
-            self._compare_tag_categories.setdefault(normalize_tag(tag), category)
-
-        # タブ3・4と同じ表示名（JSON辞書のラベル優先、なければ組み込みグループ名）
-        labels = build_category_labels(dictionary)
+        # タブ3・4と同じ判定と表示名（JSON辞書のラベル優先、なければ組み込みグループ名）
+        self._classify_category = self._category_classifier()
+        labels = self._category_labels()
         self.compare_category.blockSignals(True)
         self.compare_category.clear()
         self.compare_category.addItem("全カテゴリ", "__all__")
         try:
-            order = self.config_mgr.get_tag_dictionary_group_order()
+            order = self.config_mgr.get_tag_dictionary_group_order() if self.config_mgr else list(DEFAULT_GROUP_ORDER)
         except Exception:
             order = []
         # Match tab 3: show only its configured top-level ordering, never the
@@ -380,7 +385,7 @@ class TagCleansingView(QWidget):
             present = {}
             for tag in image.current_tags:
                 key = normalize_tag(tag)
-                if key and (category == "__all__" or self._compare_tag_categories.get(key, "other") == category):
+                if key and (category == "__all__" or self._classify_category(tag) == category):
                     present[key] = tag
                     names_by_tag.setdefault(key, set()).add(tag)
             per_image.append(set(present))
@@ -569,7 +574,13 @@ class TagCleansingView(QWidget):
             return
         dictionary = self.config_mgr.load_tag_dictionary_data() if self.config_mgr else {}
         stats = self.checker.get_statistics(self.dataset, parse_dictionary_category_map(dictionary))
-        category_map = parse_dictionary_category_map(dictionary)
+        classify_category = self._category_classifier()
+        category_labels = self._category_labels()
+
+        def category_label(tag):
+            category = classify_category(tag)
+            return category_labels.get(category, category)
+
         normalized_items = defaultdict(set)
         normalized_variants = defaultdict(set)
         for image in self.dataset.items:
@@ -596,7 +607,7 @@ class TagCleansingView(QWidget):
                 "kind": "tag", "key": key,
                 "tag": sorted(normalized_variants.get(key, {tag}), key=tag_sort_key)[0],
                 "display_tag": " / ".join(sorted(normalized_variants.get(key, {tag}), key=tag_sort_key)),
-                "category": category_map.get(key, "other"),
+                "category": category_label(key),
                 "count": len(normalized_items.get(key, ())),
                 "reasons": [], "candidates": [],
             })
@@ -647,12 +658,6 @@ class TagCleansingView(QWidget):
             entry["count"], entry["tag"].casefold(),
         ))
         self._visible_findings = visible
-        short_category = {
-            "subject": "主題", "appearance": "外見", "attire": "衣装",
-            "sexual_attire": "NSFW", "clothing": "衣装", "face_hair": "顔・髪",
-            "expression": "表情", "action": "動作", "pose_action": "動作",
-            "scene": "背景", "background_scene": "背景", "other": "その他",
-        }
         self.findings_table.blockSignals(True)
         self.findings_table.setRowCount(len(visible))
         for row, entry in enumerate(visible):
@@ -662,7 +667,6 @@ class TagCleansingView(QWidget):
             elif not candidate_text:
                 candidate_text = f"出現率 {entry['count'] / max(1, stats.image_count):.1%}"
             category = entry.get("category", "その他")
-            category = short_category.get(category, category)
             values = [" / ".join(REASON_SHORT_LABELS.get(reason, reason) for reason in entry["reasons"]), entry.get("display_tag", entry["tag"]),
                       category, str(entry["count"]), candidate_text]
             for column, value in enumerate(values):
@@ -705,8 +709,7 @@ class TagCleansingView(QWidget):
         else:
             items = [item for item in self.dataset.items
                      if any(normalize_tag(tag) == entry["key"] for tag in item.current_tags)]
-            category = entry.get("category", "other")
-            if category == "other": category = "その他"
+            category = entry.get("category", "その他")
             self.finding_detail.setText(
                 f"タグ: {entry.get('display_tag', entry['tag'])}\nカテゴリ: {category}\n"
                 f"問題: {'、'.join(entry['reasons'])}\n"

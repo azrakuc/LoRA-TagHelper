@@ -243,3 +243,88 @@ class ConfigManagerTest(TempDirTestCase):
         self.assertEqual(manager.tag_group_order, ["attire", "hair", "other"])
         manager.config["sort_strict_mode"] = True
         self.assertTrue(manager.sort_strict_mode)
+
+
+class SortCategoryClassifierTest(TempDirTestCase):
+    """get_sort_category_classifier: タブ6がタブ3の整列と同じカテゴリを使うための判定（Issue #5）。"""
+
+    def manager(self, dictionary=None, strict=False):
+        manager = ConfigManager(self.tmp / "config.json")
+        if dictionary is not None:
+            path = self.tmp / "dict.json"
+            path.write_text(json.dumps(dictionary), encoding="utf-8")
+            manager.tag_dictionary_path = str(path)
+        manager.config["sort_strict_mode"] = strict
+        return manager
+
+    DICTIONARY = {
+        "category_order": ["hair", "attire", "other"],
+        "categories": {
+            "hair": {"tags": ["long hair"]},
+            "attire": {"tags": ["skirt"]},
+            "other": {"tags": []},
+        },
+        "aliases": {"long_hair_alias": "long hair"},
+    }
+
+    def test_builtin_categories_include_rule_based_guess(self):
+        classify = self.manager().get_sort_category_classifier()
+        self.assertEqual(classify("long hair"), "face_hair")
+        self.assertEqual(classify("Long_Hair"), "face_hair")  # normalized like tab 3
+        self.assertEqual(classify("smile"), "expression")
+        self.assertEqual(classify("white shirt"), "clothing")  # rule: "...shirt"
+        self.assertEqual(classify("my original tag"), "other")
+
+    def test_user_custom_dictionary_applies_without_json(self):
+        manager = self.manager()
+        manager.custom_tag_groups = {"pose_action": ["my pose"]}
+        self.assertEqual(manager.get_sort_category_classifier()("my pose"), "pose_action")
+
+    def test_json_dictionary_maps_builtin_groups_and_hides_unknown_groups(self):
+        classify = self.manager(self.DICTIONARY).get_sort_category_classifier()
+        self.assertEqual(classify("long hair"), "hair")
+        self.assertEqual(classify("long_hair_alias"), "hair")
+        self.assertEqual(classify("skirt"), "attire")
+        self.assertEqual(classify("blue eyes"), "hair")  # built-in face_hair -> legacy map -> hair
+        self.assertEqual(classify("school uniform"), "attire")  # built-in clothing -> attire
+        # Built-in pose_action has no counterpart: tab 3 puts it in "other", so does this.
+        self.assertEqual(classify("sitting"), "other")
+
+    def test_strict_mode_sends_tags_outside_dictionary_to_other(self):
+        classify = self.manager(self.DICTIONARY, strict=True).get_sort_category_classifier()
+        self.assertEqual(classify("long hair"), "hair")
+        self.assertEqual(classify("blue eyes"), "other")
+        self.assertEqual(classify("school uniform"), "other")
+
+    def test_classifier_is_reused_until_settings_change(self):
+        manager = self.manager(self.DICTIONARY)
+        first = manager.get_sort_category_classifier()
+        self.assertIs(manager.get_sort_category_classifier(), first)
+        manager.config["sort_strict_mode"] = True
+        second = manager.get_sort_category_classifier()
+        self.assertIsNot(second, first)
+        self.assertEqual(second("blue eyes"), "other")
+
+        builtin = self.manager()
+        classifier = builtin.get_sort_category_classifier()
+        self.assertIs(builtin.get_sort_category_classifier(), classifier)
+        builtin.custom_tag_groups = {"expression": ["my face"]}
+        self.assertEqual(builtin.get_sort_category_classifier()("my face"), "expression")
+
+    def test_matches_tab3_sort_order(self):
+        from core.tag_sorter import TagSorter
+
+        tags = ["sitting", "skirt", "classroom", "long hair", "blue eyes", "smile", "unknown tag",
+                "school uniform", "white shirt"]
+        for dictionary, strict in ((None, False), (self.DICTIONARY, False), (self.DICTIONARY, True)):
+            manager = self.manager(dictionary, strict)
+            order = manager.get_tag_dictionary_group_order()
+            classify = manager.get_sort_category_classifier()
+            sorted_tags = TagSorter.sort_caption_tags(
+                tags, fixed_count=0, group_order=order,
+                custom_dict=manager.get_tag_dictionary_custom_dict(),
+                legacy_group_map=manager.get_tag_dictionary_legacy_group_map(),
+                strict_mode=manager.sort_strict_mode,
+            )
+            positions = [order.index(classify(tag)) for tag in sorted_tags]
+            self.assertEqual(positions, sorted(positions), (dictionary is not None, strict, sorted_tags))

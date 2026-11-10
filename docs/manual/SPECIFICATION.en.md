@@ -196,8 +196,12 @@ Sorting works as follows (`core/tag_sorter.py`).
 | Statistics & checks | Gathers tag frequency, isolated tags, images with few tags, notation variants, contradictions, tags missing from the CSV and tags missing from the dictionary into one review list |
 | 🤖 AI tag completion | The AI suggests missing tags ([4.7](#47-ai-tag-completion-sub-tab-of-tab-6)) |
 
+**Categories:** the "Compare category" filter in image comparison and the "Category" column in statistics & checks use the same rules and labels as tab 3's sorting ("How a tag's category is decided" in [4.3](#43-sort--save-tab-3)).
+- A tag classified into a category that is not in the category order is treated as "other", just as sorting puts it last.
+- Subcategories are not shown.
+- The logic lives in `ConfigManager.get_sort_category_classifier()`.
+
 **Image comparison:**
-- Uses the same top-level categories as tab 3. Subcategories are not shown.
 - You can add tags to all selected images.
 - You can delete the tags selected in the comparison table from the selected images. Tags shared by every image in the dataset cannot be deleted here.
 - Thumbnails use a shared cache and are shown 80 at a time.
@@ -358,6 +362,7 @@ At startup the file is merged over the defaults. `ui_settings` is merged one lev
 | `tag_dictionary_group_order` | array | `[]` | Category order for the JSON dictionary |
 | `other_position` | string | `keep` | How `other` is placed |
 | `fixed_tag_positions` | object | `{}` | Explicit positions (tag → position) |
+| `sort_strict_mode` | boolean | `false` (key absent) | Strict mode. Takes effect only while a JSON dictionary is in use |
 | `autocomplete_csv_path` | string | `""` | Path to the Danbooru tag CSV |
 | `ai_assist` | object | Defaults in [4.7](#47-ai-tag-completion-sub-tab-of-tab-6) | AI tag completion settings. API keys are never stored here |
 
