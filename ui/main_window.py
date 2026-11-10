@@ -1,7 +1,6 @@
 from pathlib import Path
-from typing import Optional
 
-from PySide6.QtCore import Qt, QProcess, QObject, QThread, Signal
+from PySide6.QtCore import Qt, QProcess
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QTabWidget,
@@ -12,12 +11,17 @@ from core.dataset import DatasetModel
 from core.tag_cleaner import TagCleaner
 from core.config_manager import ConfigManager
 from core.history_manager import HistoryManager
-from core.backup_manager import BackupManager
+from core.backup_manager import BackupManager, PHASE_BACKUP
 from core.tag_suggester import TagSuggester
 from ui.views.tag_set_equalizer_view import TagSetEqualizerView
 from ui.views.tag_cleansing_view import TagCleansingView
+from ui.dialogs import (
+    confirm_with_unsaved_changes,
+    inform_dataset_not_loaded,
+    warn_failed_txt_creations,
+)
+from ui.workers import FunctionWorker, start_worker
 
-from ui.style import DARK_STYLE
 from ui.views import (
     DatasetView,
     TagCheckView,
@@ -27,25 +31,9 @@ from ui.views import (
 )
 
 
-class _SaveWorker(QObject):
-    progress = Signal(str, int, int)
-    finished = Signal(object, str)
-
-    def __init__(self, backup_manager, dataset):
-        super().__init__()
-        self.backup_manager = backup_manager
-        self.dataset = dataset
-
-    def run(self):
-        try:
-            result = self.backup_manager.save_changes(
-                self.dataset,
-                progress_callback=lambda phase, current, total:
-                    self.progress.emit(phase, current, total),
-            )
-            self.finished.emit(result, "")
-        except Exception as error:
-            self.finished.emit(None, str(error))
+def _save_dataset(report_progress, backup_manager, dataset):
+    """Worker-thread body of the txt save."""
+    return backup_manager.save_changes(dataset, progress_callback=report_progress)
 
 
 class MainWindow(QMainWindow):
@@ -69,6 +57,7 @@ class MainWindow(QMainWindow):
         self._save_thread = None
         self._save_worker = None
         self._save_progress_dialog = None
+        self._save_backup_count = 0
 
         self._init_ui()
         self._init_menubar()
@@ -161,7 +150,7 @@ class MainWindow(QMainWindow):
 
         act_save = QAction("💾 タグソート・保存...", self)
         act_save.setShortcut(QKeySequence.Save)
-        act_save.triggered.connect(lambda: self.tabs.setCurrentIndex(2))
+        act_save.triggered.connect(lambda: self.tabs.setCurrentWidget(self.preview_view))
         file_menu.addAction(act_save)
 
         file_menu.addSeparator()
@@ -202,15 +191,43 @@ class MainWindow(QMainWindow):
             self.tabs.setTabEnabled(index, not loading)
         self.menuBar().setEnabled(not loading)
 
+    # ---------------- 画面更新の共通処理 ----------------
+
+    def _rebuild_check_summaries(self, reset_removed_count: bool = False):
+        """要チェックタグ集計を現在のタグ状態から作り直す（問答無用タグは除外）。"""
+        if reset_removed_count:
+            self.cleaner.always_removed_count = 0
+        self.cleaner.update_summaries(self.config_mgr.effective_check_tags())
+
+    def _refresh_dataset_views(
+        self,
+        *,
+        reset_preview: bool = False,
+        clear_equalizer_copy: bool = False,
+        refresh_equalizer: bool = True,
+    ):
+        """データセットの内容が変わった後に、タグを表示する全タブを更新する。
+
+        reset_preview: 別データセットの読み込み時など、プレビューのソート状態も破棄する。
+        clear_equalizer_copy: タグコピペタブのコピー中タグセットと貼り付け印も解除する。
+        refresh_equalizer: タグコピペタブ自身が発信元の場合は False（表示中の状態を保つ）。
+        """
+        self.tag_check_view.refresh_views()
+        if reset_preview:
+            self.preview_view.reset_for_dataset()
+        else:
+            self.preview_view.refresh_preview()
+        if refresh_equalizer:
+            self.tag_set_equalizer_view.refresh_items(clear_copy=clear_equalizer_copy)
+        self.tag_cleansing_view.refresh()
+        self._update_status_bar()
+
     def _on_folder_loaded(self, folder_path: str):
         self.backup_mgr.clear_undo()
         self.cleaner.tag_summaries.clear()
         self.cleaner.always_removed_count = 0
         self.cleaner.strip_weighted_tags()
-        self.tag_check_view.refresh_views()
-        self.preview_view.reset_for_dataset()
-        self.tag_set_equalizer_view.refresh_items()
-        self.tag_cleansing_view.refresh()
+        self._refresh_dataset_views(reset_preview=True, clear_equalizer_copy=True)
         self.history_mgr.register_project(folder_path)
         self._refresh_history_view()
         self._update_status_bar()
@@ -239,8 +256,11 @@ class MainWindow(QMainWindow):
         )
 
         # 画面更新 & 確認画面へタブ遷移
+        # タグ整理タブ以外（タグソート・タグコピペ）はタブ切替時に更新されるため、ここでは
+        # 切替時に再集計されないタグクレンジングだけ追加で更新する。
         self.tag_check_view.refresh_views()
-        self.tabs.setCurrentIndex(1)
+        self.tag_cleansing_view.refresh()
+        self.tabs.setCurrentWidget(self.tag_check_view)
         self._update_status_bar()
 
         msg = f"自動整理が完了しました。\n・問答無用削除タグ: 計 {self.cleaner.always_removed_count} 件削除\n"
@@ -260,7 +280,7 @@ class MainWindow(QMainWindow):
     def _request_save(self):
         if self._save_thread is not None:
             return
-        modified_count = sum(item.is_modified for item in self.dataset.items)
+        modified_count = self.dataset.total_modified
         if not modified_count:
             QMessageBox.information(self, "保存対象なし", "変更されたキャプションはありません。")
             return
@@ -280,6 +300,7 @@ class MainWindow(QMainWindow):
         backup_count = sum(
             item.has_txt and item.txt_path.exists() for item in self.dataset.items
         )
+        self._save_backup_count = backup_count
         total_steps = max(1, backup_count + modified_count)
         progress = QProgressDialog("保存準備中…", "", 0, total_steps, self)
         progress.setWindowTitle("txt保存中")
@@ -292,28 +313,20 @@ class MainWindow(QMainWindow):
         self.tabs.setEnabled(False)
         self._save_progress_dialog = progress
 
-        thread = QThread(self)
-        worker = _SaveWorker(self.backup_mgr, self.dataset)
-        worker.moveToThread(thread)
-        thread.started.connect(worker.run)
-        worker.progress.connect(self._update_save_progress)
-        worker.finished.connect(self._finish_save)
-        worker.finished.connect(thread.quit)
-        worker.finished.connect(worker.deleteLater)
-        thread.finished.connect(thread.deleteLater)
-        thread.finished.connect(self._clear_save_worker)
-        self._save_thread = thread
-        self._save_worker = worker
-        thread.start()
+        self._save_worker = FunctionWorker(_save_dataset, self.backup_mgr, self.dataset)
+        self._save_thread = start_worker(
+            self,
+            self._save_worker,
+            on_finished=self._finish_save,
+            on_progress=self._update_save_progress,
+            on_thread_finished=self._clear_save_worker,
+        )
 
     def _update_save_progress(self, phase: str, current: int, phase_total: int):
         progress = self._save_progress_dialog
         if progress is None:
             return
-        backup_count = sum(
-            item.has_txt and item.txt_path.exists() for item in self.dataset.items
-        )
-        done = current if phase == "バックアップ" else backup_count + current
+        done = current if phase == PHASE_BACKUP else self._save_backup_count + current
         progress.setLabelText(f"{phase}中… {current} / {phase_total}")
         progress.setValue(min(done, progress.maximum()))
 
@@ -356,22 +369,19 @@ class MainWindow(QMainWindow):
 
     def _on_equalizer_data_changed(self, changed_count: int, skipped_count: int):
         if changed_count:
-            self.tag_check_view.refresh_views()
-            self.preview_view.refresh_preview()
-        self._update_status_bar()
+            # 発信元のタグコピペタブは自身で表示を更新済み（貼り付け印などを保つ）
+            self._refresh_dataset_views(refresh_equalizer=False)
+        else:
+            self._update_status_bar()
 
     def _on_cleansing_data_changed(self):
         self._history_needs_refresh = True
-        self.cleaner.update_summaries(self.config_mgr.check_before_delete_tags)
-        self.tag_check_view.refresh_views()
-        self.preview_view.refresh_preview()
-        self.tag_set_equalizer_view.refresh_items(clear_copy=False)
-        self.tag_cleansing_view.refresh()
-        self._update_status_bar()
+        self._rebuild_check_summaries()
+        self._refresh_dataset_views(clear_equalizer_copy=False)
 
     def _launch_external_editor(self):
         if not self.dataset.folder_path or not self.dataset.folder_path.is_dir():
-            QMessageBox.information(self, "情報", "先にデータセットフォルダを読み込んでください。")
+            inform_dataset_not_loaded(self)
             return
         editor_path = Path(self.config_mgr.external_editor_path)
         if not editor_path.is_file():
@@ -381,18 +391,12 @@ class MainWindow(QMainWindow):
             )
             return
 
-        dirty_count = sum(item.is_modified for item in self.dataset.items)
-        if dirty_count:
-            answer = QMessageBox.question(
-                self,
-                "未保存の変更があります",
-                f"アプリ内に未保存の変更が {dirty_count} 枚あります。\n"
-                "外部エディタにはディスク上のファイルが読み込まれます。起動しますか？",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
-            )
-            if answer != QMessageBox.Yes:
-                return
+        dirty_count = self.dataset.total_modified
+        if dirty_count and not confirm_with_unsaved_changes(
+            self, "未保存の変更があります", dirty_count,
+            "外部エディタにはディスク上のファイルが読み込まれます。起動しますか？",
+        ):
+            return
 
         started, _process_id = QProcess.startDetached(
             str(editor_path),
@@ -408,22 +412,16 @@ class MainWindow(QMainWindow):
     def _reload_dataset_from_disk(self):
         folder = self.dataset.folder_path
         if not folder or not folder.is_dir():
-            QMessageBox.information(self, "情報", "先にデータセットフォルダを読み込んでください。")
+            inform_dataset_not_loaded(self)
             return
 
-        dirty_count = sum(item.is_modified for item in self.dataset.items)
-        if dirty_count:
-            answer = QMessageBox.question(
-                self,
-                "未保存の変更を破棄しますか？",
-                f"アプリ内に未保存の変更が {dirty_count} 枚あります。\n"
-                "再読み込みすると、これらの変更を破棄してディスク上の最新ファイルを読み込みます。\n"
-                "続行しますか？",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
-            )
-            if answer != QMessageBox.Yes:
-                return
+        dirty_count = self.dataset.total_modified
+        if dirty_count and not confirm_with_unsaved_changes(
+            self, "未保存の変更を破棄しますか？", dirty_count,
+            "再読み込みすると、これらの変更を破棄してディスク上の最新ファイルを読み込みます。\n"
+            "続行しますか？",
+        ):
+            return
 
         try:
             creation_backup = self.backup_mgr.create_backup_before_empty_txt_creation(folder)
@@ -439,17 +437,8 @@ class MainWindow(QMainWindow):
         self.backup_mgr.clear_undo()
         self.dataset.load(str(folder), create_missing_txt=True)
         self.cleaner.tag_summaries.clear()
-        self.cleaner.always_removed_count = 0
-        checked_tags = [
-            tag for tag in self.config_mgr.check_before_delete_tags
-            if tag not in set(self.config_mgr.always_delete_tags)
-        ]
-        self.cleaner.update_summaries(checked_tags)
-        self.tag_check_view.refresh_views()
-        self.preview_view.reset_for_dataset()
-        self.tag_set_equalizer_view.refresh_items()
-        self.tag_cleansing_view.refresh()
-        self._update_status_bar()
+        self._rebuild_check_summaries(reset_removed_count=True)
+        self._refresh_dataset_views(reset_preview=True, clear_equalizer_copy=True)
         message = f"ディスクから最新のキャプションを {len(self.dataset.items)} 枚分読み込みました。"
         if self.dataset.created_txt_count:
             message += f" 空txtを {self.dataset.created_txt_count} 件作成しました。"
@@ -457,16 +446,7 @@ class MainWindow(QMainWindow):
             message += f" 作成前バックアップ: {creation_backup.name}"
         self.status_bar.showMessage(message, 5000)
         if self.dataset.failed_txt_creations:
-            failures = "\n".join(
-                f"{path.name}: {error}"
-                for path, error in self.dataset.failed_txt_creations[:5]
-            )
-            QMessageBox.warning(
-                self,
-                "空txtを作成できませんでした",
-                f"{len(self.dataset.failed_txt_creations)} 件のtxtを作成できませんでした。\n\n"
-                f"{failures}",
-            )
+            warn_failed_txt_creations(self, self.dataset.failed_txt_creations)
 
     def _on_history_restore_requested(self, folder_path: str, backup_path: str):
         project_path = Path(folder_path)
@@ -492,18 +472,8 @@ class MainWindow(QMainWindow):
             return
 
         if is_active_project:
-            check_tags = [
-                tag
-                for tag in self.config_mgr.check_before_delete_tags
-                if tag not in set(self.config_mgr.always_delete_tags)
-            ]
-            self.cleaner.always_removed_count = 0
-            self.cleaner.update_summaries(check_tags)
-            self.tag_check_view.refresh_views()
-            self.preview_view.refresh_preview()
-            self.tag_set_equalizer_view.refresh_items()
-            self.tag_cleansing_view.refresh()
-            self._update_status_bar()
+            self._rebuild_check_summaries(reset_removed_count=True)
+            self._refresh_dataset_views(clear_equalizer_copy=True)
 
         self._refresh_history_view()
         message = f"復元したtxt: {success_count}件"
@@ -547,16 +517,17 @@ class MainWindow(QMainWindow):
         self.status_bar.showMessage("タグ辞書を更新しました。", 4000)
 
     def _on_tab_changed(self, index: int):
-        if index == 1:
+        view = self.tabs.widget(index)
+        if view is self.tag_check_view:
             self.tag_check_view.refresh_views()
-        elif index == 2:
+        elif view is self.preview_view:
             self.preview_view.refresh_preview()
-        elif index == 3:
+        elif view is self.tag_set_equalizer_view:
             self.tag_set_equalizer_view.refresh_items(clear_copy=False)
-        elif index == 4:
+        elif view is self.history_view:
             if self._history_needs_refresh:
                 self._refresh_history_view()
-        elif index == 5:
+        elif view is self.tag_cleansing_view:
             self.tag_cleansing_view.activate()
         self._update_status_bar()
 
@@ -568,12 +539,8 @@ class MainWindow(QMainWindow):
 
         success = self.backup_mgr.undo(self.dataset)
         if success:
-            self.cleaner.update_summaries(self.config_mgr.check_before_delete_tags)
-            self.tag_check_view.refresh_views()
-            self.preview_view.refresh_preview()
-            self.tag_set_equalizer_view.refresh_items()
-            self.tag_cleansing_view.refresh()
-            self._update_status_bar()
+            self._rebuild_check_summaries()
+            self._refresh_dataset_views(clear_equalizer_copy=True)
             self.status_bar.showMessage("直前の変更を元に戻しました (Undo)。", 4000)
 
     def _deduplicate_all(self):
@@ -583,10 +550,8 @@ class MainWindow(QMainWindow):
 
         self.backup_mgr.push_undo_state(self.dataset)
         count = self.cleaner.deduplicate_dataset_tags()
-        self.tag_check_view.refresh_views()
-        self.preview_view.refresh_preview()
-        self.tag_cleansing_view.refresh()
-        self._update_status_bar()
+        # タグコピペタブはタグ数表示を更新する（コピー中のタグセットは保持）
+        self._refresh_dataset_views(clear_equalizer_copy=False)
         QMessageBox.information(self, "重複タグ整理", f"全画像から合計 {count} 個の重複タグを整理しました。")
 
     def _restore_backup_dialog(self):
@@ -625,9 +590,8 @@ class MainWindow(QMainWindow):
                     self.config_mgr.always_delete_tags,
                     self.config_mgr.check_before_delete_tags
                 )
-                self.tag_check_view.refresh_views()
-                self.preview_view.refresh_preview()
-                self._update_status_bar()
+                # ディスク上の状態に戻したため、削除履歴タブからの復元と同じくコピー状態も解除する
+                self._refresh_dataset_views(clear_equalizer_copy=True)
                 QMessageBox.information(
                     self,
                     "復元完了",
@@ -637,7 +601,7 @@ class MainWindow(QMainWindow):
     def _update_status_bar(self):
         total = self.dataset.total_images
         with_txt = self.dataset.total_with_txt
-        modified = sum(1 for item in self.dataset.items if item.is_modified)
+        modified = self.dataset.total_modified
         undo_available = "可" if self.backup_mgr.can_undo else "なし"
 
         status = f"画像数: {total} | txtあり: {with_txt} | 未保存変更: {modified} 件 | Undo履歴: {undo_available}"

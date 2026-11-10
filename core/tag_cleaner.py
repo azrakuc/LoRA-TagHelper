@@ -3,6 +3,12 @@ from .dataset import DatasetModel, ImageItem
 from .tag_parser import remove_exact_tag, deduplicate_tags, parse_tags, strip_tag_weight
 
 
+def exclude_always_delete_tags(check_tags: List[str], always_delete_tags: List[str]) -> List[str]:
+    """要チェックタグから問答無用の削除タグを除外する（同一タグは問答無用を優先, 要件5）。順序は維持。"""
+    always_set: Set[str] = set(always_delete_tags)
+    return [t for t in check_tags if t not in always_set]
+
+
 class CheckTagSummary:
     def __init__(self, tag: str):
         self.tag: str = tag
@@ -32,7 +38,7 @@ class CheckTagSummary:
 
 class TagCleaner:
     def __init__(self, dataset: DatasetModel):
-        self.dataset: Dataset = dataset
+        self.dataset: DatasetModel = dataset
         self.tag_summaries: Dict[str, CheckTagSummary] = {}
         self.always_removed_count: int = 0
 
@@ -47,7 +53,7 @@ class TagCleaner:
         """
         always_set: Set[str] = set(always_delete_tags)
         # 両方にある場合は問答無用が優先されるため、要チェックリストから除外
-        check_list: List[str] = [t for t in check_before_delete_tags if t not in always_set]
+        check_list: List[str] = exclude_always_delete_tags(check_before_delete_tags, always_delete_tags)
 
         # 1 & 2: 問答無用削除タグの自動削除（メモリ上）
         self.always_removed_count = 0

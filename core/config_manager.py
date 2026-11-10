@@ -1,17 +1,22 @@
+import logging
+import copy
 import json
-import os
 from pathlib import Path
-from typing import List, Dict, Any, Tuple
+from typing import List, Dict, Any, Optional
 
 from .default_tag_dict import DEFAULT_GROUP_ORDER
+from .tag_cleaner import exclude_always_delete_tags
 from .tag_dictionary import (
     load_tag_dictionary,
     build_custom_tag_dict,
     build_group_order,
     build_legacy_group_map,
     build_tag_dict_index,
+    build_category_labels,
     normalize_tag,
 )
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.json"
 
@@ -41,7 +46,7 @@ DEFAULT_CONFIG = {
         "external_editor_path": ""
     },
     "fixed_tag_count": 1,
-    "tag_group_order": DEFAULT_GROUP_ORDER,
+    "tag_group_order": list(DEFAULT_GROUP_ORDER),
     "custom_tag_groups": {},
     "tag_dictionary_path": "",
     "autocomplete_csv_path": "",
@@ -55,11 +60,31 @@ DEFAULT_CONFIG = {
 }
 
 
+def _file_signature(path: Path) -> tuple:
+    """ファイルが変わったことを検知するためのキー（実体パス・更新時刻・サイズ）。"""
+    stat = path.stat()
+    return (str(path.resolve()), stat.st_mtime_ns, stat.st_size)
+
+
+def _merge_with_defaults(data: Dict[str, Any]) -> Dict[str, Any]:
+    """Overlay loaded config on independent copies of the defaults.
+
+    ui_settings is merged one level deep so missing keys keep their defaults.
+    """
+    config = {**copy.deepcopy(DEFAULT_CONFIG), **data}
+    loaded_ui_settings = data.get("ui_settings")
+    if isinstance(loaded_ui_settings, dict):
+        config["ui_settings"] = {**copy.deepcopy(DEFAULT_CONFIG["ui_settings"]), **loaded_ui_settings}
+    return config
+
 
 class ConfigManager:
     def __init__(self, config_path: Path = None):
         self.config_path = Path(config_path) if config_path else DEFAULT_CONFIG_PATH
         self.config: Dict[str, Any] = {}
+        # JSON辞書の読み込み結果と派生データのキャッシュ（ファイルの更新を検知して破棄）
+        self._dictionary_cache_signature: Optional[tuple] = None
+        self._dictionary_cache: Dict[str, Any] = {}
         self.load()
 
     def load(self) -> None:
@@ -67,12 +92,12 @@ class ConfigManager:
             try:
                 with open(self.config_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                    self.config = {**DEFAULT_CONFIG, **data}
+                    self.config = _merge_with_defaults(data)
             except Exception as e:
-                print(f"設定読み込みエラー: {e}。デフォルト値を使用します。")
-                self.config = DEFAULT_CONFIG.copy()
+                logger.warning("設定読み込みエラー: %s。デフォルト値を使用します。", e)
+                self.config = copy.deepcopy(DEFAULT_CONFIG)
         else:
-            self.config = DEFAULT_CONFIG.copy()
+            self.config = copy.deepcopy(DEFAULT_CONFIG)
             self.save()
 
     def save(self) -> None:
@@ -81,7 +106,7 @@ class ConfigManager:
             with open(self.config_path, "w", encoding="utf-8") as f:
                 json.dump(self.config, f, ensure_ascii=False, indent=2)
         except Exception as e:
-            print(f"設定保存エラー: {e}")
+            logger.error("設定保存エラー: %s", e)
 
     @property
     def always_delete_tags(self) -> List[str]:
@@ -98,6 +123,10 @@ class ConfigManager:
     @check_before_delete_tags.setter
     def check_before_delete_tags(self, tags: List[str]) -> None:
         self.config["check_before_delete_tags"] = [t.strip() for t in tags if t.strip()]
+
+    def effective_check_tags(self) -> List[str]:
+        """問答無用の削除タグを除いた要チェックタグ（両方にあれば問答無用が優先, 要件5）"""
+        return exclude_always_delete_tags(self.check_before_delete_tags, self.always_delete_tags)
 
     @property
     def recent_folders(self) -> List[str]:
@@ -188,7 +217,7 @@ class ConfigManager:
                 return self.get_tag_dictionary_group_order()
             except Exception:
                 pass
-        return self.config.get("tag_group_order", DEFAULT_GROUP_ORDER)
+        return list(self.config.get("tag_group_order", DEFAULT_GROUP_ORDER))
 
     @tag_group_order.setter
     def tag_group_order(self, order: List[str]) -> None:
@@ -250,22 +279,44 @@ class ConfigManager:
         self.config["other_position"] = str(value or "keep")
 
     def load_tag_dictionary_data(self) -> Dict[str, Any]:
+        """設定中のJSON辞書を返す。
+
+        読み込み結果はファイルのパス・更新時刻・サイズをキーにキャッシュし、
+        ファイルが変わったときだけ読み直す。戻り値は共有オブジェクトなので
+        呼び出し側で書き換えないこと（編集する場合は load_tag_dictionary で別途読む）。
+        """
         path = self.tag_dictionary_path
         if not path or not Path(path).is_file():
             return {}
         try:
-            return load_tag_dictionary(Path(path))
+            # 読み込み前に署名を取る。読み込み中に更新されても次回は署名が変わり読み直される。
+            signature = _file_signature(Path(path))
+            if signature != self._dictionary_cache_signature:
+                dictionary = load_tag_dictionary(Path(path))
+                self._dictionary_cache = {"dictionary": dictionary}
+                self._dictionary_cache_signature = signature
+            return self._dictionary_cache["dictionary"]
         except FileNotFoundError:
             # The file may have been removed after the existence check.
             return {}
 
+    def _cached_dictionary_value(self, name: str, builder, dictionary: Dict[str, Any]):
+        """load_tag_dictionary_data 直後に呼び、辞書から作る派生データをキャッシュする。"""
+        cache = self._dictionary_cache
+        if cache.get("dictionary") is not dictionary:
+            return builder(dictionary)
+        if name not in cache:
+            cache[name] = builder(dictionary)
+        return cache[name]
+
     def get_tag_dictionary_custom_dict(self) -> Dict[str, str]:
+        """{正規化タグ: カテゴリID}。JSON辞書使用時の戻り値は共有キャッシュなので書き換えないこと。"""
         if not self.tag_dictionary_available:
             return self.get_custom_tag_dict()
         dictionary = self.load_tag_dictionary_data()
         if not dictionary:
             return self.get_custom_tag_dict()
-        return build_custom_tag_dict(dictionary)
+        return self._cached_dictionary_value("custom_dict", build_custom_tag_dict, dictionary)
 
     def get_tag_dictionary_group_order(self) -> List[str]:
         if not self.tag_dictionary_available:
@@ -301,7 +352,9 @@ class ConfigManager:
         if not self.tag_dictionary_available:
             return {}
         dictionary = self.load_tag_dictionary_data()
-        return build_legacy_group_map(dictionary) if dictionary else {}
+        if not dictionary:
+            return {}
+        return self._cached_dictionary_value("legacy_group_map", build_legacy_group_map, dictionary)
 
     @property
     def sort_strict_mode(self) -> bool:
@@ -317,33 +370,21 @@ class ConfigManager:
     def sort_strict_mode(self, value: bool) -> None:
         self.config["sort_strict_mode"] = bool(value)
 
-    def get_tag_dictionary_index(self) -> "Optional[Dict[str, int]]":
+    def get_tag_dictionary_index(self) -> Optional[Dict[str, int]]:
         """JSON辞書設定時にタグ→辞書インデックスの辞書を返す。未設定時は None。
 
         バケット内ソートキーとして使用し、サブカテゴリ順の整列を実現する
         （SPEC_v0_4.md §4.4.1, §6.4, §8）。
         """
-        from typing import Optional  # noqa: F401 — ローカルインポートで循環を避ける
         if not self.tag_dictionary_available:
             return None
         dictionary = self.load_tag_dictionary_data()
         if not dictionary:
             return None
-        return build_tag_dict_index(dictionary)
+        return self._cached_dictionary_value("tag_dict_index", build_tag_dict_index, dictionary)
 
-    def get_duplicate_tags(self) -> List[str]:
-        """両方のリストに重複登録されているタグ一覧を返す"""
-        always_set = set(self.always_delete_tags)
-        check_set = set(self.check_before_delete_tags)
-        return sorted(list(always_set & check_set))
-
-    def import_tags_from_text(self, text: str) -> List[str]:
-        """カンマ区切りまたは改行区切りのテキストからタグリストを生成"""
-        lines = text.replace(",", "\n").splitlines()
-        tags = []
-        for line in lines:
-            tag = line.strip()
-            if tag and tag not in tags:
-                tags.append(tag)
-        return tags
+    def get_category_labels(self) -> Dict[str, str]:
+        """カテゴリID→表示名。JSON辞書のラベルを優先し、なければ組み込みグループ名。"""
+        dictionary = self.load_tag_dictionary_data() if self.tag_dictionary_available else None
+        return build_category_labels(dictionary)
 

@@ -7,7 +7,9 @@ and the legacy TagSorter API, which expects a custom dict and group order.
 
 import json
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
+
+from .default_tag_dict import DEFAULT_TAG_GROUPS
 
 DEFAULT_CATEGORY_TEMPLATE = [
     "body_count",
@@ -29,13 +31,27 @@ DEFAULT_CATEGORY_TEMPLATE = [
 
 
 def normalize_tag(value: str) -> str:
-    """Normalize a tag so underscore/whitespace variants match reliably."""
+    """Normalize a tag so underscore/whitespace variants match reliably.
+
+    lowercase -> underscores to spaces -> trim -> collapse repeated spaces.
+    This is the single implementation used across the app (tag_sorter included).
+    """
     if value is None:
         return ""
-    text = str(value).strip().lower().replace("_", " ")
+    text = str(value).lower().replace("_", " ").strip()
     while "  " in text:
         text = text.replace("  ", " ")
     return text
+
+
+def tag_sort_key(tag: str) -> Tuple[str, bool, str]:
+    """大文字小文字を区別しない並び順のキー（同順位も含めて常に同じ順になる）。
+
+    "Long Hair" と "long hair" のように casefold で同じになる表記は、
+    すべて小文字の表記（Danbooru 形式）を先にし、残りは文字列そのもので並べる。
+    set を経由した並べ替えでも実行ごとに順序が変わらない。
+    """
+    return (tag.casefold(), tag != tag.lower(), tag)
 
 
 def load_tag_dictionary(path: str | Path) -> Dict[str, Any]:
@@ -71,6 +87,20 @@ def build_empty_dictionary_template() -> Dict[str, Any]:
             "other_position": "keep",
         },
     }
+
+
+def build_category_labels(dictionary: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
+    """カテゴリID→表示名を返す。
+
+    組み込みグループ名（DEFAULT_TAG_GROUPS）を土台に、JSON辞書の categories にある
+    カテゴリはそのラベル（label がなければカテゴリID）で上書きする。
+    """
+    labels = {group_id: label for group_id, label, _ in DEFAULT_TAG_GROUPS}
+    categories = dictionary.get("categories", {}) if isinstance(dictionary, dict) else {}
+    for category_id, data in categories.items():
+        if isinstance(data, dict):
+            labels[category_id] = str(data.get("label", category_id))
+    return labels
 
 
 def build_group_order(dictionary: Dict[str, Any]) -> List[str]:
@@ -203,8 +233,10 @@ def build_tag_dict_index(dictionary):
 
 __all__ = [
     "normalize_tag",
+    "tag_sort_key",
     "load_tag_dictionary",
     "build_empty_dictionary_template",
+    "build_category_labels",
     "build_group_order",
     "build_legacy_group_map",
     "build_custom_tag_dict",

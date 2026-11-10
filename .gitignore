@@ -61,9 +61,8 @@ desktop.ini
 # Samples
 sample_dataset/
 
-# Development documentation and tests (keep the user manual)
+# Development documentation (keep the user manual)
 docs/*
 !docs/manual/
 docs/manual/*
 !docs/manual/**
-tests/

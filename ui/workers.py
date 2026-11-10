@@ -1,0 +1,65 @@
+"""Run a function on a QThread and report progress / completion back to the GUI thread."""
+
+from typing import Any, Callable, Optional
+
+from PySide6.QtCore import QObject, QThread, Signal
+
+
+class FunctionWorker(QObject):
+    """Call ``fn(report_progress, *args, **kwargs)`` on a worker thread.
+
+    ``report_progress(phase, current, total)`` emits :attr:`progress`.
+    :attr:`finished` carries ``(result, "")`` on success or ``(None, error_message)``.
+    """
+
+    progress = Signal(str, int, int)
+    finished = Signal(object, str)
+
+    def __init__(self, fn: Callable[..., Any], *args, **kwargs):
+        super().__init__()
+        self._fn = fn
+        self._args = args
+        self._kwargs = kwargs
+
+    def report_progress(self, phase: str, current: int, total: int) -> None:
+        self.progress.emit(phase, current, total)
+
+    def run(self) -> None:
+        try:
+            result = self._fn(self.report_progress, *self._args, **self._kwargs)
+        except Exception as error:
+            self.finished.emit(None, str(error))
+            return
+        self.finished.emit(result, "")
+
+
+def start_worker(
+    parent: QObject,
+    worker: FunctionWorker,
+    on_finished: Callable[[Any, str], None],
+    on_progress: Optional[Callable[[str, int, int], None]] = None,
+    on_thread_finished: Optional[Callable[[], None]] = None,
+) -> QThread:
+    """Move ``worker`` to a new QThread owned by ``parent`` and start it.
+
+    Pass bound methods of QObjects (e.g. ``self._on_done``) as callbacks so that Qt
+    delivers them on the GUI thread. Plain functions/lambdas would be called directly
+    from the worker thread. The caller must keep a reference to ``worker`` until
+    ``on_thread_finished`` runs.
+    """
+    thread = QThread(parent)
+    worker.moveToThread(thread)
+    thread.started.connect(worker.run)
+    if on_progress is not None:
+        worker.progress.connect(on_progress)
+    worker.finished.connect(on_finished)
+    worker.finished.connect(thread.quit)
+    worker.finished.connect(worker.deleteLater)
+    thread.finished.connect(thread.deleteLater)
+    if on_thread_finished is not None:
+        thread.finished.connect(on_thread_finished)
+    thread.start()
+    return thread
+
+
+__all__ = ["FunctionWorker", "start_worker"]

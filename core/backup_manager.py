@@ -1,10 +1,42 @@
+import logging
 import shutil
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import List, Dict, Any, Tuple, Optional, Callable
-from .dataset import DatasetModel, ImageItem, IMAGE_EXTENSIONS
+from .dataset import DatasetModel, list_image_files
+
+logger = logging.getLogger(__name__)
 
 BACKUP_DIR_NAME = ".lora_taghelper_backups"
+
+# progress_callback に渡すフェーズ名（UI 側の進捗計算でも参照する）
+PHASE_BACKUP = "バックアップ"
+PHASE_SAVE_TXT = "txt保存"
+PHASE_BACKUP_BEFORE_EMPTY_TXT = "既存txtをバックアップ中"
+
+
+BACKUP_TIMESTAMP_FORMAT = "%Y%m%d_%H%M%S_%f"
+_MAX_TIMESTAMP_SHIFTS = 10_000
+
+
+def _create_unique_backup_dir(folder: Path, now: Optional[datetime] = None) -> Path:
+    """<folder>/.lora_taghelper_backups/<timestamp> を新規作成して返す。
+
+    Windows の時刻精度（約1ms）では連続したバックアップが同じ名前になり得るため、
+    既存なら 1 マイクロ秒ずつ進めて空いている名前を探す。名前の形式（BACKUP_TIMESTAMP_FORMAT）と
+    新しい順の並びは保たれる。既存の復元ポイントを上書きすることはない。
+    """
+    root = Path(folder) / BACKUP_DIR_NAME
+    root.mkdir(parents=True, exist_ok=True)
+    timestamp = now or datetime.now()
+    for _ in range(_MAX_TIMESTAMP_SHIFTS):
+        candidate = root / timestamp.strftime(BACKUP_TIMESTAMP_FORMAT)
+        try:
+            candidate.mkdir(exist_ok=False)
+            return candidate
+        except FileExistsError:
+            timestamp += timedelta(microseconds=1)
+    raise FileExistsError(f"バックアップフォルダ名を確保できませんでした: {root}")
 
 
 class SaveResult:
@@ -55,9 +87,7 @@ class BackupManager:
         if not dataset.folder_path or not dataset.folder_path.is_dir():
             return None
 
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        backup_dir = dataset.folder_path / BACKUP_DIR_NAME / timestamp
-        backup_dir.mkdir(parents=True, exist_ok=True)
+        backup_dir = _create_unique_backup_dir(dataset.folder_path)
 
         backup_items = [
             item for item in dataset.items
@@ -71,7 +101,7 @@ class BackupManager:
                 shutil.copy2(item.txt_path, dest)
                 copied_count += 1
             if progress_callback:
-                progress_callback("バックアップ", index, total)
+                progress_callback(PHASE_BACKUP, index, total)
 
         if copied_count == 0:
             try:
@@ -91,27 +121,20 @@ class BackupManager:
         if not folder.is_dir():
             return None
 
-        image_paths = [
-            entry for entry in folder.iterdir()
-            if entry.is_file() and entry.suffix.lower() in IMAGE_EXTENSIONS
-        ]
+        image_paths = list_image_files(folder)
         txt_paths = [image.with_suffix(".txt") for image in image_paths]
         missing_exists = any(not txt_path.is_file() for txt_path in txt_paths)
         existing_txt_paths = [txt_path for txt_path in txt_paths if txt_path.is_file()]
         if not missing_exists or not existing_txt_paths:
             return None
 
-        backup_dir = (
-            folder / BACKUP_DIR_NAME /
-            datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        )
-        backup_dir.mkdir(parents=True, exist_ok=False)
+        backup_dir = _create_unique_backup_dir(folder)
         try:
             total = len(existing_txt_paths)
             for index, txt_path in enumerate(existing_txt_paths, start=1):
                 shutil.copy2(txt_path, backup_dir / txt_path.name)
                 if progress_callback:
-                    progress_callback("既存txtをバックアップ中", index, total)
+                    progress_callback(PHASE_BACKUP_BEFORE_EMPTY_TXT, index, total)
         except Exception:
             shutil.rmtree(backup_dir, ignore_errors=True)
             raise
@@ -156,7 +179,7 @@ class BackupManager:
                     result.fail_count += 1
                     result.failed_files.append((item.filename, str(e)))
             if progress_callback:
-                progress_callback("txt保存", index, total)
+                progress_callback(PHASE_SAVE_TXT, index, total)
 
         return result
 
@@ -204,7 +227,7 @@ class BackupManager:
                         continue
                     item.txt_path.unlink()
                 except Exception as e:
-                    print(f"復元時のtxt削除エラー ({item.filename}): {e}")
+                    logger.warning("復元時のtxt削除エラー (%s): %s", item.filename, e)
                     fail += 1
 
         for filename, txt_file in snapshot_files.items():
@@ -213,7 +236,7 @@ class BackupManager:
                 shutil.copy2(txt_file, dest)
                 success += 1
             except Exception as e:
-                print(f"復元エラー ({filename}): {e}")
+                logger.warning("復元エラー (%s): %s", filename, e)
                 fail += 1
 
         # データセットを再読み込み

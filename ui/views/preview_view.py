@@ -1,4 +1,3 @@
-from pathlib import Path
 from typing import List, Optional
 from html import escape
 
@@ -7,17 +6,18 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QTableWidget, QTableWidgetItem, QHeaderView, QSplitter,
-    QTextBrowser, QMessageBox, QGroupBox, QFrame, QSpinBox,
+    QTextBrowser, QMessageBox, QFrame, QSpinBox,
     QListWidget, QListWidgetItem, QListView
 )
 
 from core.dataset import DatasetModel, ImageItem
 from core.backup_manager import BackupManager
 from core.config_manager import ConfigManager
-from core.default_tag_dict import DEFAULT_GROUP_ORDER, DEFAULT_TAG_GROUPS
-from core.tag_dictionary import build_group_order, normalize_tag
+from core.default_tag_dict import DEFAULT_GROUP_ORDER
+from core.tag_dictionary import build_category_labels, build_group_order, normalize_tag
 from core.tag_sorter import TagSorter
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
+from ui.style import LABEL_HINT, LABEL_SUBTITLE, set_label_role
 
 
 class PreviewView(QWidget):
@@ -41,6 +41,7 @@ class PreviewView(QWidget):
         self._last_sorted_tags: dict[str, List[str]] = {}
         self._current_diff_item: Optional[ImageItem] = None
         self._visible_paths: List[str] = []
+        self._classifier_cache = None
 
         self._init_ui()
 
@@ -120,7 +121,7 @@ class PreviewView(QWidget):
         category_order_row.addWidget(self.btn_category_reset)
 
         self.lbl_category_order_status = QLabel()
-        self.lbl_category_order_status.setStyleSheet("color: #a1a1aa; font-size: 11px;")
+        set_label_role(self.lbl_category_order_status, LABEL_HINT)
         category_order_row.addWidget(self.lbl_category_order_status)
         main_layout.addLayout(category_order_row)
         self.refresh_category_order()
@@ -135,7 +136,7 @@ class PreviewView(QWidget):
         left_layout.setSpacing(6)
 
         lbl_files = QLabel("データセットファイル一覧")
-        lbl_files.setStyleSheet("font-weight: bold; color: #e4e4e7;")
+        set_label_role(lbl_files, LABEL_SUBTITLE)
         left_layout.addWidget(lbl_files)
 
         self.table_files = QTableWidget()
@@ -160,10 +161,10 @@ class PreviewView(QWidget):
 
         diff_title_row = QHBoxLayout()
         lbl_diff_title = QLabel("キャプション差分 (Diff)")
-        lbl_diff_title.setStyleSheet("font-weight: bold; color: #e4e4e7;")
+        set_label_role(lbl_diff_title, LABEL_SUBTITLE)
         diff_title_row.addWidget(lbl_diff_title)
         self.lbl_highlight_hint = QLabel("カテゴリ順を選択すると該当タグを黄色枠で表示")
-        self.lbl_highlight_hint.setStyleSheet("color: #a1a1aa; font-size: 11px;")
+        set_label_role(self.lbl_highlight_hint, LABEL_HINT)
         diff_title_row.addWidget(self.lbl_highlight_hint)
         diff_title_row.addStretch(1)
         self.btn_edit_dictionary = QPushButton("✏ 辞書を編集")
@@ -194,30 +195,25 @@ class PreviewView(QWidget):
     def refresh_category_order(self):
         if self.config_mgr:
             order = self.config_mgr.get_tag_dictionary_group_order()
-            if self.config_mgr.tag_dictionary_available:
-                dictionary = self.config_mgr.load_tag_dictionary_data()
-                categories = dictionary.get("categories", {})
-                labels = {
-                    category: data.get("label", category)
-                    for category, data in categories.items()
-                    if isinstance(data, dict)
-                }
-            else:
-                labels = {group_id: label for group_id, label, _ in DEFAULT_TAG_GROUPS}
         else:
             order = list(DEFAULT_GROUP_ORDER)
-            labels = {group_id: label for group_id, label, _ in DEFAULT_TAG_GROUPS}
 
         self.list_category_order.blockSignals(True)
+        self._populate_category_list(order)
+        self.list_category_order.blockSignals(False)
+        self.lbl_category_order_status.setText(f"{len(order)}カテゴリ")
+
+    def _category_labels(self) -> dict:
+        return self.config_mgr.get_category_labels() if self.config_mgr else build_category_labels()
+
+    def _populate_category_list(self, order: List[str]):
+        labels = self._category_labels()
         self.list_category_order.clear()
         for index, category in enumerate(order, start=1):
-            label = labels.get(category, category)
-            item = QListWidgetItem(f"{index}. {label}")
+            item = QListWidgetItem(f"{index}. {labels.get(category, category)}")
             item.setData(Qt.UserRole, category)
             item.setToolTip(category)
             self.list_category_order.addItem(item)
-        self.list_category_order.blockSignals(False)
-        self.lbl_category_order_status.setText(f"{len(order)}カテゴリ")
 
     def get_category_order(self) -> List[str]:
         return [
@@ -263,24 +259,13 @@ class PreviewView(QWidget):
             self.config_mgr.tag_dictionary_group_order = []
             self.config_mgr.save()
             order = build_group_order(dictionary)
-            labels = {
-                category: data.get("label", category)
-                for category, data in dictionary.get("categories", {}).items()
-                if isinstance(data, dict)
-            }
         else:
             order = list(DEFAULT_GROUP_ORDER)
-            labels = {group_id: label for group_id, label, _ in DEFAULT_TAG_GROUPS}
             if self.config_mgr:
                 self.config_mgr.tag_group_order = order
                 self.config_mgr.save()
 
-        self.list_category_order.clear()
-        for index, category in enumerate(order, start=1):
-            item = QListWidgetItem(f"{index}. {labels.get(category, category)}")
-            item.setData(Qt.UserRole, category)
-            item.setToolTip(category)
-            self.list_category_order.addItem(item)
+        self._populate_category_list(order)
         self.lbl_category_order_status.setText("初期順へ戻しました")
 
     def refresh_preview(self):
@@ -379,25 +364,8 @@ class PreviewView(QWidget):
         new_tags_set = set(item.current_tags)
 
         selected_category = self._selected_category()
-        custom_dict = self.config_mgr.get_tag_dictionary_custom_dict() if self.config_mgr else None
-        normalized_custom_dict = {
-            normalize_tag(tag): group
-            for tag, group in (custom_dict or {}).items()
-        }
-        legacy_group_map = self.config_mgr.get_tag_dictionary_legacy_group_map() if self.config_mgr else None
-        strict_mode = self.config_mgr.sort_strict_mode if self.config_mgr else False
-
-        def category_for_tag(tag: str) -> str:
-            normalized = normalize_tag(tag)
-            if normalized_custom_dict:
-                group = normalized_custom_dict.get(normalized)
-                if group is not None:
-                    return legacy_group_map.get(group, group) if legacy_group_map else group
-                if strict_mode:
-                    return "other"
-            return TagSorter.get_tag_group(
-                tag, legacy_group_map=legacy_group_map, strict_mode=False
-            )
+        # オートソートと同じ判定（TagSorter）でハイライト対象カテゴリを決める
+        category_for_tag = self._group_classifier()
 
         tag_groups = {}
         if selected_category:
@@ -468,6 +436,23 @@ class PreviewView(QWidget):
         </div>
         """
         self.browser_diff.setHtml(html)
+
+    def _group_classifier(self):
+        """現在の辞書設定に対応する TagSorter の判定関数（設定が同じ間は使い回す）。"""
+        if self.config_mgr:
+            custom_dict = self.config_mgr.get_tag_dictionary_custom_dict()
+            legacy_group_map = self.config_mgr.get_tag_dictionary_legacy_group_map()
+            strict_mode = self.config_mgr.sort_strict_mode
+        else:
+            custom_dict, legacy_group_map, strict_mode = None, None, False
+        # JSON辞書の派生データは ConfigManager がキャッシュした同一オブジェクトを返すため、
+        # 同一性で比較すれば辞書が変わったときだけ判定関数を作り直せる。
+        cache = self._classifier_cache
+        if cache and cache[0] is custom_dict and cache[1] is legacy_group_map and cache[2] == strict_mode:
+            return cache[3]
+        classifier = TagSorter.build_group_classifier(custom_dict, legacy_group_map, strict_mode)
+        self._classifier_cache = (custom_dict, legacy_group_map, strict_mode, classifier)
+        return classifier
 
     def _selected_category(self) -> Optional[str]:
         item = self.list_category_order.currentItem()

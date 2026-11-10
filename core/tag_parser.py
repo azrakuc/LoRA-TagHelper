@@ -55,26 +55,3 @@ def remove_exact_tag(tags: List[str], target_tag: str) -> List[str]:
     大文字小文字も含めて厳密に完全一致判定。
     """
     return [t for t in tags if t != target_tag]
-
-
-def remove_exact_tags(tags: List[str], target_tags: Set[str]) -> List[str]:
-    """
-    指定されたタグ集合に含まれるタグと完全一致するもののみを削除。
-    """
-    return [t for t in tags if t not in target_tags]
-
-
-def replace_exact_tag(tags: List[str], old_tag: str, new_tag: str) -> List[str]:
-    """
-    指定タグと完全一致するものを新しいタグ名に置き換える。
-    new_tag が空文字なら削除と同じ。
-    """
-    new_tag_cleaned = new_tag.strip()
-    result = []
-    for t in tags:
-        if t == old_tag:
-            if new_tag_cleaned:
-                result.append(new_tag_cleaned)
-        else:
-            result.append(t)
-    return result

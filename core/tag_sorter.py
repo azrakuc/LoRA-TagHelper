@@ -2,18 +2,36 @@
 """
 タグ自動整列（オートソート）エンジン
 """
-from typing import List, Dict, Optional, Tuple
+from typing import Callable, List, Dict, Optional, Tuple
 from .default_tag_dict import (
     BUILTIN_TAG_DICT,
     DEFAULT_GROUP_ORDER,
     RULE_BASED_PATTERNS
 )
-from .dataset import DatasetModel, ImageItem
+from .dataset import DatasetModel
+# 正規化はアプリ全体で tag_dictionary.normalize_tag に統一する（従来の import 経路も維持）
+from .tag_dictionary import normalize_tag
+
+# カスタム辞書に該当がないことを表す番兵（辞書の値に None が入っていても区別できる）
+_NOT_FOUND = object()
+
+# ルールパターンは読み込み時に一度だけ小文字化しておく
+_LOWERED_RULE_PATTERNS: Tuple[Tuple[str, str, str], ...] = tuple(
+    (pattern.lower(), match_type, group_id)
+    for pattern, match_type, group_id in RULE_BASED_PATTERNS
+)
 
 
-def normalize_tag(tag: str) -> str:
-    """タグのスペース/アンダースコアを小文字スペース区切りに統一"""
-    return tag.lower().replace("_", " ").strip()
+def _build_normalized_custom_dict(custom_dict: Dict[str, str]) -> Dict[str, str]:
+    """custom_dict のキーを正規化した辞書を作る。
+
+    同じ正規化キーが複数ある場合は先に出現したものを採用する
+    （get_tag_group の線形走査で最初に一致したものが返る挙動と同じ）。
+    """
+    normalized: Dict[str, str] = {}
+    for key, group in custom_dict.items():
+        normalized.setdefault(normalize_tag(key), group)
+    return normalized
 
 
 def parse_fixed_tag_positions(text: str) -> Dict[str, int]:
@@ -68,21 +86,59 @@ class TagSorter:
             即座に 'other' を返し、組み込み辞書・ルール判定をスキップする。
             JSON辞書設定時に組み込み辞書の意図しない分類が混ざる問題を防ぐ（SPEC §5, §8）。
             False（デフォルト）は従来の動作と完全に同じ。
+
+        単発の判定用。custom_dict を先頭から走査し、最初に一致したものを使う。
+        多数のタグを判定する sort_caption_tags / sort_dataset は、正規化済み辞書を
+        一度だけ作って辞書引きするため、こちらを経由しない。
         """
         norm_tag = normalize_tag(tag)
         if not norm_tag:
             return "other"
+        custom_group = _NOT_FOUND
+        if custom_dict:
+            # key も正規化して比較（最初に一致したものを採用）
+            for key, group in custom_dict.items():
+                if normalize_tag(key) == norm_tag:
+                    custom_group = group
+                    break
+        return TagSorter._resolve_group(
+            norm_tag, custom_group, bool(custom_dict), legacy_group_map, strict_mode
+        )
+
+    @staticmethod
+    def build_group_classifier(
+        custom_dict: Optional[Dict[str, str]] = None,
+        legacy_group_map: Optional[Dict[str, str]] = None,
+        strict_mode: bool = False,
+    ) -> Callable[[str], str]:
+        """get_tag_group(tag, custom_dict, legacy_group_map, strict_mode) と同じ結果を返す判定関数を作る。
+
+        custom_dict の正規化を一度だけ行うため、多数のタグを判定する画面ではこちらを使う。
+        """
+        normalized_custom_dict = _build_normalized_custom_dict(custom_dict) if custom_dict else None
+
+        def classify(tag: str) -> str:
+            return TagSorter._lookup_group(tag, normalized_custom_dict, legacy_group_map, strict_mode)
+
+        return classify
+
+    @staticmethod
+    def _resolve_group(
+        norm_tag: str,
+        custom_group,
+        has_custom_dict: bool,
+        legacy_group_map: Optional[Dict[str, str]],
+        strict_mode: bool,
+    ) -> str:
+        """正規化済みタグとカスタム辞書の検索結果から、グループIDを決める。"""
         group_map = legacy_group_map or {}
 
         # 1. ユーザーカスタム辞書 (完全一致)
-        if custom_dict:
-            # key も正規化して比較
-            for k, grp in custom_dict.items():
-                if normalize_tag(k) == norm_tag:
-                    return group_map.get(grp, grp)
-            # 厳密モード: custom_dict に見つからなければ即座に other を返す
-            if strict_mode:
-                return "other"
+        if custom_group is not _NOT_FOUND:
+            return group_map.get(custom_group, custom_group)
+        # 厳密モード: custom_dict に見つからなければ即座に other を返す
+        if has_custom_dict and strict_mode:
+            return "other"
 
         # 2. 組み込みDanbooru辞書 (完全一致)
         if norm_tag in BUILTIN_TAG_DICT:
@@ -90,19 +146,37 @@ class TagSorter:
             return group_map.get(group, group)
 
         # 3. ルールベース推定パターン
-        for pattern, match_type, group_id in RULE_BASED_PATTERNS:
-            p = pattern.lower()
+        for pattern, match_type, group_id in _LOWERED_RULE_PATTERNS:
             matched = (
-                (match_type == "prefix" and norm_tag.startswith(p))
-                or (match_type == "suffix" and (norm_tag == p or norm_tag.endswith(" " + p) or norm_tag.endswith(p)))
-                or (match_type == "contains" and p in norm_tag)
-                or (match_type == "exact" and norm_tag == p)
+                (match_type == "prefix" and norm_tag.startswith(pattern))
+                or (match_type == "suffix" and norm_tag.endswith(pattern))
+                or (match_type == "contains" and pattern in norm_tag)
+                or (match_type == "exact" and norm_tag == pattern)
             )
             if matched:
                 return group_map.get(group_id, group_id)
 
         # 4. その他
         return "other"
+
+    @staticmethod
+    def _lookup_group(
+        tag: str,
+        normalized_custom_dict: Optional[Dict[str, str]],
+        legacy_group_map: Optional[Dict[str, str]],
+        strict_mode: bool,
+    ) -> str:
+        """正規化済みカスタム辞書を辞書引きする、get_tag_group と同等の判定。"""
+        norm_tag = normalize_tag(tag)
+        if not norm_tag:
+            return "other"
+        custom_group = (
+            normalized_custom_dict.get(norm_tag, _NOT_FOUND)
+            if normalized_custom_dict else _NOT_FOUND
+        )
+        return TagSorter._resolve_group(
+            norm_tag, custom_group, bool(normalized_custom_dict), legacy_group_map, strict_mode
+        )
 
     @classmethod
     def sort_caption_tags(
@@ -133,6 +207,27 @@ class TagSorter:
         """
         if not tags:
             return []
+        normalized_custom_dict = _build_normalized_custom_dict(custom_dict) if custom_dict else None
+        return cls._sort_tags(
+            tags, fixed_count, group_order, normalized_custom_dict, legacy_group_map,
+            fixed_positions, tag_dict_index, strict_mode,
+        )
+
+    @classmethod
+    def _sort_tags(
+        cls,
+        tags: List[str],
+        fixed_count: int,
+        group_order: Optional[List[str]],
+        normalized_custom_dict: Optional[Dict[str, str]],
+        legacy_group_map: Optional[Dict[str, str]],
+        fixed_positions: Optional[Dict[str, int]],
+        tag_dict_index: Optional[Dict[str, int]],
+        strict_mode: bool,
+    ) -> List[str]:
+        """sort_caption_tags の本体。カスタム辞書は正規化済みのものを受け取る。"""
+        if not tags:
+            return []
 
         order = group_order or DEFAULT_GROUP_ORDER
         # 確実に "other" を順序の末尾に含める
@@ -160,7 +255,7 @@ class TagSorter:
         buckets: Dict[str, List[str]] = {g: [] for g in effective_order}
 
         for tag in target_tags:
-            group = cls.get_tag_group(tag, custom_dict, legacy_group_map, strict_mode)
+            group = cls._lookup_group(tag, normalized_custom_dict, legacy_group_map, strict_mode)
             if group in buckets:
                 buckets[group].append(tag)
             else:
@@ -172,7 +267,7 @@ class TagSorter:
             bucket = buckets[g]
             if tag_dict_index is not None:
                 # 辞書登録タグはインデックス順、未登録タグは inf 扱いでバケット末尾へ。
-                # 同じインデックス同士は元の入力順を維持する（enumerate で安定ソート）。
+                # 同じインデックス同士は元の入力順を維持する（sorted は安定ソート）。
                 bucket = sorted(
                     bucket,
                     key=lambda t: tag_dict_index.get(normalize_tag(t), float("inf")),
@@ -204,19 +299,21 @@ class TagSorter:
         データセット内の全画像のタグを一括ソート。
         変更があった画像数を返す。
         """
+        # カスタム辞書の正規化はデータセット全体で一度だけ行う
+        normalized_custom_dict = _build_normalized_custom_dict(custom_dict) if custom_dict else None
         modified_count = 0
         for item in dataset.items:
             if not item.current_tags:
                 continue
-            new_tags = cls.sort_caption_tags(
+            new_tags = cls._sort_tags(
                 (source_tags_by_path or {}).get(str(item.image_path), item.current_tags),
-                fixed_count=fixed_count,
-                group_order=group_order,
-                custom_dict=custom_dict,
-                legacy_group_map=legacy_group_map,
-                fixed_positions=fixed_positions,
-                tag_dict_index=tag_dict_index,
-                strict_mode=strict_mode,
+                fixed_count,
+                group_order,
+                normalized_custom_dict,
+                legacy_group_map,
+                fixed_positions,
+                tag_dict_index,
+                strict_mode,
             )
             if new_tags != item.current_tags:
                 item.current_tags = new_tags

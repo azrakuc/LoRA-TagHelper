@@ -1,21 +1,21 @@
-from typing import List, Optional, Dict
-from pathlib import Path
+from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QTableWidget, QTableWidgetItem, QHeaderView, QSplitter,
-    QMessageBox, QGroupBox, QTextEdit, QFrame, QLineEdit
+    QMessageBox, QGroupBox, QTextEdit, QFrame
 )
 
 from core.dataset import DatasetModel, ImageItem
-from core.tag_cleaner import TagCleaner, CheckTagSummary
-from core.tag_parser import parse_tags, format_tags
+from core.tag_cleaner import TagCleaner
+from core.tag_parser import parse_tags
 from core.backup_manager import BackupManager
 from core.history_manager import HistoryManager
 from ui.widgets.thumbnail_grid import ThumbnailGrid
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from ui.views.image_detail_view import ImageDetailDialog
+from ui.style import LABEL_SECTION_TITLE, set_label_role
 
 
 class TagCheckView(QWidget):
@@ -55,7 +55,7 @@ class TagCheckView(QWidget):
         left_layout.setSpacing(8)
 
         lbl_tags_header = QLabel("要チェックタグ一覧 (該当画像数)")
-        lbl_tags_header.setStyleSheet("font-weight: bold; font-size: 14px; color: #60a5fa;")
+        set_label_role(lbl_tags_header, LABEL_SECTION_TITLE)
         left_layout.addWidget(lbl_tags_header)
 
         # テーブル
@@ -121,7 +121,7 @@ class TagCheckView(QWidget):
         # グリッド上部バー（全選択・全解除ボタン + 選択件数表示）
         grid_top_bar = QHBoxLayout()
         self.lbl_grid_header = QLabel("該当画像サムネイル一覧")
-        self.lbl_grid_header.setStyleSheet("font-weight: bold; font-size: 14px; color: #60a5fa;")
+        set_label_role(self.lbl_grid_header, LABEL_SECTION_TITLE)
         grid_top_bar.addWidget(self.lbl_grid_header)
 
         grid_top_bar.addSpacing(12)

@@ -12,7 +12,8 @@ from PySide6.QtWidgets import (
 
 from core.history_manager import HistoryManager, HistoryRecord
 from core.dataset import DatasetModel
-from core.backup_manager import BackupManager
+from core.backup_manager import BACKUP_TIMESTAMP_FORMAT, BackupManager
+from ui.style import LABEL_HINT, LABEL_SECTION_TITLE, set_label_role
 
 
 class HistoryView(QWidget):
@@ -55,7 +56,7 @@ class HistoryView(QWidget):
         detail_layout.setSpacing(8)
 
         self.lbl_project_title = QLabel("プロジェクトを選択してください")
-        self.lbl_project_title.setStyleSheet("font-weight: bold; color: #60a5fa; font-size: 14px;")
+        set_label_role(self.lbl_project_title, LABEL_SECTION_TITLE)
         self.lbl_project_title.setTextInteractionFlags(Qt.TextSelectableByMouse)
         detail_layout.addWidget(self.lbl_project_title)
 
@@ -74,7 +75,7 @@ class HistoryView(QWidget):
 
         restore_action_row = QHBoxLayout()
         self.lbl_restore_help = QLabel("プロジェクトの実行時点を選択して復元します")
-        self.lbl_restore_help.setStyleSheet("color: #a1a1aa; font-size: 11px;")
+        set_label_role(self.lbl_restore_help, LABEL_HINT)
         restore_action_row.addWidget(self.lbl_restore_help, stretch=1)
         self.btn_restore_point = QPushButton("選択したポイントへ復元")
         self.btn_restore_point.setObjectName("warningBtn")
@@ -277,7 +278,7 @@ class HistoryView(QWidget):
         for row, backup_path in enumerate(self.current_restore_points):
             display_time = backup_path.name
             try:
-                timestamp = datetime.strptime(backup_path.name, "%Y%m%d_%H%M%S_%f")
+                timestamp = datetime.strptime(backup_path.name, BACKUP_TIMESTAMP_FORMAT)
                 display_time = timestamp.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
             except ValueError:
                 pass

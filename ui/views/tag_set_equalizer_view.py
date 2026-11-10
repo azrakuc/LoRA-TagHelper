@@ -3,7 +3,7 @@
 from typing import List, Optional
 
 from PySide6.QtCore import Qt, QSize, Signal
-from PySide6.QtGui import QBrush, QColor, QIcon, QImageReader, QPixmap
+from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QGroupBox, QHBoxLayout, QLabel, QListWidget,
     QListWidgetItem, QPushButton, QTableWidget, QTableWidgetItem,
@@ -14,10 +14,12 @@ from core.backup_manager import BackupManager
 from core.config_manager import ConfigManager
 from core.dataset import DatasetModel, ImageItem
 from core.default_tag_dict import DEFAULT_TAG_GROUPS
-from core.tag_dictionary import normalize_tag
+from core.tag_dictionary import build_category_labels, normalize_tag
 from core.tag_parser import parse_tags
 from core.tag_sorter import TagSorter
+from ui.thumbnails import ThumbnailIconCache
 from ui.widgets.tag_autocomplete_text_edit import TagAutocompleteTextEdit
+from ui.style import LABEL_MUTED, set_label_role
 
 
 class TagSetEqualizerView(QWidget):
@@ -32,21 +34,14 @@ class TagSetEqualizerView(QWidget):
         self.dataset = dataset
         self.backup_mgr = backup_mgr
         self.config_mgr = config_mgr
-        try:
-            self._custom_dict = config_mgr.get_tag_dictionary_custom_dict() if config_mgr else None
-            self._legacy_group_map = config_mgr.get_tag_dictionary_legacy_group_map() if config_mgr else None
-            self._strict_mode = config_mgr.sort_strict_mode if config_mgr else False
-        except Exception:
-            self._custom_dict = None
-            self._legacy_group_map = None
-            self._strict_mode = False
         self._copied_tags: Optional[List[str]] = None
         self._copied_from_path: Optional[str] = None
-        self._thumbnail_cache = {}
+        # 表の両側（コピー元・適用先）で全画像を表示するため上限なしで保持する
+        self._thumbnail_cache = ThumbnailIconCache(box=64, limit=None, fit_to_box=True)
         self._populated_paths = {}
         self._items_by_path = {}
         self._pasted_target_paths = set()
-        self._category_definitions = self._get_category_definitions()
+        self._reload_dictionary_categories()
         self._init_ui()
 
     def _init_ui(self):
@@ -60,7 +55,7 @@ class TagSetEqualizerView(QWidget):
             "緑色の行と ✓ は今回タグを追加した画像です。txt保存後に表示が解除されます。"
         )
         intro.setWordWrap(True)
-        intro.setStyleSheet("color: #a1a1aa;")
+        set_label_role(intro, LABEL_MUTED)
         layout.addWidget(intro)
 
         external_controls = QHBoxLayout()
@@ -129,7 +124,7 @@ class TagSetEqualizerView(QWidget):
         layout.addLayout(columns, stretch=1)
 
         self.lbl_status = QLabel("データセットを読み込んでください。")
-        self.lbl_status.setStyleSheet("color: #a1a1aa;")
+        set_label_role(self.lbl_status, LABEL_MUTED)
         layout.addWidget(self.lbl_status)
         self.refresh_items()
 
@@ -188,11 +183,7 @@ class TagSetEqualizerView(QWidget):
             tag_count.setTextAlignment(Qt.AlignCenter)
             thumbnail = QTableWidgetItem()
             thumbnail.setFlags(thumbnail.flags() & ~Qt.ItemIsEditable)
-            icon = self._thumbnail_cache.get(str(image.image_path))
-            if icon is None:
-                icon = self._load_thumbnail(str(image.image_path))
-                self._thumbnail_cache[str(image.image_path)] = icon
-            thumbnail.setIcon(icon)
+            thumbnail.setIcon(self._thumbnail_cache.icon(image.image_path))
             thumbnail.setTextAlignment(Qt.AlignCenter)
             if not image.has_txt:
                 name.setForeground(Qt.gray)
@@ -227,24 +218,6 @@ class TagSetEqualizerView(QWidget):
         self._pasted_target_paths.clear()
         self._apply_pasted_markers(self.table_targets)
 
-    @staticmethod
-    def _load_thumbnail(image_path: str) -> QIcon:
-        image_reader = QImageReader(image_path)
-        image_reader.setAutoTransform(True)
-        original_size = image_reader.size()
-        if original_size.isValid() and original_size.width() and original_size.height():
-            scale = min(64 / original_size.width(), 64 / original_size.height())
-            image_reader.setScaledSize(QSize(
-                max(1, round(original_size.width() * scale)),
-                max(1, round(original_size.height() * scale)),
-            ))
-        source_image = image_reader.read()
-        if source_image.isNull():
-            return QIcon()
-        pixmap = QPixmap.fromImage(source_image).scaled(
-            64, 64, Qt.KeepAspectRatio, Qt.SmoothTransformation
-        )
-        return QIcon(pixmap)
 
     @staticmethod
     def _configure_image_table(table: QTableWidget):
@@ -290,43 +263,31 @@ class TagSetEqualizerView(QWidget):
         self._update_copy_preview()
 
     def _get_category_definitions(self):
-        labels = {group_id: label for group_id, label, _ in DEFAULT_TAG_GROUPS}
-        if self.config_mgr and self.config_mgr.tag_dictionary_path:
-            try:
-                dictionary = self.config_mgr.load_tag_dictionary_data()
-                categories = dictionary.get("categories", {})
-                labels.update({
-                    category_id: data.get("label", category_id)
-                    for category_id, data in categories.items()
-                    if isinstance(data, dict)
-                })
-                order = self.config_mgr.get_tag_dictionary_group_order()
-                return [(category_id, labels.get(category_id, category_id)) for category_id in order]
-            except Exception:
-                pass
+        default_order = [group_id for group_id, _, _ in DEFAULT_TAG_GROUPS]
+        # 辞書JSONが壊れている場合は組み込みグループにフォールバックする（従来どおり）
         try:
-            order = self.config_mgr.get_tag_dictionary_group_order() if self.config_mgr else [
-                group_id for group_id, _, _ in DEFAULT_TAG_GROUPS
-            ]
+            labels = self.config_mgr.get_category_labels() if self.config_mgr else build_category_labels()
         except Exception:
-            order = [group_id for group_id, _, _ in DEFAULT_TAG_GROUPS]
+            labels = build_category_labels()
+        try:
+            order = self.config_mgr.get_tag_dictionary_group_order() if self.config_mgr else default_order
+        except Exception:
+            order = default_order
         return [(category_id, labels.get(category_id, category_id)) for category_id in order]
 
     def _reload_dictionary_categories(self):
         try:
-            self._custom_dict = self.config_mgr.get_tag_dictionary_custom_dict() if self.config_mgr else None
-            self._legacy_group_map = self.config_mgr.get_tag_dictionary_legacy_group_map() if self.config_mgr else None
-            self._strict_mode = self.config_mgr.sort_strict_mode if self.config_mgr else False
+            custom_dict = self.config_mgr.get_tag_dictionary_custom_dict() if self.config_mgr else None
+            legacy_group_map = self.config_mgr.get_tag_dictionary_legacy_group_map() if self.config_mgr else None
+            strict_mode = self.config_mgr.sort_strict_mode if self.config_mgr else False
         except Exception:
-            self._custom_dict = None
-            self._legacy_group_map = None
-            self._strict_mode = False
+            custom_dict, legacy_group_map, strict_mode = None, None, False
+        # 辞書の正規化は再読み込み時に一度だけ行い、タグごとの判定は辞書引きにする
+        self._classify_tag = TagSorter.build_group_classifier(custom_dict, legacy_group_map, strict_mode)
         self._category_definitions = self._get_category_definitions()
 
     def _category_for_tag(self, tag: str) -> str:
-        return TagSorter.get_tag_group(
-            tag, self._custom_dict, self._legacy_group_map, self._strict_mode
-        )
+        return self._classify_tag(tag)
 
     def _selected_categories(self):
         return {

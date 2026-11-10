@@ -24,6 +24,8 @@ MAX_NAME_COMMA_TAGS = 100
 
 
 def normalize_tag(value: str) -> str:
+    # 単体実行スクリプトのため独自実装。アプリ側の正本は core/tag_dictionary.normalize_tag。
+    # 差分: こちらはタブ等の空白もまとめて1つの空白にする。
     return " ".join(value.strip().lower().replace("_", " ").split())
 
 

@@ -4,6 +4,7 @@
 LoRA-TagHelper - LoRA学習画像タグ整理・削除支援ツール
 """
 
+import logging
 import sys
 import os
 from pathlib import Path
@@ -15,13 +16,18 @@ if str(ROOT_DIR) not in sys.path:
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
-from PySide6.QtGui import QIcon
 
 from ui.main_window import MainWindow
 from ui.style import DARK_STYLE
 
 
 def main():
+    # core 層の警告・エラー（設定/履歴/txt の読み書き失敗など）をコンソールへ出す
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+
     # 高DPI対応
     QApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough

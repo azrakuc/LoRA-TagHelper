@@ -1,0 +1,249 @@
+"""Characterization tests for core.config_manager (config file format)."""
+
+import json
+import os
+
+from tests.helpers import TempDirTestCase
+from core.config_manager import DEFAULT_CONFIG, ConfigManager
+from core.default_tag_dict import DEFAULT_GROUP_ORDER
+
+
+class ConfigManagerTest(TempDirTestCase):
+    def config_path(self):
+        return self.tmp / "config.json"
+
+    def write_config(self, data):
+        self.config_path().write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    def read_config(self):
+        return json.loads(self.config_path().read_text(encoding="utf-8"))
+
+    def test_missing_file_is_created_with_defaults(self):
+        manager = ConfigManager(self.config_path())
+        self.assertEqual(manager.config, DEFAULT_CONFIG)
+        self.assertEqual(self.read_config(), json.loads(json.dumps(DEFAULT_CONFIG)))
+
+    def test_default_keys_are_stable(self):
+        self.assertEqual(sorted(DEFAULT_CONFIG), sorted([
+            "always_delete_tags", "check_before_delete_tags", "recent_folders", "ui_settings",
+            "fixed_tag_count", "tag_group_order", "custom_tag_groups", "tag_dictionary_path",
+            "autocomplete_csv_path", "tag_dictionary_mode", "tag_dictionary_group_order",
+            "other_position", "fixed_tag_positions", "ai_api_key", "ai_base_url", "ai_model",
+        ]))
+
+    def test_existing_file_is_merged_with_defaults(self):
+        self.write_config({"fixed_tag_count": 3, "ui_settings": {"theme": "light"}, "extra": 1})
+        manager = ConfigManager(self.config_path())
+        self.assertEqual(manager.fixed_tag_count, 3)
+        self.assertEqual(manager.always_delete_tags, DEFAULT_CONFIG["always_delete_tags"])
+        # Task009: ui_settings is merged one level deep; missing keys keep defaults.
+        self.assertEqual(manager.ui_settings, {**DEFAULT_CONFIG["ui_settings"], "theme": "light"})
+        self.assertEqual(manager.external_editor_path, "")
+        self.assertEqual(manager.config["extra"], 1)
+        # Loading alone does not rewrite the file.
+        self.assertEqual(self.read_config()["ui_settings"], {"theme": "light"})
+
+    def test_non_dict_ui_settings_is_kept_as_loaded(self):
+        self.write_config({"ui_settings": None})
+        self.assertIsNone(ConfigManager(self.config_path()).config["ui_settings"])
+
+    def test_non_object_file_falls_back_to_defaults(self):
+        self.write_config(["not", "an", "object"])
+        with self.assertLogs("core.config_manager", level="WARNING"):
+            self.assertEqual(ConfigManager(self.config_path()).config, DEFAULT_CONFIG)
+
+    def test_save_failure_is_logged(self):
+        manager = ConfigManager(self.config_path())
+        self.config_path().unlink()
+        self.config_path().mkdir()  # writing to a directory fails
+        with self.assertLogs("core.config_manager", level="ERROR") as logs:
+            manager.save()
+        self.assertIn("設定保存エラー", logs.output[0])
+
+    def test_config_does_not_share_objects_with_defaults(self):
+        defaults_before = json.loads(json.dumps(DEFAULT_CONFIG))
+        for manager in (ConfigManager(self.config_path()), ConfigManager(self.config_path())):
+            manager.config["always_delete_tags"].append("mutated")
+            manager.config["ui_settings"]["theme"] = "mutated"
+            manager.config["recent_folders"].append("mutated")
+            manager.tag_group_order.append("mutated")
+        self.config_path().write_text("{broken", encoding="utf-8")
+        with self.assertLogs("core.config_manager", level="WARNING"):
+            ConfigManager(self.config_path()).config["custom_tag_groups"]["x"] = []
+        self.assertEqual(json.loads(json.dumps(DEFAULT_CONFIG)), defaults_before)
+        self.assertEqual(DEFAULT_GROUP_ORDER[-1], "other")
+        self.assertNotIn("mutated", DEFAULT_GROUP_ORDER)
+
+    def test_effective_check_tags_excludes_always_delete_tags(self):
+        manager = ConfigManager(self.config_path())
+        manager.always_delete_tags = ["solo", "masterpiece"]
+        manager.check_before_delete_tags = ["1girl", "solo", "smile", "Solo"]
+        self.assertEqual(manager.effective_check_tags(), ["1girl", "smile", "Solo"])
+
+    def test_broken_file_falls_back_to_defaults_without_overwriting(self):
+        self.config_path().write_text("{broken", encoding="utf-8")
+        with self.assertLogs("core.config_manager", level="WARNING") as logs:
+            manager = ConfigManager(self.config_path())
+        self.assertIn("設定読み込みエラー", logs.output[0])
+        self.assertEqual(manager.config, DEFAULT_CONFIG)
+        self.assertEqual(self.config_path().read_text(encoding="utf-8"), "{broken")
+
+    def test_setters_normalize_values_and_save_round_trip(self):
+        manager = ConfigManager(self.config_path())
+        manager.always_delete_tags = [" a ", "", "b"]
+        manager.check_before_delete_tags = ["  ", "c"]
+        manager.fixed_tag_count = -4
+        manager.ai_base_url = " http://x/ "
+        manager.ai_api_key = None
+        manager.external_editor_path = " C:/editor.exe "
+        manager.tag_dictionary_path = None
+        manager.tag_dictionary_mode = ""
+        manager.other_position = ""
+        manager.sort_strict_mode = 1
+        manager.save()
+        saved = self.read_config()
+        self.assertEqual(saved["always_delete_tags"], ["a", "b"])
+        self.assertEqual(saved["check_before_delete_tags"], ["c"])
+        self.assertEqual(saved["fixed_tag_count"], 0)
+        self.assertEqual(saved["ai_base_url"], "http://x")
+        self.assertEqual(saved["ai_api_key"], "")
+        self.assertEqual(saved["ui_settings"]["external_editor_path"], "C:/editor.exe")
+        self.assertEqual(saved["tag_dictionary_path"], "")
+        self.assertEqual(saved["tag_dictionary_mode"], "legacy")
+        self.assertEqual(saved["other_position"], "keep")
+        self.assertIs(saved["sort_strict_mode"], True)
+        reloaded = ConfigManager(self.config_path())
+        self.assertEqual(reloaded.config, manager.config)
+
+    def test_recent_folders_are_resolved_deduplicated_and_capped(self):
+        manager = ConfigManager(self.config_path())
+        for index in range(12):
+            manager.add_recent_folder(str(self.tmp / f"d{index}"))
+        manager.add_recent_folder(str(self.tmp / "d5"))
+        folders = manager.recent_folders
+        self.assertEqual(len(folders), 10)
+        self.assertEqual(folders[0], str((self.tmp / "d5").resolve()))
+        self.assertEqual(folders.count(str((self.tmp / "d5").resolve())), 1)
+        manager.clear_recent_folders()
+        self.assertEqual(self.read_config()["recent_folders"], [])
+
+    def test_fixed_tag_positions(self):
+        manager = ConfigManager(self.config_path())
+        manager.fixed_tag_positions = {"Long_Hair": 2, "  ": 1, "smile": "1"}
+        self.assertEqual(manager.get_fixed_tag_positions(), {"long hair": 1, "smile": 0})
+        manager.fixed_tag_positions = {"x": 0}
+        with self.assertRaises(ValueError):
+            manager.get_fixed_tag_positions()
+
+    def test_custom_tag_dict(self):
+        manager = ConfigManager(self.config_path())
+        manager.custom_tag_groups = {"clothing": [" skirt ", ""], "face_hair": ["Skirt"]}
+        self.assertEqual(manager.get_custom_tag_dict(), {"skirt": "clothing", "Skirt": "face_hair"})
+        self.assertEqual(manager.get_tag_dictionary_custom_dict(), manager.get_custom_tag_dict())
+
+    def test_without_json_dictionary(self):
+        manager = ConfigManager(self.config_path())
+        self.assertFalse(manager.tag_dictionary_available)
+        self.assertEqual(manager.tag_group_order, DEFAULT_GROUP_ORDER)
+        self.assertEqual(manager.get_tag_dictionary_group_order(), DEFAULT_GROUP_ORDER)
+        self.assertEqual(manager.get_tag_dictionary_legacy_group_map(), {})
+        self.assertIsNone(manager.get_tag_dictionary_index())
+        self.assertEqual(manager.load_tag_dictionary_data(), {})
+        manager.config["sort_strict_mode"] = True
+        self.assertFalse(manager.sort_strict_mode)
+
+    def write_dictionary(self, name, tags, label="髪"):
+        path = self.tmp / name
+        path.write_text(json.dumps({
+            "category_order": ["hair", "other"],
+            "categories": {"hair": {"label": label, "tags": tags}, "other": {"tags": []}},
+        }, ensure_ascii=False), encoding="utf-8")
+        return path
+
+    def test_dictionary_is_cached_until_file_changes(self):
+        path = self.write_dictionary("dict.json", ["long hair"])
+        manager = ConfigManager(self.config_path())
+        manager.tag_dictionary_path = str(path)
+        first = manager.load_tag_dictionary_data()
+        self.assertIs(manager.load_tag_dictionary_data(), first)
+        custom = manager.get_tag_dictionary_custom_dict()
+        self.assertIs(manager.get_tag_dictionary_custom_dict(), custom)
+        self.assertIs(manager.get_tag_dictionary_index(), manager.get_tag_dictionary_index())
+        self.assertIs(manager.get_tag_dictionary_legacy_group_map(),
+                      manager.get_tag_dictionary_legacy_group_map())
+
+        # Rewrite with a different size and a later mtime -> reloaded.
+        self.write_dictionary("dict.json", ["long hair", "twintails"])
+        stat = path.stat()
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10_000_000))
+        reloaded = manager.load_tag_dictionary_data()
+        self.assertIsNot(reloaded, first)
+        self.assertIn("twintails", manager.get_tag_dictionary_custom_dict())
+        self.assertEqual(manager.get_tag_dictionary_index()["twintails"], 1)
+
+    def test_same_size_rewrite_with_new_mtime_is_reloaded(self):
+        path = self.write_dictionary("dict.json", ["aaaa"])
+        manager = ConfigManager(self.config_path())
+        manager.tag_dictionary_path = str(path)
+        self.assertIn("aaaa", manager.get_tag_dictionary_custom_dict())
+        before = path.stat()
+        self.write_dictionary("dict.json", ["bbbb"])
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns + 10_000_000))
+        self.assertEqual(path.stat().st_size, before.st_size)
+        self.assertIn("bbbb", manager.get_tag_dictionary_custom_dict())
+
+    def test_switching_path_uses_the_new_dictionary(self):
+        first = self.write_dictionary("a.json", ["long hair"], label="A")
+        second = self.write_dictionary("b.json", ["twintails"], label="B")
+        manager = ConfigManager(self.config_path())
+        manager.tag_dictionary_path = str(first)
+        self.assertEqual(manager.get_category_labels()["hair"], "A")
+        manager.tag_dictionary_path = str(second)
+        self.assertEqual(manager.get_category_labels()["hair"], "B")
+        self.assertEqual(manager.get_tag_dictionary_custom_dict(), {"twintails": "hair"})
+        manager.tag_dictionary_path = ""
+        self.assertEqual(manager.load_tag_dictionary_data(), {})
+
+    def test_broken_dictionary_raises_and_recovers_after_fix(self):
+        path = self.tmp / "dict.json"
+        path.write_text("{broken", encoding="utf-8")
+        manager = ConfigManager(self.config_path())
+        manager.tag_dictionary_path = str(path)
+        with self.assertRaises(ValueError):
+            manager.load_tag_dictionary_data()
+        self.write_dictionary("dict.json", ["long hair"])
+        self.assertEqual(manager.get_tag_dictionary_custom_dict(), {"long hair": "hair"})
+
+    def test_category_labels(self):
+        manager = ConfigManager(self.config_path())
+        labels = manager.get_category_labels()
+        self.assertEqual(labels["face_hair"], "顔パーツ・髪")
+        manager.tag_dictionary_path = str(self.write_dictionary("dict.json", []))
+        labels = manager.get_category_labels()
+        self.assertEqual(labels["hair"], "髪")
+        self.assertEqual(labels["other"], "other")  # dictionary category without label -> id
+        self.assertEqual(labels["face_hair"], "顔パーツ・髪")  # built-in groups stay available
+
+    def test_with_json_dictionary(self):
+        dictionary_path = self.tmp / "dict.json"
+        dictionary_path.write_text(json.dumps({
+            "category_order": ["hair", "attire", "other"],
+            "categories": {
+                "hair": {"tags": ["long hair"]},
+                "attire": {"tags": ["skirt"]},
+                "other": {"tags": []},
+            },
+        }), encoding="utf-8")
+        manager = ConfigManager(self.config_path())
+        manager.tag_dictionary_path = str(dictionary_path)
+        self.assertTrue(manager.tag_dictionary_available)
+        self.assertEqual(manager.get_tag_dictionary_group_order(), ["hair", "attire", "other"])
+        self.assertEqual(manager.get_tag_dictionary_custom_dict(), {"long hair": "hair", "skirt": "attire"})
+        self.assertEqual(manager.get_tag_dictionary_legacy_group_map()["face_hair"], "hair")
+        self.assertEqual(manager.get_tag_dictionary_index(), {"long hair": 0, "skirt": 0})
+        # Configured order: unknown and "other" entries are dropped, "other" goes last.
+        manager.tag_dictionary_group_order = ["other", "attire", "missing", "attire"]
+        self.assertEqual(manager.get_tag_dictionary_group_order(), ["attire", "hair", "other"])
+        self.assertEqual(manager.tag_group_order, ["attire", "hair", "other"])
+        manager.config["sort_strict_mode"] = True
+        self.assertTrue(manager.sort_strict_mode)

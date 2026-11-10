@@ -264,6 +264,35 @@ QLabel {
     color: #e4e4e7;
 }
 
+/* ラベルの役割（set_label_role で指定） */
+QLabel[role="hint"] {
+    color: #a1a1aa;
+    font-size: 11px;
+}
+QLabel[role="muted"] {
+    color: #a1a1aa;
+}
+QLabel[role="sectionTitle"] {
+    font-weight: bold;
+    font-size: 14px;
+    color: #60a5fa;
+}
+QLabel[role="subTitle"] {
+    font-weight: bold;
+    color: #e4e4e7;
+}
+
+/* 検証結果などの状態表示（set_label_status で指定。未指定時は役割の色） */
+QLabel[role="hint"][status="ok"] {
+    color: #34d399;
+}
+QLabel[role="hint"][status="warning"] {
+    color: #fbbf24;
+}
+QLabel[role="hint"][status="error"] {
+    color: #f87171;
+}
+
 /* ステータスバー */
 QStatusBar {
     background-color: #121215;
@@ -271,3 +300,33 @@ QStatusBar {
     color: #a1a1aa;
 }
 """
+
+# ---- ラベルの役割・状態（DARK_STYLE の QLabel[role=...] / [status=...] に対応） ----
+LABEL_HINT = "hint"                  # 補足説明（灰色・小さめ）
+LABEL_MUTED = "muted"                # 控えめな本文（灰色）
+LABEL_SECTION_TITLE = "sectionTitle"  # 区画の見出し（青・太字・大きめ）
+LABEL_SUBTITLE = "subTitle"          # 小見出し（太字）
+
+STATUS_INFO = ""          # 役割どおりの色
+STATUS_OK = "ok"          # 緑
+STATUS_WARNING = "warning"  # 黄
+STATUS_ERROR = "error"    # 赤
+
+
+def _repolish(widget) -> None:
+    """動的プロパティ変更をスタイルシートへ反映させる。"""
+    style = widget.style()
+    style.unpolish(widget)
+    style.polish(widget)
+    widget.update()
+
+
+def set_label_role(label, role: str) -> None:
+    label.setProperty("role", role)
+    _repolish(label)
+
+
+def set_label_status(label, status: str) -> None:
+    """LABEL_HINT のラベルの文字色を状態に応じて切り替える。"""
+    label.setProperty("status", status)
+    _repolish(label)

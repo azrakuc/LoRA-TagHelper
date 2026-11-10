@@ -1,53 +1,47 @@
 from pathlib import Path
-from typing import Optional, List
+from typing import Optional
 
-from PySide6.QtCore import Qt, Signal, QObject, QThread
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QFileDialog, QComboBox, QGroupBox, QFrame, QListWidget, QMessageBox,
+    QFileDialog, QComboBox, QGroupBox, QFrame, QMessageBox,
     QProgressBar,
 )
 
 from core.dataset import DatasetModel
 from core.config_manager import ConfigManager
 from core.backup_manager import BackupManager
+from ui.dialogs import warn_failed_txt_creations
+from ui.workers import FunctionWorker, start_worker
+from ui.style import LABEL_MUTED, set_label_role
 
 
-class _DatasetLoadWorker(QObject):
-    progress = Signal(str, int, int)
-    finished = Signal(str, object, str)
+def _throttled_progress(report_progress):
+    """Forward progress only about every 1% (plus phase changes and the last step)."""
+    last_progress = {"phase": None, "current": 0}
 
-    def __init__(self, dataset, backup_mgr, folder_path):
-        super().__init__()
-        self.dataset = dataset
-        self.backup_mgr = backup_mgr
-        self.folder_path = Path(folder_path)
+    def callback(phase, current, total):
+        step = max(1, total // 100) if total > 0 else 1
+        if (
+            phase != last_progress["phase"]
+            or current - last_progress["current"] >= step
+            or current >= total
+        ):
+            report_progress(phase, current, total)
+            last_progress["phase"] = phase
+            last_progress["current"] = current
 
-    def run(self):
-        try:
-            last_progress = {"phase": None, "current": 0}
+    return callback
 
-            def callback(phase, current, total):
-                step = max(1, total // 100) if total > 0 else 1
-                if (
-                    phase != last_progress["phase"]
-                    or current - last_progress["current"] >= step
-                    or current >= total
-                ):
-                    self.progress.emit(phase, current, total)
-                    last_progress["phase"] = phase
-                    last_progress["current"] = current
 
-            backup_path = self.backup_mgr.create_backup_before_empty_txt_creation(
-                self.folder_path, progress_callback=callback
-            )
-            self.dataset.load(
-                str(self.folder_path), create_missing_txt=True,
-                progress_callback=callback,
-            )
-            self.finished.emit(str(self.folder_path), backup_path, "")
-        except Exception as error:
-            self.finished.emit(str(self.folder_path), None, str(error))
+def _load_dataset_folder(report_progress, dataset, backup_mgr, folder_path: Path):
+    """Worker-thread body: back up existing txt, then load and create missing txt."""
+    callback = _throttled_progress(report_progress)
+    backup_path = backup_mgr.create_backup_before_empty_txt_creation(
+        folder_path, progress_callback=callback
+    )
+    dataset.load(str(folder_path), create_missing_txt=True, progress_callback=callback)
+    return backup_path
 
 
 class DatasetView(QWidget):
@@ -64,6 +58,7 @@ class DatasetView(QWidget):
         self.last_empty_txt_backup_path: Optional[Path] = None
         self._load_thread = None
         self._load_worker = None
+        self._loading_folder_path = ""
 
         self.setAcceptDrops(True)
         self._init_ui()
@@ -112,7 +107,7 @@ class DatasetView(QWidget):
         # 最近開いたフォルダ
         recent_layout = QHBoxLayout()
         lbl_recent = QLabel("最近開いたフォルダ:")
-        lbl_recent.setStyleSheet("color: #a1a1aa;")
+        set_label_role(lbl_recent, LABEL_MUTED)
         recent_layout.addWidget(lbl_recent)
 
         self.combo_recent = QComboBox()
@@ -215,17 +210,18 @@ class DatasetView(QWidget):
         self.btn_start.setEnabled(False)
         self.loading_changed.emit(True)
 
-        self._load_thread = QThread(self)
-        self._load_worker = _DatasetLoadWorker(self.dataset, self.backup_mgr, path)
-        self._load_worker.moveToThread(self._load_thread)
-        self._load_thread.started.connect(self._load_worker.run)
-        self._load_worker.progress.connect(self._update_load_progress)
-        self._load_worker.finished.connect(self._on_folder_load_finished)
-        self._load_worker.finished.connect(self._load_thread.quit)
-        self._load_worker.finished.connect(self._load_worker.deleteLater)
-        self._load_thread.finished.connect(self._load_thread.deleteLater)
-        self._load_thread.finished.connect(self._clear_load_worker)
-        self._load_thread.start()
+        self._loading_folder_path = str(path)
+        self._load_worker = FunctionWorker(_load_dataset_folder, self.dataset, self.backup_mgr, path)
+        self._load_thread = start_worker(
+            self,
+            self._load_worker,
+            on_finished=self._on_load_worker_finished,
+            on_progress=self._update_load_progress,
+            on_thread_finished=self._clear_load_worker,
+        )
+
+    def _on_load_worker_finished(self, backup_path, error: str):
+        self._on_folder_load_finished(self._loading_folder_path, backup_path, error)
 
     def _on_folder_load_finished(self, folder_path: str, backup_path, error: str):
         self.drop_frame.setEnabled(True)
@@ -267,16 +263,9 @@ class DatasetView(QWidget):
         self._hide_load_progress()
         self.loading_changed.emit(False)
         if self.dataset.failed_txt_creations:
-            failures = "\n".join(
-                f"{path.name}: {error}"
-                for path, error in self.dataset.failed_txt_creations[:5]
-            )
-            QMessageBox.warning(
-                self,
-                "空txtを作成できませんでした",
-                f"{len(self.dataset.failed_txt_creations)} 件のtxtを作成できませんでした。\n"
-                "該当画像はタグコピペの適用先として使えません。\n\n"
-                f"{failures}",
+            warn_failed_txt_creations(
+                self, self.dataset.failed_txt_creations,
+                note="該当画像はタグコピペの適用先として使えません。",
             )
 
     def _update_load_progress(self, phase: str, current: int, total: int):

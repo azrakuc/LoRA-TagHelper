@@ -1,8 +1,5 @@
 """Edit dictionary categories for tags in the currently selected caption."""
 
-import json
-import shutil
-from datetime import datetime
 from pathlib import Path
 from typing import Dict, List
 
@@ -13,6 +10,7 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
+from core.dictionary_io import backup_dictionary_file, save_dictionary_atomic
 from core.tag_dictionary import build_custom_tag_dict, load_tag_dictionary, normalize_tag
 
 
@@ -133,17 +131,8 @@ class DictionaryEditorDialog(QDialog):
             for tag, target in moves:
                 self._move_tag(tag, target)
 
-            backup_dir = self.dictionary_path.parent / ".lora_taghelper_backups"
-            backup_dir.mkdir(parents=True, exist_ok=True)
-            backup = backup_dir / (
-                f"{self.dictionary_path.name}.{datetime.now():%Y%m%d-%H%M%S}.bak"
-            )
-            shutil.copy2(self.dictionary_path, backup)
-            temp_path = self.dictionary_path.with_name(self.dictionary_path.name + ".tmp")
-            with temp_path.open("w", encoding="utf-8", newline="\n") as handle:
-                json.dump(self.dictionary, handle, ensure_ascii=False, indent=2)
-                handle.write("\n")
-            temp_path.replace(self.dictionary_path)
+            backup_dictionary_file(self.dictionary_path)
+            save_dictionary_atomic(self.dictionary_path, self.dictionary)
         except (OSError, TypeError, ValueError) as error:
             QMessageBox.critical(self, "辞書保存エラー", f"辞書を保存できませんでした:\n{error}")
             return

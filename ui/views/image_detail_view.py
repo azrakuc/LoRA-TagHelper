@@ -1,16 +1,15 @@
-from pathlib import Path
 from typing import List, Optional
-from PIL import Image
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QPixmap, QImage
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QTextEdit, QCheckBox, QSplitter, QWidget, QMessageBox
+    QTextEdit, QCheckBox, QSplitter, QWidget
 )
 
 from core.dataset import ImageItem
 from core.tag_parser import parse_tags, format_tags, deduplicate_tags
+from ui.style import LABEL_HINT, set_label_role
 
 
 class ImageDetailDialog(QDialog):
@@ -70,7 +69,7 @@ class ImageDetailDialog(QDialog):
         img_layout.addWidget(self.lbl_image)
 
         self.lbl_info = QLabel()
-        self.lbl_info.setStyleSheet("color: #a1a1aa; font-size: 11px;")
+        set_label_role(self.lbl_info, LABEL_HINT)
         img_layout.addWidget(self.lbl_info)
 
         splitter.addWidget(img_container)

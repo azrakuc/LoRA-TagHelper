@@ -1,10 +1,9 @@
 """Dataset-wide tag quality review and batch editing view."""
 
-from collections import OrderedDict, defaultdict
+from collections import defaultdict
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal, QObject, QThread, QSize, QTimer
-from PySide6.QtGui import QPixmap, QIcon, QImageReader
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QSplitter, QTabWidget, QLabel, QPushButton,
     QTableWidget, QTableWidgetItem, QListWidget, QListWidgetItem, QLineEdit,
@@ -12,15 +11,99 @@ from PySide6.QtWidgets import (
     QPlainTextEdit, QProgressBar,
 )
 
-from core.tag_quality_checker import TagQualityChecker, parse_dictionary_category_map
-from core.tag_dictionary import normalize_tag
-from core.default_tag_dict import BUILTIN_TAG_DICT, DEFAULT_TAG_GROUPS
+from core.tag_quality_checker import (
+    ISSUE_CONTRADICTION,
+    ISSUE_CSV_UNKNOWN,
+    ISSUE_SPACING_VARIANT,
+    TagQualityChecker,
+    parse_dictionary_category_map,
+)
+from core.tag_dictionary import build_category_labels, normalize_tag, tag_sort_key
+from core.default_tag_dict import BUILTIN_TAG_DICT
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
 from core.ai_tag_advisor import AITagAdvisor
+from ui.thumbnails import ThumbnailIconCache
 from ui.widgets.thumbnail_grid import ThumbnailGrid
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from ui.views.image_detail_view import ImageDetailDialog
 from core.tag_parser import parse_tags
+
+
+# --- 確認項目（findings）の理由ラベル -------------------------------------------
+# core の TagIssue.issue（ISSUE_*）に加え、この画面で付与する理由
+REASON_ISOLATED = "孤立タグ（1〜2枚）"
+REASON_OUTSIDE_DICTIONARY_CSV_KNOWN = "辞書外タグ（CSV既知）"
+REASON_OUTSIDE_DICTIONARY_CSV_UNKNOWN = "辞書外タグ（CSV未知）"
+REASON_NO_CAPTION = "キャプションなし"
+REASON_NO_TAGS = "タグなし画像"
+REASON_FEW_TAGS = "タグ数が少ない画像"
+REASON_FREQUENCY_ONLY = "タグ頻度"
+
+REASONS_OUTSIDE_DICTIONARY = frozenset({
+    REASON_OUTSIDE_DICTIONARY_CSV_KNOWN, REASON_OUTSIDE_DICTIONARY_CSV_UNKNOWN,
+})
+
+# 一覧の「種別」列に出す短縮名
+REASON_SHORT_LABELS = {
+    ISSUE_SPACING_VARIANT: "表記ゆれ",
+    ISSUE_CONTRADICTION: "矛盾",
+    ISSUE_CSV_UNKNOWN: "CSV未登録",
+    REASON_OUTSIDE_DICTIONARY_CSV_KNOWN: "辞書外・CSV既知",
+    REASON_OUTSIDE_DICTIONARY_CSV_UNKNOWN: "辞書外・CSV未知",
+    REASON_ISOLATED: "孤立タグ",
+    REASON_NO_CAPTION: "txtなし",
+    REASON_NO_TAGS: "タグなし",
+    REASON_FEW_TAGS: "タグ数少",
+    REASON_FREQUENCY_ONLY: "頻度",
+}
+
+# 一覧の並び順（小さいほど上）。項目内で最も優先度の高い理由で並べる
+REASON_SORT_PRIORITY = {
+    ISSUE_CONTRADICTION: 0,
+    ISSUE_SPACING_VARIANT: 1,
+    ISSUE_CSV_UNKNOWN: 2,
+    REASON_OUTSIDE_DICTIONARY_CSV_KNOWN: 3,
+    REASON_OUTSIDE_DICTIONARY_CSV_UNKNOWN: 3,
+    REASON_ISOLATED: 4,
+    REASON_NO_TAGS: 5,
+    REASON_NO_CAPTION: 6,
+    REASON_FEW_TAGS: 7,
+    REASON_FREQUENCY_ONLY: 8,
+}
+
+# 「確認項目」コンボボックス（キー, 表示名）。表示順はこの並び
+FINDING_FILTERS = (
+    ("needs_review", "確認が必要な項目"),
+    ("all_tags", "すべてのタグ"),
+    ("isolated", "孤立タグ"),
+    ("sparse_images", "タグ数が少ない画像"),
+    ("spacing_variant", "表記ゆれ"),
+    ("contradiction", "矛盾タグ"),
+    ("csv_unknown", "CSV未登録タグ"),
+    ("outside_dictionary", "辞書外タグ"),
+)
+
+_FILTER_REQUIRED_REASONS = {
+    "isolated": {REASON_ISOLATED},
+    "spacing_variant": {ISSUE_SPACING_VARIANT},
+    "contradiction": {ISSUE_CONTRADICTION},
+    "csv_unknown": {ISSUE_CSV_UNKNOWN},
+    "outside_dictionary": REASONS_OUTSIDE_DICTIONARY,
+}
+
+
+def _finding_matches_filter(entry, filter_key) -> bool:
+    reasons = entry["reasons"]
+    if filter_key == "needs_review":
+        return reasons != [REASON_FREQUENCY_ONLY]
+    if filter_key == "all_tags":
+        return entry["kind"] == "tag"
+    if filter_key == "sparse_images":
+        return entry["kind"] == "image"
+    required = _FILTER_REQUIRED_REASONS.get(filter_key)
+    if required is not None:
+        return any(reason in required for reason in reasons)
+    return True
 
 
 class _AIWorker(QObject):
@@ -46,8 +129,7 @@ class TagCleansingView(QWidget):
         self.suggester = suggester
         self.checker = TagQualityChecker()
         self.csv_tags = self._load_csv_tags()
-        self._image_icon_cache = OrderedDict()
-        self._image_icon_cache_limit = 256
+        self._image_icon_cache = ThumbnailIconCache(box=80, limit=256)
         self._compare_grid_loaded = False
         self._compare_selected_paths = set()
         self._compare_page = 0
@@ -149,7 +231,6 @@ class TagCleansingView(QWidget):
 
     def _populate_compare_categories(self):
         dictionary = self.config_mgr.load_tag_dictionary_data() if self.config_mgr else {}
-        categories = dictionary.get("categories", {}) if isinstance(dictionary, dict) else {}
         self._compare_tag_categories = parse_dictionary_category_map(dictionary)
         # Fill uncategorized JSON tags from the app's regular user/built-in mapping.
         try:
@@ -161,9 +242,8 @@ class TagCleansingView(QWidget):
         for tag, category in BUILTIN_TAG_DICT.items():
             self._compare_tag_categories.setdefault(normalize_tag(tag), category)
 
-        labels = {category_id: str(data.get("label", category_id))
-                  for category_id, data in categories.items() if isinstance(data, dict)}
-        labels.update({group_id: label for group_id, label, _description in DEFAULT_TAG_GROUPS})
+        # タブ3・4と同じ表示名（JSON辞書のラベル優先、なければ組み込みグループ名）
+        labels = build_category_labels(dictionary)
         self.compare_category.blockSignals(True)
         self.compare_category.clear()
         self.compare_category.addItem("全カテゴリ", "__all__")
@@ -271,12 +351,15 @@ class TagCleansingView(QWidget):
         """Load comparison thumbnails when needed; defer statistics until opened."""
         self._compare_grid_loaded = True
         self._refresh_ai_status()
-        if self.subtabs.currentIndex() == 1 and self._findings_dirty:
+        if self._stats_tab_active() and self._findings_dirty:
             self.refresh_findings()
         self._refresh_compare_grid()
 
+    def _stats_tab_active(self) -> bool:
+        return self.subtabs.currentWidget() is self.stats_tab
+
     def _on_subtab_changed(self, index):
-        if index == 1 and self._findings_dirty:
+        if self.subtabs.widget(index) is self.stats_tab and self._findings_dirty:
             self.refresh_findings()
 
     def _update_comparison(self):
@@ -311,7 +394,7 @@ class TagCleansingView(QWidget):
         self.compare_table.setRowCount(len(ordered))
         for row, key in enumerate(ordered):
             present_count = frequencies[key]
-            variants = sorted(names_by_tag[key], key=str.casefold)
+            variants = sorted(names_by_tag[key], key=tag_sort_key)
             tag_label = " / ".join(variants)
             status = "この画像" if count == 1 else ("共通" if present_count == count else "差分")
             attached_images = images_by_tag.get(key, [])
@@ -324,7 +407,7 @@ class TagCleansingView(QWidget):
                 cell = QTableWidgetItem(value)
                 if col == 0:
                     cell.setData(Qt.UserRole, key)
-                    cell.setData(Qt.UserRole + 1, sorted(names_by_tag[key], key=str.casefold))
+                    cell.setData(Qt.UserRole + 1, sorted(names_by_tag[key], key=tag_sort_key))
                 if col == 1:
                     cell.setForeground(Qt.green if present_count == count else Qt.yellow)
                 if col == 2:
@@ -439,10 +522,8 @@ class TagCleansingView(QWidget):
         filter_row.setContentsMargins(0, 0, 0, 0)
         filter_row.addWidget(QLabel("確認項目:"))
         self.finding_filter = QComboBox()
-        self.finding_filter.addItems([
-            "確認が必要な項目", "すべてのタグ", "孤立タグ", "タグ数が少ない画像",
-            "表記ゆれ", "矛盾タグ", "CSV未登録タグ", "辞書外タグ",
-        ])
+        for key, label in FINDING_FILTERS:
+            self.finding_filter.addItem(label, key)
         self.finding_filter.currentIndexChanged.connect(self.refresh_findings)
         filter_row.addWidget(self.finding_filter, 1)
         self.finding_count = QLabel()
@@ -513,8 +594,8 @@ class TagCleansingView(QWidget):
                 return None
             entry = tag_findings.setdefault(key, {
                 "kind": "tag", "key": key,
-                "tag": sorted(normalized_variants.get(key, {tag}), key=str.casefold)[0],
-                "display_tag": " / ".join(sorted(normalized_variants.get(key, {tag}), key=str.casefold)),
+                "tag": sorted(normalized_variants.get(key, {tag}), key=tag_sort_key)[0],
+                "display_tag": " / ".join(sorted(normalized_variants.get(key, {tag}), key=tag_sort_key)),
                 "category": category_map.get(key, "other"),
                 "count": len(normalized_items.get(key, ())),
                 "reasons": [], "candidates": [],
@@ -524,8 +605,8 @@ class TagCleansingView(QWidget):
         for tag, count in stats.frequency:
             tag_entry(tag, count)
         for key, entry in tag_findings.items():
-            if entry["count"] <= 2 and "孤立タグ（1〜2枚）" not in entry["reasons"]:
-                entry["reasons"].append("孤立タグ（1〜2枚）")
+            if entry["count"] <= 2 and REASON_ISOLATED not in entry["reasons"]:
+                entry["reasons"].append(REASON_ISOLATED)
         for issue in self.checker.find_issues(
             self.dataset, self.csv_tags if self.csv_tags else None
         ):
@@ -533,7 +614,7 @@ class TagCleansingView(QWidget):
             if entry:
                 if issue.issue not in entry["reasons"]:
                     entry["reasons"].append(issue.issue)
-                if issue.issue == "アンダースコア/スペース表記ゆれ":
+                if issue.issue == ISSUE_SPACING_VARIANT:
                     entry["candidates"].extend(
                         value for value in issue.candidates if value not in entry["candidates"]
                     )
@@ -541,7 +622,7 @@ class TagCleansingView(QWidget):
         if dictionary_available:
             for unknown in self.checker.find_unknown_tags(self.dataset, dictionary, self.csv_tags):
                 entry = tag_entry(unknown.tag, unknown.image_count)
-                label = "辞書外タグ（CSV既知）" if unknown.csv_known else "辞書外タグ（CSV未知）"
+                label = REASON_OUTSIDE_DICTIONARY_CSV_KNOWN if unknown.csv_known else REASON_OUTSIDE_DICTIONARY_CSV_UNKNOWN
                 if entry and label not in entry["reasons"]:
                     entry["reasons"].append(label)
 
@@ -549,50 +630,23 @@ class TagCleansingView(QWidget):
         for entry in tag_findings.values():
             entry["reasons"].sort()
             if not entry["reasons"]:
-                entry["reasons"] = ["タグ頻度"]
+                entry["reasons"] = [REASON_FREQUENCY_ONLY]
             findings.append(entry)
         for item, tag_count in stats.sparse_images:
-            reason = "キャプションなし" if not item.has_txt else ("タグなし画像" if tag_count == 0 else "タグ数が少ない画像")
+            reason = (REASON_NO_CAPTION if not item.has_txt
+                      else (REASON_NO_TAGS if tag_count == 0 else REASON_FEW_TAGS))
             findings.append({"kind": "image", "image": item, "tag": item.filename, "category": "画像",
                              "count": 1, "tag_count": tag_count, "reasons": [reason], "candidates": []})
 
-        filter_index = self.finding_filter.currentIndex()
-        reason_by_filter = {
-            2: "孤立タグ", 4: "表記ゆれ", 5: "矛盾するタグ", 6: "Danbooru CSV未登録", 7: "辞書外タグ",
-        }
-        visible = []
-        for entry in findings:
-            reasons = entry["reasons"]
-            if filter_index == 0 and reasons == ["タグ頻度"]:
-                continue
-            if filter_index == 1 and entry["kind"] != "tag":
-                continue
-            if filter_index == 2 and not any("孤立タグ" in reason for reason in reasons):
-                continue
-            if filter_index == 3 and entry["kind"] != "image":
-                continue
-            if filter_index in reason_by_filter and not any(reason_by_filter[filter_index] in reason for reason in reasons):
-                continue
-            visible.append(entry)
-        priority = ("矛盾", "表記ゆれ", "CSV未登録", "辞書外", "孤立タグ", "タグなし", "キャプションなし", "タグ数が少ない", "タグ頻度")
+        filter_key = self.finding_filter.currentData()
+        visible = [entry for entry in findings if _finding_matches_filter(entry, filter_key)]
+        unknown_priority = len(REASON_SORT_PRIORITY)
         visible.sort(key=lambda entry: (
-            min((next((i for i, marker in enumerate(priority) if marker in reason), len(priority))
-                 for reason in entry["reasons"]), default=len(priority)),
+            min((REASON_SORT_PRIORITY.get(reason, unknown_priority) for reason in entry["reasons"]),
+                default=unknown_priority),
             entry["count"], entry["tag"].casefold(),
         ))
         self._visible_findings = visible
-        short_reason = {
-            "アンダースコア/スペース表記ゆれ": "表記ゆれ",
-            "矛盾するタグの併存": "矛盾",
-            "Danbooru CSV未登録": "CSV未登録",
-            "辞書外タグ（CSV既知）": "辞書外・CSV既知",
-            "辞書外タグ（CSV未知）": "辞書外・CSV未知",
-            "孤立タグ（1〜2枚）": "孤立タグ",
-            "キャプションなし": "txtなし",
-            "タグなし画像": "タグなし",
-            "タグ数が少ない画像": "タグ数少",
-            "タグ頻度": "頻度",
-        }
         short_category = {
             "subject": "主題", "appearance": "外見", "attire": "衣装",
             "sexual_attire": "NSFW", "clothing": "衣装", "face_hair": "顔・髪",
@@ -609,7 +663,7 @@ class TagCleansingView(QWidget):
                 candidate_text = f"出現率 {entry['count'] / max(1, stats.image_count):.1%}"
             category = entry.get("category", "その他")
             category = short_category.get(category, category)
-            values = [" / ".join(short_reason.get(reason, reason) for reason in entry["reasons"]), entry.get("display_tag", entry["tag"]),
+            values = [" / ".join(REASON_SHORT_LABELS.get(reason, reason) for reason in entry["reasons"]), entry.get("display_tag", entry["tag"]),
                       category, str(entry["count"]), candidate_text]
             for column, value in enumerate(values):
                 cell = QTableWidgetItem(value)
@@ -665,7 +719,7 @@ class TagCleansingView(QWidget):
         self.btn_finding_replace.setEnabled(tag_action)
         self.btn_finding_remove.setEnabled(tag_action)
         self.btn_finding_dictionary.setEnabled(
-            tag_action and any("辞書外タグ" in reason for reason in entry["reasons"])
+            tag_action and any(reason in REASONS_OUTSIDE_DICTIONARY for reason in entry["reasons"])
             and bool(self.config_mgr and self.config_mgr.tag_dictionary_available)
         )
         self.btn_finding_open_image.setEnabled(bool(items))
@@ -801,35 +855,13 @@ class TagCleansingView(QWidget):
         table.setEditTriggers(QAbstractItemView.NoEditTriggers); table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         return table
 
-    def _items_for(self, tag):
-        return [item for item in self.dataset.items if tag in item.current_tags]
-
     def _fill_images(self, widget, items):
         widget.clear()
         widget.setIconSize(QSize(80, 80))
         for item in items:
             entry = QListWidgetItem(item.filename)
             entry.setData(Qt.UserRole, item)
-            try:
-                stat = item.image_path.stat()
-                key = (str(item.image_path), stat.st_mtime_ns, stat.st_size, 80)
-                icon = self._image_icon_cache.get(key)
-                if icon is None:
-                    reader = QImageReader(str(item.image_path)); reader.setAutoTransform(True)
-                    size = reader.size()
-                    if size.isValid() and size.width() and size.height():
-                        scale = min(80 / size.width(), 80 / size.height())
-                        reader.setScaledSize(QSize(max(1, round(size.width() * scale)), max(1, round(size.height() * scale))))
-                    image = reader.read()
-                    icon = QIcon(QPixmap.fromImage(image)) if not image.isNull() else QIcon()
-                    self._image_icon_cache[key] = icon
-                    while len(self._image_icon_cache) > self._image_icon_cache_limit:
-                        self._image_icon_cache.popitem(last=False)
-                else:
-                    self._image_icon_cache.move_to_end(key)
-                entry.setIcon(icon)
-            except OSError:
-                pass
+            entry.setIcon(self._image_icon_cache.icon(item.image_path))
             widget.addItem(entry)
 
     def refresh(self):
@@ -841,5 +873,5 @@ class TagCleansingView(QWidget):
         if index >= 0:
             self.compare_category.setCurrentIndex(index)
         self._refresh_compare_grid()
-        if self.subtabs.currentIndex() == 1:
+        if self._stats_tab_active():
             self.refresh_findings()

@@ -4,7 +4,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from typing import Any, Dict
 
-from core.tag_dictionary import normalize_tag
+from core.tag_dictionary import normalize_tag, tag_sort_key
 
 
 def validate_merge_dictionary(dictionary: Any) -> Dict[str, Any]:
@@ -94,7 +94,7 @@ def find_dictionary_conflicts(existing: Dict[str, Any], incoming: Dict[str, Any]
                 "kind": "alias", "key": key,
                 "name": current["alias"], "current": current, "incoming": new,
             })
-    conflicts.sort(key=lambda item: (item["kind"], item["name"].casefold()))
+    conflicts.sort(key=lambda item: (item["kind"], tag_sort_key(item["name"]), item["key"]))
     return conflicts
 
 

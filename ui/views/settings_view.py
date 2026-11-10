@@ -1,8 +1,5 @@
-import json
-import shutil
 from pathlib import Path
-from datetime import datetime
-from typing import List, Optional, Dict
+from typing import List, Dict
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -18,6 +15,7 @@ from core.dictionary_merger import (
     collect_tag_locations, merge_tag_dictionaries, validate_merge_dictionary,
 )
 from core.default_tag_dict import DEFAULT_TAG_GROUPS, DEFAULT_GROUP_ORDER
+from core.dictionary_io import backup_dictionary_file, save_dictionary_atomic
 from core.tag_dictionary import (
     build_custom_tag_dict, build_empty_dictionary_template,
     build_group_order, load_tag_dictionary,
@@ -25,6 +23,7 @@ from core.tag_dictionary import (
 from core.tag_sorter import parse_fixed_tag_positions
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from ui.widgets.dictionary_merge_dialog import DictionaryMergeDialog
+from ui.style import LABEL_HINT, STATUS_ERROR, STATUS_INFO, STATUS_OK, STATUS_WARNING, set_label_role, set_label_status
 
 
 class TagListEditor(QGroupBox):
@@ -40,7 +39,7 @@ class TagListEditor(QGroupBox):
         layout.setSpacing(8)
 
         lbl_desc = QLabel(self.description)
-        lbl_desc.setStyleSheet("color: #a1a1aa; font-size: 11px;")
+        set_label_role(lbl_desc, LABEL_HINT)
         lbl_desc.setWordWrap(True)
         layout.addWidget(lbl_desc)
 
@@ -209,7 +208,7 @@ class TagSortSettingsWidget(QWidget):
         top_layout.addWidget(self.spin_default_fixed)
 
         lbl_fixed_desc = QLabel("（トリガーワードやキャラ名など、並び順を固定するタグ数）")
-        lbl_fixed_desc.setStyleSheet("color: #a1a1aa; font-size: 11px;")
+        set_label_role(lbl_fixed_desc, LABEL_HINT)
         top_layout.addWidget(lbl_fixed_desc)
 
         top_layout.addStretch()
@@ -226,7 +225,7 @@ class TagSortSettingsWidget(QWidget):
             "1始まりの位置を指定します。例: swimsuit = 5。指定したタグは先頭固定数とカテゴリ順より優先されます。"
         )
         position_help.setWordWrap(True)
-        position_help.setStyleSheet("color: #a1a1aa; font-size: 11px;")
+        set_label_role(position_help, LABEL_HINT)
         position_layout.addWidget(position_help)
 
         self.txt_fixed_positions = QPlainTextEdit()
@@ -237,7 +236,7 @@ class TagSortSettingsWidget(QWidget):
 
         self.lbl_fixed_positions_status = QLabel()
         self.lbl_fixed_positions_status.setWordWrap(True)
-        self.lbl_fixed_positions_status.setStyleSheet("color: #a1a1aa; font-size: 11px;")
+        set_label_role(self.lbl_fixed_positions_status, LABEL_HINT)
         position_layout.addWidget(self.lbl_fixed_positions_status)
         layout.addWidget(position_box)
 
@@ -272,7 +271,7 @@ class TagSortSettingsWidget(QWidget):
 
         self.lbl_dictionary_status = QLabel()
         self.lbl_dictionary_status.setWordWrap(True)
-        self.lbl_dictionary_status.setStyleSheet("color: #a1a1aa; font-size: 11px;")
+        set_label_role(self.lbl_dictionary_status, LABEL_HINT)
         dictionary_layout.addWidget(self.lbl_dictionary_status)
         layout.addWidget(dictionary_box)
 
@@ -451,13 +450,8 @@ class TagSortSettingsWidget(QWidget):
             if answer != QMessageBox.Yes:
                 return
 
-        temporary_path = path.with_name(path.name + ".tmp")
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with temporary_path.open("w", encoding="utf-8", newline="\n") as handle:
-                json.dump(build_empty_dictionary_template(), handle, ensure_ascii=False, indent=2)
-                handle.write("\n")
-            temporary_path.replace(path)
+            save_dictionary_atomic(path, build_empty_dictionary_template())
         except (OSError, TypeError, ValueError) as error:
             QMessageBox.critical(
                 self,
@@ -513,17 +507,8 @@ class TagSortSettingsWidget(QWidget):
             return
         try:
             merged = merge_tag_dictionaries(existing, incoming, dialog.selected_choices())
-            backup_dir = target_path.parent / ".lora_taghelper_backups"
-            backup_dir.mkdir(parents=True, exist_ok=True)
-            backup_path = backup_dir / (
-                f"{target_path.name}.{datetime.now():%Y%m%d-%H%M%S-%f}.bak"
-            )
-            shutil.copy2(target_path, backup_path)
-            temporary_path = target_path.with_name(target_path.name + ".tmp")
-            with temporary_path.open("w", encoding="utf-8", newline="\n") as handle:
-                json.dump(merged, handle, ensure_ascii=False, indent=2)
-                handle.write("\n")
-            temporary_path.replace(target_path)
+            backup_path = backup_dictionary_file(target_path)
+            save_dictionary_atomic(target_path, merged)
         except (OSError, TypeError, ValueError) as error:
             QMessageBox.critical(
                 self, "辞書マージエラー",
@@ -569,14 +554,14 @@ class TagSortSettingsWidget(QWidget):
         # 厳密モードは JSON辞書が設定されている場合のみ有効化する
         self.chk_strict_mode.setEnabled(dictionary_exists)
         if not path:
-            self.lbl_dictionary_status.setStyleSheet("color: #a1a1aa; font-size: 11px;")
+            set_label_status(self.lbl_dictionary_status, STATUS_INFO)
             self.lbl_dictionary_status.setText(
                 "辞書未選択: 従来のカテゴリ順とユーザーカスタム分類を使用します。"
             )
             return True
 
         if not dictionary_exists:
-            self.lbl_dictionary_status.setStyleSheet("color: #fbbf24; font-size: 11px;")
+            set_label_status(self.lbl_dictionary_status, STATUS_WARNING)
             self.lbl_dictionary_status.setText(
                 f"辞書ファイルがありません: {path}。従来の組み込み/ユーザーカスタム辞書で起動中です。"
                 "新規作成・選択・解除ができます。"
@@ -592,11 +577,11 @@ class TagSortSettingsWidget(QWidget):
             group_order = build_group_order(dictionary)
             tag_mapping = build_custom_tag_dict(dictionary)
         except Exception as error:
-            self.lbl_dictionary_status.setStyleSheet("color: #f87171; font-size: 11px;")
+            set_label_status(self.lbl_dictionary_status, STATUS_ERROR)
             self.lbl_dictionary_status.setText(f"辞書を読み込めません: {error}")
             return False
 
-        self.lbl_dictionary_status.setStyleSheet("color: #34d399; font-size: 11px;")
+        set_label_status(self.lbl_dictionary_status, STATUS_OK)
         self.lbl_dictionary_status.setText(
             f"有効: {len(group_order)}カテゴリ / {len(tag_mapping)}タグ。"
             "表示中のカテゴリ順はソートへ反映されます。"
@@ -611,11 +596,11 @@ class TagSortSettingsWidget(QWidget):
         try:
             positions = parse_fixed_tag_positions(self.txt_fixed_positions.toPlainText())
         except ValueError as error:
-            self.lbl_fixed_positions_status.setStyleSheet("color: #f87171; font-size: 11px;")
+            set_label_status(self.lbl_fixed_positions_status, STATUS_ERROR)
             self.lbl_fixed_positions_status.setText(str(error))
             return False
 
-        self.lbl_fixed_positions_status.setStyleSheet("color: #34d399; font-size: 11px;")
+        set_label_status(self.lbl_fixed_positions_status, STATUS_OK)
         self.lbl_fixed_positions_status.setText(
             f"位置指定: {len(positions)}件。1始まりで設定し、ソート時は固定位置を優先します。"
             if positions

@@ -1,11 +1,10 @@
-from pathlib import Path
-from typing import Optional, Callable, Dict, List
+from typing import Optional, List
 from html import escape
 from collections import OrderedDict
 from PIL import Image
 
-from PySide6.QtCore import Qt, Signal, QSize
-from PySide6.QtGui import QPixmap, QImage, QColor
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QPixmap, QImage
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QCheckBox, QScrollArea, QGridLayout, QFrame, QSizePolicy

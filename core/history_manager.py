@@ -1,7 +1,10 @@
+import logging
 import json
 from datetime import datetime
 from pathlib import Path
 from typing import List, Dict, Any, Optional
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_HISTORY_FILE = Path(__file__).resolve().parent.parent / "history.json"
 
@@ -80,7 +83,7 @@ class HistoryManager:
                     else:
                         raise ValueError("履歴JSONの形式が不正です")
             except Exception as e:
-                print(f"履歴読み込みエラー: {e}")
+                logger.warning("履歴読み込みエラー: %s", e)
                 self.records = []
                 self.projects = {}
         else:
@@ -102,7 +105,7 @@ class HistoryManager:
                     indent=2,
                 )
         except Exception as e:
-            print(f"履歴保存エラー: {e}")
+            logger.error("履歴保存エラー: %s", e)
 
     def _ensure_project_registered(self, folder_path: str) -> bool:
         normalized_path = str(Path(folder_path).resolve())

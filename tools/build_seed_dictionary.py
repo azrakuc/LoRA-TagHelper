@@ -24,6 +24,8 @@ TAG_COUNT_FIELDS = ("post_count", "count", "frequency")
 
 
 def normalize_tag(tag: str) -> str:
+    # 単体実行スクリプトのため独自実装。アプリ側の正本は core/tag_dictionary.normalize_tag。
+    # 差分: こちらはタブ等の空白もまとめて1つの空白にする。
     return " ".join(tag.strip().lower().replace("_", " ").split())
 
 

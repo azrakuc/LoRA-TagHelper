@@ -1,10 +1,15 @@
-import os
+import logging
 import re
 from pathlib import Path
 from typing import List, Optional, Dict, Any, Union, Callable
 from .tag_parser import parse_tags, format_tags
 
+logger = logging.getLogger(__name__)
+
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
+
+# load() の progress_callback に渡すフェーズ名
+PHASE_LOAD_IMAGES = "画像確認・不足txt作成中"
 
 
 def natural_sort_key(path_or_str: Union[Path, str]) -> List[Union[int, str]]:
@@ -15,6 +20,15 @@ def natural_sort_key(path_or_str: Union[Path, str]) -> List[Union[int, str]]:
     return [
         int(text) if text.isdigit() else text.lower()
         for text in re.split(r"(\d+)", name)
+    ]
+
+
+def list_image_files(folder: Union[Path, str]) -> List[Path]:
+    """フォルダ直下の対応画像ファイルを自然順ソート（1, 2, ..., 10）で返す"""
+    entries = sorted(Path(folder).iterdir(), key=natural_sort_key)
+    return [
+        entry for entry in entries
+        if entry.is_file() and entry.suffix.lower() in IMAGE_EXTENSIONS
     ]
 
 
@@ -49,7 +63,7 @@ class ImageItem:
                 self.original_tags = parse_tags(self.original_caption)
                 self.current_tags = list(self.original_tags)
             except Exception as e:
-                print(f"txt読み込みエラー ({self.txt_path}): {e}")
+                logger.warning("txt読み込みエラー (%s): %s", self.txt_path, e)
                 self.has_txt = False
                 self.original_caption = ""
                 self.original_tags = []
@@ -110,12 +124,7 @@ class DatasetModel:
         if not self.folder_path or not self.folder_path.is_dir():
             return
 
-        # フォルダ直下の画像ファイルを自然順ソート（1, 2, ..., 10）で取得
-        entries = sorted(list(self.folder_path.iterdir()), key=natural_sort_key)
-        image_entries = [
-            entry for entry in entries
-            if entry.is_file() and entry.suffix.lower() in IMAGE_EXTENSIONS
-        ]
+        image_entries = list_image_files(self.folder_path)
         total = len(image_entries)
         for index, entry in enumerate(image_entries, start=1):
             if create_missing_txt:
@@ -132,7 +141,7 @@ class DatasetModel:
                     self.failed_txt_creations.append((txt_path, str(error)))
             self.items.append(ImageItem(entry))
             if progress_callback:
-                progress_callback("画像確認・不足txt作成中", index, total)
+                progress_callback(PHASE_LOAD_IMAGES, index, total)
 
     @property
     def total_images(self) -> int:
@@ -142,9 +151,10 @@ class DatasetModel:
     def total_with_txt(self) -> int:
         return sum(1 for item in self.items if item.has_txt)
 
-    def get_items_with_tag(self, tag: str) -> List[ImageItem]:
-        """指定タグを含むアイテム一覧を返す（完全一致）"""
-        return [item for item in self.items if tag in item.current_tags]
+    @property
+    def total_modified(self) -> int:
+        """未保存の変更がある画像数"""
+        return sum(1 for item in self.items if item.is_modified)
 
     def create_snapshot(self) -> Dict[str, Any]:
         """データセット全体のスナップショットを作成"""
