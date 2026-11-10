@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.dataset import DatasetModel, ImageItem
-from core.backup_manager import BackupManager
+from core.undo_stack import UndoStack
 from core.config_manager import ConfigManager
 from core.default_tag_dict import DEFAULT_GROUP_ORDER
 from core.tag_dictionary import build_category_labels, build_group_order, normalize_tag
@@ -27,13 +27,13 @@ class PreviewView(QWidget):
     def __init__(
         self,
         dataset: DatasetModel,
-        backup_mgr: BackupManager,
+        undo_stack: UndoStack,
         config_mgr: Optional[ConfigManager] = None,
         parent=None
     ):
         super().__init__(parent)
         self.dataset = dataset
-        self.backup_mgr = backup_mgr
+        self.undo_stack = undo_stack
         self.config_mgr = config_mgr
         self.modified_items: List[ImageItem] = []
         self.visible_items: List[ImageItem] = []
@@ -559,18 +559,18 @@ class PreviewView(QWidget):
                 self._sort_source_tags[path] = current_tags
             source_tags_by_path[path] = self._sort_source_tags.get(path, current_tags)
 
-        self.backup_mgr.push_undo_state(self.dataset)
-        modified_count = TagSorter.sort_dataset(
-            self.dataset,
-            fixed_count=fixed_count,
-            group_order=group_order,
-            custom_dict=custom_dict,
-            legacy_group_map=legacy_group_map,
-            fixed_positions=fixed_positions,
-            source_tags_by_path=source_tags_by_path,
-            tag_dict_index=tag_dict_index,
-            strict_mode=strict_mode,
-        )
+        with self.undo_stack.record(self.dataset):
+            modified_count = TagSorter.sort_dataset(
+                self.dataset,
+                fixed_count=fixed_count,
+                group_order=group_order,
+                custom_dict=custom_dict,
+                legacy_group_map=legacy_group_map,
+                fixed_positions=fixed_positions,
+                source_tags_by_path=source_tags_by_path,
+                tag_dict_index=tag_dict_index,
+                strict_mode=strict_mode,
+            )
         for item in self.dataset.items:
             self._last_sorted_tags[str(item.image_path)] = list(item.current_tags)
 

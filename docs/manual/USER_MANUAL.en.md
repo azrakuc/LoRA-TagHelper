@@ -44,7 +44,7 @@ LoRA-TagHelper is a tool for cleaning up the tags in a LoRA training dataset. A 
 
 - **Files do not change until you save.** All edits happen inside the app. A `.txt` is rewritten only when you press a save button.
 - **A backup is always made before saving.** Even after saving, you can go back from "📜 5. Deletion history".
-- **`Ctrl+Z` undoes changes.** You can go back up to 30 steps.
+- **`Ctrl+Z` undoes changes.** You can go back up to 30 steps. Actions that changed nothing are not counted.
 - **Normal features run entirely on your computer.** Data is sent outside only when you use AI tag completion.
 
 ---
@@ -184,6 +184,7 @@ Here you clean up, while looking at the images, the elements you do not want tra
 
 - Double-click an image, or press 🔍 on its card, to open a large view.
 - Use "◀ Previous image" and "Next image ▶" to page through the images and edit each caption directly.
+- Edits made in the caption editor at the lower right or in the large view can also be undone with `Ctrl+Z`. The edits to one image (in the large view, everything edited while it is open) count as one step.
 - "🔄 Deduplicate tags" (重複タグを整理) merges tags that appear twice.
 - "Mark this image as confirmed" sets the confirmed flag.
 

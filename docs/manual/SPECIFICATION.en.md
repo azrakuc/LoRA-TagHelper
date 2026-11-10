@@ -437,9 +437,16 @@ Every edit changes the tag lists in memory. The `.txt` files are written only wh
 
 ### 7.3 Undo
 
-- Before a bulk change, a tag addition or edit, or an AI tag completion add or remove, the app records the state of the whole dataset. Up to 30 steps are kept.
+- Undo reverts edits in memory. It does not touch files on disk (`UndoStack` in `core/undo_stack.py`).
+- The state of the whole dataset before an action (tags, confirmed flags, records of removed tags) is recorded, up to 30 steps.
 - `Ctrl+Z` goes back one step at a time.
-- An action that changes nothing is not recorded.
+- The state is compared before and after each action and recorded **only when it changed**. Actions that change nothing (for example "Keep", adding tags that are already present, or sorting data that is already sorted) are not recorded.
+- What counts as one step:
+  - A bulk action (automatic cleanup, deletion, adding tags, sorting, pasting, replacing, deduplication, adding or removing in AI tag completion): one step per action
+  - Direct editing in tab 2's caption editor: one step at the first change after selecting an image. Continued editing of the same image stays in that step (after another action or an undo, the next change starts a new step)
+  - The large detail view (tabs 2 and 6): all changes made while it is open form one step. Just looking records nothing
+- The undo history is cleared when a dataset is loaded, when it is reloaded from disk, and when the open dataset is restored from a backup. Restoring a different project from the deletion history keeps the open dataset's history.
+- When undo changes the state, tab 2's caption editor is updated to match.
 
 ### 7.4 Restoring from a backup
 
@@ -483,7 +490,8 @@ core/                    Logic with no Qt dependency
   tag_quality_checker.py Statistics and problem detection
   tag_suggester.py       Autocomplete candidates
   config_manager.py      Settings and dictionary cache
-  backup_manager.py      Saving, backups, restore, undo
+  backup_manager.py      Saving, backups, restore
+  undo_stack.py          Undo (recording and restoring the in-memory state)
   history_manager.py     Deletion history
   ai_assist/             AI tag completion
     service.py           Single entry point that ties the parts together (AIAssistService)

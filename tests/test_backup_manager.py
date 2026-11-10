@@ -14,40 +14,6 @@ from core.backup_manager import (
 from core.dataset import DatasetModel
 
 
-class UndoStackTest(TempDirTestCase):
-    def test_push_and_undo(self):
-        dataset = DatasetModel(str(self.make_dataset_folder({"1.png": "a"})))
-        manager = BackupManager()
-        self.assertFalse(manager.can_undo)
-        self.assertFalse(manager.undo(dataset))
-        manager.push_undo_state(dataset)
-        dataset.items[0].current_tags = ["b"]
-        self.assertTrue(manager.can_undo)
-        self.assertTrue(manager.undo(dataset))
-        self.assertEqual(dataset.items[0].current_tags, ["a"])
-        self.assertFalse(manager.can_undo)
-
-    def test_depth_is_limited_to_30(self):
-        dataset = DatasetModel(str(self.make_dataset_folder({"1.png": "0"})))
-        manager = BackupManager()
-        for value in range(1, 36):
-            manager.push_undo_state(dataset)
-            dataset.items[0].current_tags = [str(value)]
-        undo_count = 0
-        while manager.undo(dataset):
-            undo_count += 1
-        self.assertEqual(undo_count, 30)
-        # The oldest 5 states were discarded.
-        self.assertEqual(dataset.items[0].current_tags, ["5"])
-
-    def test_clear_undo(self):
-        dataset = DatasetModel(str(self.make_dataset_folder({"1.png": "a"})))
-        manager = BackupManager()
-        manager.push_undo_state(dataset)
-        manager.clear_undo()
-        self.assertFalse(manager.can_undo)
-
-
 class SaveChangesTest(TempDirTestCase):
     def test_writes_only_modified_items_after_backup(self):
         folder = self.make_dataset_folder({"1.png": "a, b", "2.png": "c", "3.png": None})
@@ -220,7 +186,7 @@ class ListAndRestoreTest(TempDirTestCase):
         (folder / "2.txt").write_text("created later", encoding="utf-8")
         (folder / "3.txt").write_text("", encoding="utf-8")
         dataset.load()
-        manager.push_undo_state(dataset)
+        items_before = dataset.items
 
         self.assertEqual(manager.restore_from_backup(backup, dataset), (1, 0))
         self.assertEqual((folder / "1.txt").read_text(encoding="utf-8"), "old1")
@@ -228,7 +194,8 @@ class ListAndRestoreTest(TempDirTestCase):
         self.assertFalse((folder / "2.txt").exists())
         self.assertTrue((folder / "3.txt").exists())
         self.assertEqual(dataset.items[0].current_tags, ["old1"])
-        self.assertFalse(manager.can_undo)
+        # The dataset was reloaded (MainWindow clears its Undo history when this happens).
+        self.assertIsNot(dataset.items, items_before)
         # The pre-restore state was preserved as a new backup.
         backups = manager.list_backups(folder)
         self.assertEqual(len(backups), 2)
@@ -240,6 +207,7 @@ class ListAndRestoreTest(TempDirTestCase):
         folder = self.make_dataset_folder({"1.png": "a"})
         dataset = DatasetModel(str(folder))
         manager = BackupManager()
+        items_before = dataset.items
         foreign = self.tmp / "foreign"
         foreign.mkdir()
         (foreign / "1.txt").write_text("x", encoding="utf-8")
@@ -249,3 +217,5 @@ class ListAndRestoreTest(TempDirTestCase):
         self.assertEqual(manager.restore_from_backup(empty, dataset), (0, 1))
         self.assertEqual(manager.restore_from_backup(self.tmp / "missing", dataset), (0, 0))
         self.assertEqual((folder / "1.txt").read_text(encoding="utf-8"), "a")
+        # Rejected backups leave the dataset untouched (no reload, so Undo history is kept).
+        self.assertIs(dataset.items, items_before)

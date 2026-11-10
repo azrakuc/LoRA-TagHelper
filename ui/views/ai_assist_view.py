@@ -73,10 +73,10 @@ class AITagAssistView(QWidget):
     data_changed = Signal()
     save_requested = Signal()
 
-    def __init__(self, dataset: DatasetModel, backup_mgr, service: AIAssistService, parent=None):
+    def __init__(self, dataset: DatasetModel, undo_stack, service: AIAssistService, parent=None):
         super().__init__(parent)
         self.dataset = dataset
-        self.backup_mgr = backup_mgr
+        self.undo_stack = undo_stack
         self.service = service
         self.store: Optional[SessionStore] = None
         self._folder: Optional[Path] = None
@@ -638,10 +638,10 @@ class AITagAssistView(QWidget):
                 planned.append((item, additions))
         if not planned:
             return 0
-        self.backup_mgr.push_undo_state(self.dataset)
-        for item, additions in planned:
-            item.current_tags.extend(additions)
-            item.has_txt = True
+        with self.undo_stack.record(self.dataset):
+            for item, additions in planned:
+                item.current_tags.extend(additions)
+                item.has_txt = True
         return sum(len(additions) for _, additions in planned)
 
     def add_checked(self) -> None:
@@ -690,9 +690,9 @@ class AITagAssistView(QWidget):
                 planned.append((item, kept))
         if not planned:
             return
-        self.backup_mgr.push_undo_state(self.dataset)
-        for item, kept in planned:
-            item.current_tags = kept
+        with self.undo_stack.record(self.dataset):
+            for item, kept in planned:
+                item.current_tags = kept
         for key in keys:
             session.add_rejected(key)
         session.log.append(ChatEntry(role="info", text=f"外した: {', '.join(sorted(keys))}"))

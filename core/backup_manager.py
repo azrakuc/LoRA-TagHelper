@@ -2,7 +2,7 @@ import logging
 import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import List, Dict, Any, Tuple, Optional, Callable
+from typing import List, Tuple, Optional, Callable
 from .dataset import DatasetModel, list_image_files
 
 logger = logging.getLogger(__name__)
@@ -48,32 +48,7 @@ class SaveResult:
 
 
 class BackupManager:
-    def __init__(self):
-        # Undo用スタック (データセットのスナップショットを保持)
-        self._undo_stack: List[Dict[str, Any]] = []
-        self._max_undo_depth: int = 30
-
-    def push_undo_state(self, dataset: DatasetModel) -> None:
-        """操作前の状態をUndoスタックに積む"""
-        snapshot = dataset.create_snapshot()
-        self._undo_stack.append(snapshot)
-        if len(self._undo_stack) > self._max_undo_depth:
-            self._undo_stack.pop(0)
-
-    @property
-    def can_undo(self) -> bool:
-        return len(self._undo_stack) > 0
-
-    def undo(self, dataset: DatasetModel) -> bool:
-        """直前の状態を復元"""
-        if not self._undo_stack:
-            return False
-        snapshot = self._undo_stack.pop()
-        dataset.restore_snapshot(snapshot)
-        return True
-
-    def clear_undo(self) -> None:
-        self._undo_stack.clear()
+    """ディスク上の txt のバックアップ・保存・復元。メモリ上の Undo は core.undo_stack.UndoStack が扱う。"""
 
     # ---------------- 物理バックアップ & 保存 ----------------
 
@@ -196,6 +171,7 @@ class BackupManager:
         """
         指定したバックアップフォルダからtxtを復元し、datasetを再読込
         戻り値: (復元成功ファイル数, 失敗ファイル数)
+        再読込でメモリ上の状態が置き換わるため、呼び出し側で Undo 履歴を消すこと。
         """
         if not backup_dir.is_dir() or not dataset.folder_path:
             return (0, 0)
@@ -241,5 +217,4 @@ class BackupManager:
 
         # データセットを再読み込み
         dataset.load()
-        self.clear_undo()
         return (success, fail)

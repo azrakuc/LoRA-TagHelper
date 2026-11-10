@@ -111,11 +111,11 @@ class TagCleansingView(QWidget):
     dictionary_saved = Signal()
     save_requested = Signal()
 
-    def __init__(self, dataset, backup_mgr, config_mgr, suggester=None, parent=None, ai_service=None):
+    def __init__(self, dataset, undo_stack, config_mgr, suggester=None, parent=None, ai_service=None):
         super().__init__(parent)
         self.ai_service = ai_service
         self.dataset = dataset
-        self.backup_mgr = backup_mgr
+        self.undo_stack = undo_stack
         self.config_mgr = config_mgr
         self.suggester = suggester
         self.checker = TagQualityChecker()
@@ -164,7 +164,7 @@ class TagCleansingView(QWidget):
         self.subtabs.addTab(self.stats_tab, "📊 集計・確認")
         self.ai_view = None
         if self.ai_service is not None:
-            self.ai_view = AITagAssistView(self.dataset, self.backup_mgr, self.ai_service)
+            self.ai_view = AITagAssistView(self.dataset, self.undo_stack, self.ai_service)
             self.ai_view.data_changed.connect(self.data_changed.emit)
             self.ai_view.save_requested.connect(self.save_requested.emit)
             self.subtabs.addTab(self.ai_view, "🤖 AIタグ補完")
@@ -285,15 +285,12 @@ class TagCleansingView(QWidget):
         self.dictionary_saved.emit()
 
     def _open_image_detail(self, item):
-        before = self.dataset.create_snapshot()
-        self.backup_mgr.push_undo_state(self.dataset)
         dialog = ImageDetailDialog(item, all_items=self.dataset.items, parent=self)
-        dialog.exec()
-        if self.dataset.create_snapshot() == before:
-            # A read-only inspection should not leave an empty Undo entry behind.
-            self.backup_mgr.undo(self.dataset)
-            return
-        self.data_changed.emit()
+        # 開いている間の変更をまとめて1回の Undo にする（見ただけなら積まない）
+        with self.undo_stack.record(self.dataset) as record:
+            dialog.exec()
+        if record.changed:
+            self.data_changed.emit()
 
     def _refresh_compare_grid(self):
         if not self._compare_grid_loaded:
@@ -459,9 +456,9 @@ class TagCleansingView(QWidget):
         if not changed_items:
             self.compare_hint.setText(f"選択した {len(targets)} 枚には入力したタグがすべて付いています。")
             return
-        self.backup_mgr.push_undo_state(self.dataset)
-        for item, additions in changed_items:
-            item.current_tags.extend(additions)
+        with self.undo_stack.record(self.dataset):
+            for item, additions in changed_items:
+                item.current_tags.extend(additions)
         self.compare_add_tag.clear()
         self._after_compare_edit(len(changed_items), "選択画像へタグを追加")
 
@@ -498,9 +495,9 @@ class TagCleansingView(QWidget):
         ]
         if not changed_items:
             return
-        self.backup_mgr.push_undo_state(self.dataset)
-        for item in changed_items:
-            item.current_tags = [tag for tag in item.current_tags if normalize_tag(tag) not in keys]
+        with self.undo_stack.record(self.dataset):
+            for item in changed_items:
+                item.current_tags = [tag for tag in item.current_tags if normalize_tag(tag) not in keys]
         self._after_compare_edit(len(changed_items), "選択画像から比較タグを削除")
 
     def _after_compare_edit(self, image_count, action):
@@ -752,22 +749,22 @@ class TagCleansingView(QWidget):
             for item in targets for tag in item.current_tags
         ):
             return
-        self.backup_mgr.push_undo_state(self.dataset)
-        for item in targets:
-            replacement_key = normalize_tag(replacement)
-            already_has_replacement = any(
-                normalize_tag(tag) == replacement_key and normalize_tag(tag) != entry["key"]
-                for tag in item.current_tags
-            )
-            replaced = []
-            replacement_inserted = already_has_replacement
-            for tag in item.current_tags:
-                if normalize_tag(tag) == entry["key"]:
-                    if not replacement_inserted:
-                        replaced.append(replacement); replacement_inserted = True
-                else:
-                    replaced.append(tag)
-            item.current_tags = replaced
+        with self.undo_stack.record(self.dataset):
+            for item in targets:
+                replacement_key = normalize_tag(replacement)
+                already_has_replacement = any(
+                    normalize_tag(tag) == replacement_key and normalize_tag(tag) != entry["key"]
+                    for tag in item.current_tags
+                )
+                replaced = []
+                replacement_inserted = already_has_replacement
+                for tag in item.current_tags:
+                    if normalize_tag(tag) == entry["key"]:
+                        if not replacement_inserted:
+                            replaced.append(replacement); replacement_inserted = True
+                    else:
+                        replaced.append(tag)
+                item.current_tags = replaced
         self._finish_finding_edit(len(targets), "タグを置換")
 
     def _remove_finding_tag(self):
@@ -780,9 +777,9 @@ class TagCleansingView(QWidget):
         ):
             QMessageBox.information(self, "全画像共通タグ", "全画像に付いているタグは、このタブから削除できません。")
             return
-        self.backup_mgr.push_undo_state(self.dataset)
-        for item in targets:
-            item.current_tags = [tag for tag in item.current_tags if normalize_tag(tag) != entry["key"]]
+        with self.undo_stack.record(self.dataset):
+            for item in targets:
+                item.current_tags = [tag for tag in item.current_tags if normalize_tag(tag) != entry["key"]]
         self._finish_finding_edit(len(targets), "タグを削除")
 
     def _edit_finding_dictionary(self):

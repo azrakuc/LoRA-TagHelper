@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget, QHeaderView,
 )
 
-from core.backup_manager import BackupManager
+from core.undo_stack import UndoStack
 from core.config_manager import ConfigManager
 from core.dataset import DatasetModel, ImageItem
 from core.default_tag_dict import DEFAULT_TAG_GROUPS
@@ -28,11 +28,11 @@ class TagSetEqualizerView(QWidget):
     reload_requested = Signal()
     external_editor_requested = Signal()
 
-    def __init__(self, dataset: DatasetModel, backup_mgr: BackupManager,
+    def __init__(self, dataset: DatasetModel, undo_stack: UndoStack,
                  config_mgr: Optional[ConfigManager] = None, parent=None):
         super().__init__(parent)
         self.dataset = dataset
-        self.backup_mgr = backup_mgr
+        self.undo_stack = undo_stack
         self.config_mgr = config_mgr
         self._copied_tags: Optional[List[str]] = None
         self._copied_from_path: Optional[str] = None
@@ -391,11 +391,11 @@ class TagSetEqualizerView(QWidget):
             ])
         changed = sum(bool(tags) for tags in additions)
         if changed:
-            self.backup_mgr.push_undo_state(self.dataset)
-            for target, tags in zip(applicable, additions):
-                if tags:
-                    target.current_tags.extend(tags)
-                    self._pasted_target_paths.add(str(target.image_path))
+            with self.undo_stack.record(self.dataset):
+                for target, tags in zip(applicable, additions):
+                    if tags:
+                        target.current_tags.extend(tags)
+                        self._pasted_target_paths.add(str(target.image_path))
 
         skipped_source = sum(
             1 for target in targets

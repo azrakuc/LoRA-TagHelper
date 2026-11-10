@@ -13,6 +13,7 @@ from core.tag_cleaner import TagCleaner
 from core.config_manager import ConfigManager
 from core.history_manager import HistoryManager
 from core.backup_manager import BackupManager, PHASE_BACKUP
+from core.undo_stack import UndoStack
 from core.tag_suggester import TagSuggester
 from ui.views.tag_set_equalizer_view import TagSetEqualizerView
 from ui.views.tag_cleansing_view import TagCleansingView
@@ -60,6 +61,7 @@ class MainWindow(QMainWindow):
         self.cleaner = TagCleaner(self.dataset)
         self.history_mgr = HistoryManager()
         self.backup_mgr = BackupManager()
+        self.undo_stack = UndoStack()
         self._history_needs_refresh = True
         self._save_thread = None
         self._save_worker = None
@@ -88,17 +90,17 @@ class MainWindow(QMainWindow):
         self.dataset_view.start_cleaning_requested.connect(self.run_auto_clean)
 
         self.tag_check_view = TagCheckView(
-            self.dataset, self.cleaner, self.backup_mgr, self.history_mgr, parent=self
+            self.dataset, self.cleaner, self.undo_stack, self.history_mgr, parent=self
         )
         self.tag_check_view.txt_add_tag.set_suggester(self.tag_suggester)
         self.tag_check_view.data_changed.connect(self._on_data_changed)
 
-        self.preview_view = PreviewView(self.dataset, self.backup_mgr, self.config_mgr, parent=self)
+        self.preview_view = PreviewView(self.dataset, self.undo_stack, self.config_mgr, parent=self)
         self.preview_view.save_completed.connect(self._on_save_completed)
         self.preview_view.save_requested.connect(self._request_save)
 
         self.tag_set_equalizer_view = TagSetEqualizerView(
-            self.dataset, self.backup_mgr, self.config_mgr, parent=self
+            self.dataset, self.undo_stack, self.config_mgr, parent=self
         )
         self.tag_set_equalizer_view.set_suggester(self.tag_suggester)
         self.tag_set_equalizer_view.data_changed.connect(self._on_equalizer_data_changed)
@@ -118,7 +120,7 @@ class MainWindow(QMainWindow):
         self.history_view.restore_requested.connect(self._on_history_restore_requested)
 
         self.tag_cleansing_view = TagCleansingView(
-            self.dataset, self.backup_mgr, self.config_mgr, self.tag_suggester, parent=self,
+            self.dataset, self.undo_stack, self.config_mgr, self.tag_suggester, parent=self,
             ai_service=self.ai_service,
         )
         self.tag_cleansing_view.data_changed.connect(self._on_cleansing_data_changed)
@@ -234,7 +236,7 @@ class MainWindow(QMainWindow):
         self._update_status_bar()
 
     def _on_folder_loaded(self, folder_path: str):
-        self.backup_mgr.clear_undo()
+        self.undo_stack.clear()
         self.cleaner.tag_summaries.clear()
         self.cleaner.always_removed_count = 0
         self.cleaner.strip_weighted_tags()
@@ -257,14 +259,12 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "情報", "画像フォルダを読み込んでください。")
             return
 
-        # Undo用スナップショットを積む
-        self.backup_mgr.push_undo_state(self.dataset)
-
-        # 自動整理実行（問答無用タグ削除 & 要チェックタグ集計）
-        self.cleaner.auto_clean(
-            self.config_mgr.always_delete_tags,
-            self.config_mgr.check_before_delete_tags
-        )
+        # 自動整理実行（問答無用タグ削除 & 要チェックタグ集計）。タグが変わったときだけ Undo に積む
+        with self.undo_stack.record(self.dataset):
+            self.cleaner.auto_clean(
+                self.config_mgr.always_delete_tags,
+                self.config_mgr.check_before_delete_tags
+            )
 
         # 画面更新 & 確認画面へタブ遷移
         # タグ整理タブ以外（タグソート・タグコピペ）はタブ切替時に更新されるため、ここでは
@@ -445,7 +445,7 @@ class MainWindow(QMainWindow):
             )
             return
 
-        self.backup_mgr.clear_undo()
+        self.undo_stack.clear()
         self.dataset.load(str(folder), create_missing_txt=True)
         self.cleaner.tag_summaries.clear()
         self._rebuild_check_summaries(reset_removed_count=True)
@@ -459,6 +459,19 @@ class MainWindow(QMainWindow):
         if self.dataset.failed_txt_creations:
             warn_failed_txt_creations(self, self.dataset.failed_txt_creations)
 
+    def _restore_from_backup(self, backup_dir: Path, dataset: DatasetModel):
+        """バックアップから txt を戻す。開いているデータセットを読み込み直したときは Undo 履歴を消す。
+
+        restore_from_backup は、復元したときだけ dataset.load() で items を作り直す
+        （バックアップが不正なときは何もしない）。別のプロジェクトの復元では、
+        開いているデータセットの Undo 履歴は残す。
+        """
+        items_before = dataset.items
+        result = self.backup_mgr.restore_from_backup(backup_dir, dataset)
+        if dataset is self.dataset and dataset.items is not items_before:
+            self.undo_stack.clear()
+        return result
+
     def _on_history_restore_requested(self, folder_path: str, backup_path: str):
         project_path = Path(folder_path)
         if not project_path.is_dir():
@@ -470,10 +483,7 @@ class MainWindow(QMainWindow):
             and self.dataset.folder_path.resolve() == project_path.resolve()
         )
         target_dataset = self.dataset if is_active_project else DatasetModel(str(project_path))
-        success_count, fail_count = self.backup_mgr.restore_from_backup(
-            Path(backup_path),
-            target_dataset,
-        )
+        success_count, fail_count = self._restore_from_backup(Path(backup_path), target_dataset)
         if success_count == 0 and fail_count:
             QMessageBox.critical(
                 self,
@@ -554,11 +564,11 @@ class MainWindow(QMainWindow):
 
     def _undo(self):
         """直前の一括変更を元に戻す (要件17)"""
-        if not self.backup_mgr.can_undo:
+        if not self.undo_stack.can_undo:
             QMessageBox.information(self, "Undo", "元に戻せる変更履歴がありません。")
             return
 
-        success = self.backup_mgr.undo(self.dataset)
+        success = self.undo_stack.undo(self.dataset)
         if success:
             self._rebuild_check_summaries()
             self._refresh_dataset_views(clear_equalizer_copy=True)
@@ -569,8 +579,8 @@ class MainWindow(QMainWindow):
         if not self.dataset.folder_path or self.dataset.total_images == 0:
             return
 
-        self.backup_mgr.push_undo_state(self.dataset)
-        count = self.cleaner.deduplicate_dataset_tags()
+        with self.undo_stack.record(self.dataset):
+            count = self.cleaner.deduplicate_dataset_tags()
         # タグコピペタブはタグ数表示を更新する（コピー中のタグセットは保持）
         self._refresh_dataset_views(clear_equalizer_copy=False)
         QMessageBox.information(self, "重複タグ整理", f"全画像から合計 {count} 個の重複タグを整理しました。")
@@ -606,7 +616,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.No
             )
             if confirm == QMessageBox.Yes:
-                succ, fail = self.backup_mgr.restore_from_backup(target_backup, self.dataset)
+                succ, fail = self._restore_from_backup(target_backup, self.dataset)
                 self.cleaner.auto_clean(
                     self.config_mgr.always_delete_tags,
                     self.config_mgr.check_before_delete_tags
@@ -623,7 +633,7 @@ class MainWindow(QMainWindow):
         total = self.dataset.total_images
         with_txt = self.dataset.total_with_txt
         modified = self.dataset.total_modified
-        undo_available = "可" if self.backup_mgr.can_undo else "なし"
+        undo_available = "可" if self.undo_stack.can_undo else "なし"
 
         status = f"画像数: {total} | txtあり: {with_txt} | 未保存変更: {modified} 件 | Undo履歴: {undo_available}"
         if self.dataset.folder_path:

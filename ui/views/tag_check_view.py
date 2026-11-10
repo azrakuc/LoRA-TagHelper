@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 from core.dataset import DatasetModel, ImageItem
 from core.tag_cleaner import TagCleaner
 from core.tag_parser import parse_tags
-from core.backup_manager import BackupManager
+from core.undo_stack import UndoStack
 from core.history_manager import HistoryManager
 from ui.widgets.thumbnail_grid import ThumbnailGrid
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
@@ -25,18 +25,19 @@ class TagCheckView(QWidget):
         self,
         dataset: DatasetModel,
         cleaner: TagCleaner,
-        backup_mgr: BackupManager,
+        undo_stack: UndoStack,
         history_mgr: HistoryManager,
         parent=None
     ):
         super().__init__(parent)
         self.dataset = dataset
         self.cleaner = cleaner
-        self.backup_mgr = backup_mgr
+        self.undo_stack = undo_stack
         self.history_mgr = history_mgr
 
         self.current_tag: Optional[str] = None
         self.current_item: Optional[ImageItem] = None
+        self._caption_edit_session = object()
 
         self._init_ui()
 
@@ -253,6 +254,19 @@ class TagCheckView(QWidget):
         else:
             self.thumb_grid.clear()
             self.lbl_selected_tag_info.setText("要チェックタグはありません")
+        self._sync_caption_editor()
+
+    def _sync_caption_editor(self):
+        """Undo などで編集中の画像のタグが外から変わったら、編集欄の表示を合わせる。
+
+        入力中は編集欄とタグが一致しているので書き換えない（カーソル位置を保つ）。
+        """
+        if not self.current_item:
+            return
+        if parse_tags(self.txt_item_caption.toPlainText()) != self.current_item.current_tags:
+            self.txt_item_caption.blockSignals(True)
+            self.txt_item_caption.setPlainText(self.current_item.current_caption)
+            self.txt_item_caption.blockSignals(False)
 
     def _on_tag_selected(self):
         selected_rows = self.table_tags.selectionModel().selectedRows()
@@ -280,6 +294,7 @@ class TagCheckView(QWidget):
 
     def _on_image_selected(self, item: ImageItem):
         self.current_item = item
+        self._caption_edit_session = object()  # 画像を選び直したら新しい編集として Undo に積む
         self.lbl_edit_file.setText(f"編集対象: {item.filename}")
         self.txt_item_caption.blockSignals(True)
         self.txt_item_caption.setPlainText(item.current_caption)
@@ -290,7 +305,9 @@ class TagCheckView(QWidget):
         all_items = summary.matching_items if summary else self.dataset.items
         dlg = ImageDetailDialog(item, all_items=all_items, parent=self)
         dlg.caption_changed.connect(self._on_detail_caption_changed)
-        dlg.exec()
+        # 拡大画面で開いている間の変更をまとめて1回の Undo にする（何も変えなければ積まない）
+        with self.undo_stack.record(self.dataset):
+            dlg.exec()
 
     def _on_detail_caption_changed(self, item: ImageItem):
         if self.current_item == item:
@@ -307,16 +324,18 @@ class TagCheckView(QWidget):
     def _on_caption_text_changed(self):
         if not self.current_item:
             return
-        # Undoスナップショット用
         new_tags = parse_tags(self.txt_item_caption.toPlainText())
+        if new_tags != self.current_item.current_tags:
+            # 画像を選んでから最初の変更のときだけ Undo に積む（1文字ごとには積まない）
+            self.undo_stack.push_once(self.dataset, self._caption_edit_session)
         self.current_item.current_tags = new_tags
         self.data_changed.emit()
 
     def _set_all_checked(self, checked: bool):
         if not self.current_tag:
             return
-        self.backup_mgr.push_undo_state(self.dataset)
-        self.thumb_grid.set_all_checked(checked)
+        with self.undo_stack.record(self.dataset):
+            self.thumb_grid.set_all_checked(checked)
         self.refresh_views()
         self.data_changed.emit()
 
@@ -338,8 +357,8 @@ class TagCheckView(QWidget):
             if res != QMessageBox.Yes:
                 return
 
-        self.backup_mgr.push_undo_state(self.dataset)
-        records = self.cleaner.apply_action_to_tag(self.current_tag, "delete_all")
+        with self.undo_stack.record(self.dataset):
+            records = self.cleaner.apply_action_to_tag(self.current_tag, "delete_all")
         if records and self.dataset.folder_path:
             self.history_mgr.add_records(str(self.dataset.folder_path), records)
 
@@ -360,8 +379,8 @@ class TagCheckView(QWidget):
             )
             return
 
-        self.backup_mgr.push_undo_state(self.dataset)
-        records = self.cleaner.apply_action_to_tag(self.current_tag, "delete_checked")
+        with self.undo_stack.record(self.dataset):
+            records = self.cleaner.apply_action_to_tag(self.current_tag, "delete_checked")
         if records and self.dataset.folder_path:
             self.history_mgr.add_records(str(self.dataset.folder_path), records)
 
@@ -373,8 +392,8 @@ class TagCheckView(QWidget):
         if not self.current_tag or self.current_tag not in self.cleaner.tag_summaries:
             return
 
-        self.backup_mgr.push_undo_state(self.dataset)
-        self.cleaner.apply_action_to_tag(self.current_tag, "keep")
+        with self.undo_stack.record(self.dataset):
+            self.cleaner.apply_action_to_tag(self.current_tag, "keep")
         self.refresh_views()
         self.data_changed.emit()
 
@@ -400,8 +419,8 @@ class TagCheckView(QWidget):
             )
             return
 
-        self.backup_mgr.push_undo_state(self.dataset)
-        modified_count = self.cleaner.add_tags_to_items(tags_text, target_items)
+        with self.undo_stack.record(self.dataset):
+            modified_count = self.cleaner.add_tags_to_items(tags_text, target_items)
         self.txt_add_tag.clear()
 
         # 対象画像のうち1枚をフォーカスして個別編集エリアに即座に反映
