@@ -1,16 +1,25 @@
 from typing import Optional, List
 from html import escape
-from collections import OrderedDict
-from PIL import Image
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QPixmap, QImage
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QCheckBox, QScrollArea, QGridLayout, QFrame, QSizePolicy
 )
 
 from core.dataset import ImageItem
+from ui.thumbnails import ThumbnailPixmapCache
+
+# サムネイルカードの共有キャッシュ（表示サイズごと）。他のタブと同じ読み込み処理を使う
+_CARD_CACHE_LIMIT = 256
+_card_caches = {}
+
+
+def _card_cache(size: int) -> ThumbnailPixmapCache:
+    cache = _card_caches.get(size)
+    if cache is None:
+        cache = _card_caches[size] = ThumbnailPixmapCache(box=size, limit=_CARD_CACHE_LIMIT)
+    return cache
 
 
 class ThumbnailCard(QFrame):
@@ -19,8 +28,6 @@ class ThumbnailCard(QFrame):
     checked_changed = Signal(object, bool)  # (self, is_checked) - 確認状態
     selection_changed = Signal(object, bool)  # (self, is_selected) - 操作対象選択
     zoom_requested = Signal(object)   # self
-    _pixmap_cache = OrderedDict()
-    _pixmap_cache_limit = 256
 
     def __init__(self, item: ImageItem, target_tag: str = "", thumb_size: int = 140,
                  show_confirm: bool = True, parent=None):
@@ -107,33 +114,11 @@ class ThumbnailCard(QFrame):
         if not self.item.image_path.exists():
             self.img_label.setText("No Image")
             return
-
-        try:
-            stat = self.item.image_path.stat()
-            cache_key = (str(self.item.image_path), self.thumb_size, stat.st_mtime_ns, stat.st_size)
-            cached_pixmap = self._pixmap_cache.get(cache_key)
-            if cached_pixmap is not None:
-                self._pixmap_cache.move_to_end(cache_key)
-                self.img_label.setPixmap(cached_pixmap)
-                return
-            with Image.open(self.item.image_path) as img:
-                img.thumbnail((self.thumb_size * 2, self.thumb_size * 2))
-                if img.mode != "RGBA":
-                    img = img.convert("RGBA")
-                data = img.tobytes("raw", "RGBA")
-                qimg = QImage(data, img.width, img.height, QImage.Format_RGBA8888)
-                pixmap = QPixmap.fromImage(qimg)
-                scaled_pixmap = pixmap.scaled(
-                    self.thumb_size, self.thumb_size,
-                    Qt.KeepAspectRatio, Qt.SmoothTransformation
-                )
-                self._pixmap_cache[cache_key] = scaled_pixmap
-                self._pixmap_cache.move_to_end(cache_key)
-                while len(self._pixmap_cache) > self._pixmap_cache_limit:
-                    self._pixmap_cache.popitem(last=False)
-                self.img_label.setPixmap(scaled_pixmap)
-        except Exception as e:
+        pixmap = _card_cache(self.thumb_size).pixmap(self.item.image_path)
+        if pixmap.isNull():
             self.img_label.setText("Error")
+            return
+        self.img_label.setPixmap(pixmap)
 
     def update_tooltip(self):
         caption_preview = self.item.current_caption if self.item.current_caption else "(キャプションなし)"

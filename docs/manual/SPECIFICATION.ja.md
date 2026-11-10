@@ -104,6 +104,7 @@ python -m venv .venv
 - **対象の画像:** フォルダ直下にある `.png` `.jpg` `.jpeg` `.webp` `.bmp` `.gif`（拡張子の大文字・小文字は区別しない）。
   - サブフォルダは読みません。
   - 並び順は自然順です（`2.png` は `10.png` より前）。
+- **画像の向き:** EXIF の回転情報は反映せず、ファイルに保存されたままの向きで表示します。サムネイル、拡大画面、タブ3のプレビュー、AI に送る画像のすべてで同じです。多くの学習スクリプトも回転を反映せずに読み込むため、タグ付けで見る向きと学習される向きがそろいます。
 - **キャプション:** 画像と同名の `.txt`。
   - まず UTF-8 で読み、読めなければ CP932（Shift_JIS）で読み直します。
   - 前後の空白は取り除きます。
@@ -513,7 +514,7 @@ ui/                      PySide6 の画面
   views/                 各タブの画面（ai_assist_view.py、ai_assist_settings.py を含む）
   widgets/               サムネイル一覧、辞書エディタ、候補パネル、オートコンプリート欄
   workers.py             バックグラウンド処理の共通部品（FunctionWorker / start_worker）
-  thumbnails.py          サムネイルの共有キャッシュ
+  thumbnails.py          サムネイルの読み込み（QImageReader で縮小しながら読む）と共有キャッシュ
   style.py               テーマとラベルの見た目
 tools/                   辞書を作るためのスクリプト（Danbooru からの取得、辞書の生成）
 tests/                   unittest

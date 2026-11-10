@@ -108,6 +108,7 @@ The seven tabs along the top are meant to be worked through from left to right.
 - **Images:** `.png` `.jpg` `.jpeg` `.webp` `.bmp` `.gif` files directly in the folder. Extensions match in any case.
   - Subfolders are not read.
   - Files are listed in natural order, so `2.png` comes before `10.png`.
+- **Image orientation:** EXIF rotation is not applied; images are shown as stored in the file. This holds for thumbnails, the large view, tab 3's preview and images sent to the AI. Many training scripts also load images without applying the rotation, so the orientation you tag matches the one that is trained.
 - **Captions:** the `.txt` file with the same name as the image.
   - The app reads it as UTF-8 first, then retries as CP932 (Shift_JIS).
   - Leading and trailing whitespace is removed.
@@ -517,7 +518,7 @@ ui/                      PySide6 screens
   views/                 One view per tab (including ai_assist_view.py and ai_assist_settings.py)
   widgets/               Thumbnail grid, dictionary editor, candidate panel, autocomplete fields
   workers.py             Shared background-task helpers (FunctionWorker / start_worker)
-  thumbnails.py          Shared thumbnail cache
+  thumbnails.py          Thumbnail loading (scaled while decoding with QImageReader) and shared caches
   style.py               Theme and label styles
 tools/                   Dictionary build scripts (fetching from Danbooru, generating dictionaries)
 tests/                   unittest

@@ -23,7 +23,7 @@ if HAS_QT:
     APP = QApplication.instance() or QApplication([])
 
     from ui.dialogs import confirm_with_unsaved_changes, warn_failed_txt_creations
-    from ui.thumbnails import ThumbnailIconCache, load_scaled_image
+    from ui.thumbnails import ThumbnailIconCache, ThumbnailPixmapCache, load_scaled_image, load_thumbnail_pixmap
     from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
     from ui.widgets.tag_autocomplete_text_edit import TagAutocompleteTextEdit
     from ui.widgets.tag_completion import comma_token_bounds, completion_suffix
@@ -196,6 +196,57 @@ class ThumbnailTest(TempDirTestCase):
         self.assertEqual(len(cache), 5)
         self.assertTrue(cache.icon(self.tmp / "missing.png").isNull())
         self.assertEqual(len(cache), 5)
+
+    def test_exif_rotation_is_not_applied(self):
+        # Issue #6: thumbnails keep the stored orientation, like the large views and training scripts.
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow is not installed")
+        path = self.tmp / "rotated.jpg"
+        exif = Image.Exif()
+        exif[0x0112] = 6  # "rotate 90 degrees when displayed"
+        Image.new("RGB", (300, 100), (200, 30, 30)).save(path, exif=exif.tobytes())
+        image = load_scaled_image(path, 150)
+        self.assertEqual((image.width(), image.height()), (150, 50))
+        icon = ThumbnailIconCache(box=60).icon(path)
+        self.assertEqual(icon.availableSizes()[0].toTuple(), (60, 20))
+
+    def test_thumbnail_pixmap_fits_box_with_oversampling(self):
+        wide = self.make_image("wide.png", 400, 200)
+        tiny = self.make_image("tiny.png", 20, 10)
+        for oversample in (1, 2):
+            pixmap = load_thumbnail_pixmap(wide, 140, oversample)
+            self.assertEqual((pixmap.width(), pixmap.height()), (140, 70))
+        # Small images are scaled up to the box, as the previous Pillow loader did.
+        pixmap = load_thumbnail_pixmap(tiny, 140, 2)
+        self.assertEqual((pixmap.width(), pixmap.height()), (140, 70))
+        broken = self.tmp / "broken.png"
+        broken.write_bytes(b"not an image")
+        self.assertTrue(load_thumbnail_pixmap(broken, 140).isNull())
+
+    def test_pixmap_cache(self):
+        path = self.make_image("1.png", 100, 50)
+        cache = ThumbnailPixmapCache(box=40, limit=2)
+        pixmap = cache.pixmap(path)
+        self.assertEqual((pixmap.width(), pixmap.height()), (40, 20))
+        self.assertIs(cache.pixmap(path), pixmap)
+        self.assertTrue(cache.pixmap(self.tmp / "missing.png").isNull())
+        self.assertEqual(len(cache), 1)
+
+    def test_thumbnail_card_uses_shared_loader(self):
+        from core.dataset import ImageItem
+        from ui.widgets.thumbnail_grid import ThumbnailCard
+
+        path = self.make_image("card.png", 300, 150)
+        card = ThumbnailCard(ImageItem(path), thumb_size=140)
+        pixmap = card.img_label.pixmap()
+        self.assertEqual((pixmap.width(), pixmap.height()), (140, 70))
+        broken = self.tmp / "broken.png"
+        broken.write_bytes(b"not an image")
+        self.assertEqual(ThumbnailCard(ImageItem(broken), thumb_size=140).img_label.text(), "Error")
+        missing = ImageItem(self.tmp / "missing.png")
+        self.assertEqual(ThumbnailCard(missing, thumb_size=140).img_label.text(), "No Image")
 
 
 @unittest.skipUnless(HAS_QT, "PySide6 is not installed")
