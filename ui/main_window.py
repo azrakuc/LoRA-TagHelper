@@ -1,9 +1,10 @@
+import time
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QProcess
+from PySide6.QtCore import Qt, QEventLoop, QProcess
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
-    QMainWindow, QWidget, QVBoxLayout, QTabWidget,
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QTabWidget,
     QMessageBox, QStatusBar, QFileDialog, QInputDialog, QProgressDialog
 )
 
@@ -21,6 +22,7 @@ from ui.dialogs import (
     warn_failed_txt_creations,
 )
 from ui.workers import FunctionWorker, start_worker
+from core.ai_assist import AIAssistService, migrate_legacy_settings
 
 from ui.views import (
     DatasetView,
@@ -45,6 +47,11 @@ class MainWindow(QMainWindow):
 
         # コアマネージャーの初期化
         self.config_mgr = ConfigManager()
+        # 廃止した「AIチェック」の設定（平文のAPIキーなど）を AIタグ補完へ移す
+        self._ai_migration_messages = migrate_legacy_settings(self.config_mgr.config)
+        if self._ai_migration_messages:
+            self.config_mgr.save()
+        self.ai_service = AIAssistService(self.config_mgr)
         self.tag_suggester = TagSuggester(
             csv_path=self.config_mgr.autocomplete_csv_path or None,
             dictionary_path=self.config_mgr.tag_dictionary_path or None,
@@ -62,6 +69,8 @@ class MainWindow(QMainWindow):
         self._init_ui()
         self._init_menubar()
         self._update_status_bar()
+        if self._ai_migration_messages:
+            self.status_bar.showMessage(" ".join(self._ai_migration_messages), 10000)
 
     def _init_ui(self):
         central_widget = QWidget()
@@ -109,12 +118,14 @@ class MainWindow(QMainWindow):
         self.history_view.restore_requested.connect(self._on_history_restore_requested)
 
         self.tag_cleansing_view = TagCleansingView(
-            self.dataset, self.backup_mgr, self.config_mgr, self.tag_suggester, parent=self
+            self.dataset, self.backup_mgr, self.config_mgr, self.tag_suggester, parent=self,
+            ai_service=self.ai_service,
         )
         self.tag_cleansing_view.data_changed.connect(self._on_cleansing_data_changed)
+        self.tag_cleansing_view.save_requested.connect(self._request_save)
         self.tag_cleansing_view.dictionary_saved.connect(self._on_cleansing_dictionary_saved)
 
-        self.settings_view = SettingsView(self.config_mgr, parent=self)
+        self.settings_view = SettingsView(self.config_mgr, parent=self, ai_service=self.ai_service)
         self.settings_view.set_suggester(self.tag_suggester)
         self.settings_view.settings_saved.connect(self._on_settings_saved)
         self.settings_view.dictionary_updated.connect(self._on_settings_dictionary_updated)
@@ -495,6 +506,9 @@ class MainWindow(QMainWindow):
         self.tag_set_equalizer_view.btn_open_external_editor.setEnabled(
             bool(self.config_mgr.external_editor_path)
         )
+        # AIタグ補完: 接続設定・カテゴリ（辞書・問答無用タグ）・タグ辞書CSVの変更を反映
+        self.ai_service.reload_settings()
+        self._notify_ai_categories_changed()
         self.tag_cleansing_view.refresh()
         self.status_bar.showMessage("設定を保存しました。", 3000)
 
@@ -509,7 +523,14 @@ class MainWindow(QMainWindow):
             return
         self._on_cleansing_dictionary_saved()
 
+    def _notify_ai_categories_changed(self):
+        if self.tag_cleansing_view.ai_view is not None:
+            self.tag_cleansing_view.ai_view.settings_changed()
+        else:
+            self.ai_service.refresh_categories()
+
     def _on_cleansing_dictionary_saved(self):
+        self._notify_ai_categories_changed()
         self.preview_view.refresh_category_order()
         self.preview_view.refresh_preview()
         self.tag_set_equalizer_view.refresh_items(clear_copy=False)
@@ -608,3 +629,27 @@ class MainWindow(QMainWindow):
         if self.dataset.folder_path:
             status = f"[{self.dataset.folder_path.name}] " + status
         self.status_bar.showMessage(status)
+
+    def _background_work_running(self) -> bool:
+        ai_view = self.tag_cleansing_view.ai_view
+        return (
+            self._save_thread is not None
+            or self.dataset_view._load_thread is not None
+            or (ai_view is not None and ai_view.has_running_work())
+        )
+
+    def closeEvent(self, event):
+        # 実行中のスレッドを残したまま終了すると異常終了し、txt の保存が途中で止まる恐れもある。
+        # スレッドの終了通知は GUI スレッドで処理されるため、イベントを処理しながら待つ。
+        if self._background_work_running():
+            self.status_bar.showMessage("実行中の処理（保存・読み込み・AIの応答）の完了を待っています…")
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            try:
+                while self._background_work_running():
+                    QApplication.processEvents(QEventLoop.AllEvents, 50)
+                    time.sleep(0.01)
+            finally:
+                QApplication.restoreOverrideCursor()
+        if self.tag_cleansing_view.ai_view is not None:
+            self.tag_cleansing_view.ai_view.shutdown()
+        super().closeEvent(event)

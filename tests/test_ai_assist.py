@@ -1,0 +1,407 @@
+"""AIタグ補完（core.ai_assist）のテスト。LLM は偽物を使い、APIは呼ばない."""
+
+import json
+import os
+import unittest
+from unittest import mock
+
+try:  # requirements.txt で入る依存。未導入の環境ではこのファイルのテストを飛ばす
+    import pydantic  # noqa: F401
+    import rapidfuzz  # noqa: F401
+except ImportError:
+    raise unittest.SkipTest("AIタグ補完の依存（pydantic / rapidfuzz）が入っていません")
+
+from tests.helpers import TempDirTestCase
+from core.ai_assist.assistant import Assistant, AssistRequest
+from core.ai_assist.booru_dictionary import DictConfig, TagDictionary, normalize_tag
+from core.ai_assist.categories import UNCATEGORIZED, CategoryMap
+from core.ai_assist.coverage import missing_categories
+from core.ai_assist.llm.base import LLMProvider, LLMResult
+from core.ai_assist.llm.usage import QuotaError, ResponseCache, UsageTracker
+from core.ai_assist.models import Answer, ImageSession, Usage
+from core.ai_assist.service import AIAssistService
+from core.ai_assist.session_store import STATE_DIR_NAME, SessionStore
+from core.ai_assist.settings import (
+    CONFIG_KEY, AISettings, get_api_key, migrate_legacy_settings, set_api_key,
+)
+from core.ai_assist.tag_format import CaptionStyle, booru_tags, detect_style, to_booru, to_caption
+from core.ai_assist.validator import CompactParseError, ValidationContext, parse_compact, validate
+from core.config_manager import ConfigManager
+
+DICT_ROWS = [
+    ["1girl", "一人の女の子"], ["solo", "一人の女の子"], ["highres", "高画質"],
+    ["smile", "笑顔"], ["blush", "赤面"], ["looking_at_viewer", "主観視点"],
+    ["sitting", "座り"], ["standing", "立ち絵"], ["book", "本"], ["chair", "椅子"],
+    ["desk", "机"], ["classroom", "教室"], ["studying", "勉強する"], ["kitchen", "台所"],
+    ["cooking", "料理"], ["apron", "エプロン"], ["crossed_arms", "交差した腕"],
+    ["hand_on_own_cheek", "自分の頬に手をかけます"], ["holding_book", "本を持っている"],
+    ["talking", "話している"], ["sailing", "セーリング"], ["masterpiece", "傑作"],
+]
+
+# テスト用のカテゴリ（ID）。実アプリでは TagSorter / JSON辞書から作られる
+CATEGORY_OF = {
+    "smile": "expression", "blush": "expression", "looking_at_viewer": "gaze",
+    "classroom": "background", "kitchen": "background", "desk": "objects", "chair": "objects",
+    "book": "objects", "studying": "action", "cooking": "action", "sitting": "pose",
+    "standing": "pose", "hand_on_own_cheek": "hands", "crossed_arms": "arms",
+}
+ORDER = ["expression", "gaze", "background", "objects", "action", "pose", "hands", "arms", "other"]
+LABELS = {"expression": "表情", "background": "背景", "objects": "小物"}
+
+
+def make_dictionary():
+    return TagDictionary.from_rows(DICT_ROWS)
+
+
+def make_categories(excluded=("masterpiece",)):
+    return CategoryMap(lambda t: CATEGORY_OF.get(to_booru(t), "other"), ORDER, LABELS, excluded)
+
+
+class FakeProvider(LLMProvider):
+    name = "fake"
+    model = "fake-1"
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    def generate(self, system, user, image=None):
+        self.calls.append((system, user, image))
+        return LLMResult(self.replies.pop(0), Usage(input_tokens=100, output_tokens=20, total_tokens=120))
+
+
+STEP1 = json.dumps({
+    "s": [["classroom", "h"], ["studying", "h"]],
+    "p": [["desk", "m"], ["book", "m"]],
+    "q": [{"i": "pose", "t": "座っていますか？", "y": ["sitting"], "n": ["standing"]}],
+})
+STEP2 = json.dumps({"s": [["sitting", "h"]], "p": [["chair", "m"]],
+                    "q": [{"i": "book", "t": "本を持っていますか？", "y": ["holding_book"]}]})
+
+
+# ---------------------------------------------------------------- 辞書
+class BooruDictionaryTest(TempDirTestCase):
+    def test_normalize(self):
+        self.assertEqual(normalize_tag("  Looking At Viewer "), "looking_at_viewer")
+        self.assertEqual(normalize_tag(r"hatsune miku \(cosplay\)"), "hatsune_miku_(cosplay)")
+
+    def test_resolve_translation_similar(self):
+        d = make_dictionary()
+        self.assertEqual(d.resolve("Hand on own cheek"), "hand_on_own_cheek")
+        self.assertIsNone(d.resolve("nonexistent_tag"))
+        self.assertEqual(d.translation("desk"), "机")
+        self.assertEqual(d.similar("hand_on_cheek"), "hand_on_own_cheek")
+        self.assertIsNone(d.similar("smiling"))  # sailing に化けない
+
+    def test_search(self):
+        d = make_dictionary()
+        result = d.search("教室で勉強している")
+        self.assertIn("classroom", result)
+        self.assertIn("studying", result)
+        self.assertNotIn("talking", result)  # 送り仮名だけの一致は無視
+        self.assertIn("holding_book", d.search("本を持っている"))
+        self.assertEqual(d.search("sitting in classroom")[:2], ["sitting", "classroom"])
+
+    def test_load_csv_like_autocomplete_dictionary(self):
+        path = self.tmp / "danbooru.csv"
+        path.write_text("long_hair,長い髪\nsmile,笑顔\n", encoding="utf-8")
+        d = TagDictionary.load(DictConfig(path=str(path)))
+        self.assertEqual(len(d), 2)
+        self.assertEqual(d.translation("long hair"), "長い髪")
+
+    def test_load_tagcomplete_format(self):
+        path = self.tmp / "d.csv"
+        path.write_text('name,category,count,aliases\nsmile,0,100,"smiling,smiles"\nsome_artist,1,50,\n',
+                        encoding="utf-8")
+        d = TagDictionary.load(DictConfig(path=str(path), translation_col=None, category_col=1, alias_col=3))
+        self.assertEqual(d.resolve("smiling"), "smile")
+        self.assertTrue(d.is_excluded_category("some_artist"))
+
+
+# ---------------------------------------------------------------- 表記の変換
+class TagFormatTest(unittest.TestCase):
+    def test_detect_style(self):
+        self.assertTrue(detect_style(["long hair", "1girl", "^_^"]).use_spaces)
+        self.assertFalse(detect_style(["long_hair", "blue_eyes", "smile"]).use_spaces)
+        self.assertTrue(detect_style([]).use_spaces)
+        self.assertTrue(detect_style([r"miku \(cosplay\)"]).escape_parens)
+
+    def test_to_caption_and_back(self):
+        spaces = CaptionStyle(use_spaces=True)
+        self.assertEqual(to_caption("looking_at_viewer", spaces), "looking at viewer")
+        self.assertEqual(to_caption("^_^", spaces), "^_^")
+        self.assertEqual(to_caption("long_hair", CaptionStyle(use_spaces=False)), "long_hair")
+        self.assertEqual(to_caption("miku_(cosplay)", CaptionStyle(True, True)), r"miku \(cosplay\)")
+        self.assertEqual(to_booru(r"Miku \(Cosplay\)"), "miku_(cosplay)")
+        self.assertEqual(booru_tags(["Long Hair", "long_hair", "smile"]), ["long_hair", "smile"])
+
+
+# ---------------------------------------------------------------- カテゴリ
+class CategoryMapTest(TempDirTestCase):
+    def test_categories_labels_and_exclusion(self):
+        c = make_categories()
+        self.assertEqual(c.categories("Looking at viewer"), ["gaze"])
+        self.assertEqual(c.categories("unknown_tag"), [])
+        self.assertEqual(c.display_categories("smile"), ["表情"])
+        self.assertEqual(c.display_categories("looking_at_viewer"), ["gaze"])  # ラベルなしはID
+        self.assertEqual(c.display_categories("unknown_tag"), [UNCATEGORIZED])
+        self.assertTrue(c.is_excluded("Masterpiece"))
+        self.assertNotIn("other", c.all_categories())
+
+    def test_from_config_uses_builtin_sorter_and_always_delete_tags(self):
+        manager = ConfigManager(self.tmp / "config.json")
+        manager.always_delete_tags = ["best quality"]
+        c = CategoryMap.from_config(manager)
+        self.assertEqual(c.categories("blonde_hair"), ["face_hair"])
+        self.assertEqual(c.categories("holding sword"), ["pose_action"])
+        self.assertEqual(c.display_categories("smile"), ["表情・視線"])
+        self.assertTrue(c.is_excluded("best_quality"))
+        self.assertEqual(c.all_categories(), ["face_hair", "clothing", "pose_action", "expression", "background_scene"])
+
+    def test_from_config_uses_json_dictionary(self):
+        dictionary = self.tmp / "dict.json"
+        dictionary.write_text(json.dumps({
+            "category_order": ["hair", "other"],
+            "categories": {"hair": {"label": "髪", "tags": ["twintails"]}, "other": {"tags": []}},
+        }), encoding="utf-8")
+        manager = ConfigManager(self.tmp / "config.json")
+        manager.tag_dictionary_path = str(dictionary)
+        c = CategoryMap.from_config(manager)
+        self.assertEqual(c.categories("twintails"), ["hair"])
+        self.assertEqual(c.display_categories("twintails"), ["髪"])
+        self.assertEqual(c.all_categories(), ["hair"])
+
+    def test_missing_categories(self):
+        c = make_categories()
+        self.assertEqual(missing_categories(["classroom", "studying"], c,
+                                            focus=["background", "action", "pose", "gaze"]), ["pose", "gaze"])
+        self.assertEqual(missing_categories(["x"], CategoryMap(lambda t: "other", [])), [])
+
+
+# ---------------------------------------------------------------- 検証
+class ValidatorTest(unittest.TestCase):
+    def ctx(self, **kw):
+        return ValidationContext(dictionary=make_dictionary(), catdict=make_categories(), **kw)
+
+    def test_parse_compact(self):
+        self.assertEqual(parse_compact('```json\n{"s":[["classroom","h"]],"p":[],"q":[]}\n```')["s"],
+                         [["classroom", "h"]])
+        self.assertEqual(parse_compact('{"suggested_tags":[{"tag":"desk"}]}')["s"][0]["tag"], "desk")
+        with self.assertRaises(CompactParseError):
+            parse_compact("情報不足です")
+
+    def test_existing_pending_rejected_meta_and_always_delete_excluded(self):
+        data = {"s": [["classroom", "h"], ["highres", "h"], ["masterpiece", "h"], ["desk", "h"]],
+                "p": [["chair", "m"], ["book", "m"]], "q": []}
+        r = validate(data, self.ctx(existing={"classroom"}, pending={"desk"}, rejected={"chair"}))
+        self.assertEqual([c.tag for c in r.candidates], ["book"])
+
+    def test_correction_duplicate_and_dropped(self):
+        data = {"s": [["Classroom", "h"], ["classroom", "h"], ["fake_tag_xyz", "h"]],
+                "p": [["hand on cheek", "m"]], "q": []}
+        r = validate(data, self.ctx())
+        self.assertEqual([c.tag for c in r.suggested_tags], ["classroom"])
+        self.assertEqual(r.possible_tags[0].tag, "hand_on_own_cheek")
+        self.assertIn("補正", r.possible_tags[0].note)
+        self.assertTrue(any("fake_tag_xyz" in d for d in r.dropped))
+
+    def test_focus_filters_known_categories_only(self):
+        data = {"s": [["smile", "h"], ["desk", "h"], ["talking", "h"]], "p": [], "q": []}
+        r = validate(data, self.ctx(focus=["expression"]))
+        self.assertEqual([c.tag for c in r.candidates], ["smile", "talking"])  # 未分類は残す
+        self.assertEqual(r.candidates[0].categories, ["表情"])
+
+    def test_questions_and_fallback(self):
+        data = {"s": [["fake_one", "h"]], "p": [], "q": [
+            {"i": "pose", "t": "座っていますか？", "y": ["sitting", "fake"], "n": ["standing"]},
+            {"i": "dup", "t": "座っていますか？"},
+            {"i": "done", "t": "本を持っていますか？"},
+        ]}
+        r = validate(data, self.ctx(answered={"本を持っていますか？"}, hints=["desk", "chair"]))
+        self.assertEqual(len(r.questions), 1)
+        self.assertEqual((r.questions[0].yes_tags, r.questions[0].no_tags), (["sitting"], ["standing"]))
+        self.assertTrue(r.fallback_used)
+        self.assertEqual([c.tag for c in r.possible_tags], ["desk", "chair"])
+
+
+# ---------------------------------------------------------------- アシスタント
+class AssistantTest(TempDirTestCase):
+    def make(self, replies, **settings):
+        config = AISettings(**settings)
+        provider = FakeProvider(replies)
+        tracker = UsageTracker(self.tmp / "usage.json", config.rpm_limit, config.rpd_limit)
+        assistant = Assistant(config, make_dictionary(), make_categories(), provider, tracker, ResponseCache(None))
+        return assistant, provider, tracker
+
+    def test_spec_conversation_flow(self):
+        a, provider, tracker = self.make([STEP1, STEP2])
+        r1 = a.request(AssistRequest(text="教室で勉強している", existing=["1girl"]))
+        self.assertEqual([c.tag for c in r1.suggested_tags], ["classroom", "studying"])
+        r2 = a.request(AssistRequest(
+            text="座っている", existing=["1girl", "classroom", "studying", "desk"], rejected=["book"],
+            prior_inputs=["教室で勉強している"], answered=[Answer(question="座っていますか？", answer="はい")],
+        ))
+        self.assertEqual([c.tag for c in r2.candidates], ["sitting", "chair"])
+        user = provider.calls[1][1]
+        self.assertIn("REJECTED: book", user)
+        self.assertIn("ANSWERED: 座っていますか？=はい", user)
+        self.assertIn("CONTEXT: 教室で勉強している", user)
+        self.assertEqual(tracker.today()["requests"], 2)
+
+    def test_prompt_is_compact_and_focus_uses_category_ids(self):
+        a, _, _ = self.make([])
+        user, _ = a.build(AssistRequest(text="笑っている", existing=["1girl", "highres", "classroom"],
+                                        focus=["expression", "gaze", "background"]))
+        self.assertNotIn("highres", user)
+        self.assertNotIn("PENDING", user)
+        self.assertIn("FOCUS: expression,gaze,background", user)
+        self.assertIn("MISSING: expression,gaze", user)
+        self.assertLess(len(a.system), 1500)
+
+    def test_cache_retry_quota_and_image(self):
+        a, provider, tracker = self.make([STEP1])
+        a.request(AssistRequest(text="教室で勉強している"))
+        self.assertTrue(a.request(AssistRequest(text="教室で勉強している")).from_cache)
+        self.assertEqual(len(provider.calls), 1)
+
+        a, provider, _ = self.make(["壊れた出力", "まだ壊れている"])
+        r = a.request(AssistRequest(text="教室で勉強している"))
+        self.assertEqual(len(provider.calls), 2)
+        self.assertTrue(r.fallback_used)
+
+        a, provider, _ = self.make([STEP1, STEP1], rpm_limit=1, cache_enabled=False)
+        a.request(AssistRequest(text="a"))
+        with self.assertRaises(QuotaError):
+            a.request(AssistRequest(text="b"))
+
+        a, provider, _ = self.make([STEP1, STEP1], cache_enabled=False)
+        a.request(AssistRequest(text="笑っている"))
+        a.request(AssistRequest(text="笑っている", image=b"jpeg"))
+        self.assertIsNone(provider.calls[0][2])
+        self.assertNotIn("IMAGE", provider.calls[0][1])
+        self.assertEqual(provider.calls[1][2], b"jpeg")
+        self.assertIn("IMAGE: attached", provider.calls[1][1])
+
+
+# ---------------------------------------------------------------- 設定・移行
+class SettingsTest(TempDirTestCase):
+    def test_round_trip_in_config_json(self):
+        manager = ConfigManager(self.tmp / "config.json")
+        settings = AISettings.from_config(manager.config)
+        self.assertEqual((settings.provider, settings.gemini_model), ("gemini", "gemini-3.5-flash-lite"))
+        settings.provider = "openai"
+        settings.focus_single = ["expression"]
+        settings.to_config(manager.config)
+        manager.save()
+        reloaded = AISettings.from_config(ConfigManager(self.tmp / "config.json").config)
+        self.assertEqual((reloaded.provider, reloaded.focus_single), ("openai", ["expression"]))
+        raw = json.loads((self.tmp / "config.json").read_text(encoding="utf-8"))
+        self.assertNotIn("api_key", json.dumps(raw[CONFIG_KEY]))
+
+    def test_broken_settings_fall_back_to_defaults(self):
+        with self.assertLogs("core.ai_assist.settings", level="WARNING"):
+            self.assertEqual(AISettings.from_config({CONFIG_KEY: {"max_s": "many"}}), AISettings())
+
+    def test_api_key_lookup_order(self):
+        with mock.patch("keyring.get_password", return_value="from-keyring"):
+            self.assertEqual(get_api_key("gemini"), "from-keyring")
+        with mock.patch("keyring.get_password", side_effect=RuntimeError("no backend")), \
+                mock.patch.dict(os.environ, {"GEMINI_API_KEY": "from-env"}, clear=False):
+            self.assertEqual(get_api_key("gemini"), "from-env")
+
+    def test_set_api_key_empty_deletes(self):
+        with mock.patch("keyring.delete_password") as delete, mock.patch("keyring.set_password") as store:
+            set_api_key("openai", "")
+            set_api_key("openai", "secret")
+        delete.assert_called_once()
+        store.assert_called_once_with("LoRA-TagHelper", "openai", "secret")
+
+    def test_migrate_legacy_ai_check_settings(self):
+        config = {"ai_base_url": "http://localhost:1234/v1/", "ai_model": "qwen", "ai_api_key": "sk-old"}
+        with mock.patch("core.ai_assist.settings.get_api_key", return_value=""), \
+                mock.patch("core.ai_assist.settings.set_api_key") as store:
+            messages = migrate_legacy_settings(config)
+        store.assert_called_once_with("openai", "sk-old")
+        self.assertEqual(len(messages), 2)
+        self.assertFalse(any(k in config for k in ("ai_api_key", "ai_base_url", "ai_model")))
+        migrated = AISettings.from_config(config)
+        self.assertEqual((migrated.provider, migrated.openai_base_url, migrated.openai_model),
+                         ("openai", "http://localhost:1234/v1", "qwen"))
+        self.assertEqual(migrate_legacy_settings(config), [])  # 2回目は何もしない
+
+    def test_migration_keeps_plaintext_key_if_keyring_fails(self):
+        config = {"ai_api_key": "sk-old", CONFIG_KEY: {"provider": "gemini"}}
+        with mock.patch("core.ai_assist.settings.get_api_key", return_value=""), \
+                mock.patch("core.ai_assist.settings.set_api_key", side_effect=RuntimeError("locked")), \
+                self.assertLogs("core.ai_assist.settings", level="WARNING"):
+            messages = migrate_legacy_settings(config)
+        self.assertEqual(config["ai_api_key"], "sk-old")
+        self.assertEqual(AISettings.from_config(config).provider, "gemini")  # 既存設定は上書きしない
+        self.assertIn("移せませんでした", messages[0])
+
+
+# ---------------------------------------------------------------- 会話状態・サービス
+class SessionStoreTest(TempDirTestCase):
+    def test_save_load_and_no_folder_when_unused(self):
+        store = SessionStore(self.tmp)
+        store.session("1.png")
+        store.save()
+        self.assertFalse((self.tmp / STATE_DIR_NAME).exists())
+        session = store.session("1.png")
+        session.add_rejected("chair")
+        session.answered.append(Answer(question="Q", answer="はい"))
+        session.inputs.append("教室")
+        store.save()
+        reloaded = SessionStore(self.tmp)
+        reloaded.load()
+        self.assertEqual(reloaded.session("1.png").rejected, ["chair"])
+        self.assertEqual(reloaded.session("1.png").inputs, ["教室"])
+        self.assertTrue(ImageSession().is_empty)
+
+    def test_broken_state_file_is_ignored(self):
+        (self.tmp / STATE_DIR_NAME).mkdir()
+        (self.tmp / STATE_DIR_NAME / "state.json").write_text("{broken", encoding="utf-8")
+        store = SessionStore(self.tmp)
+        with self.assertLogs("core.ai_assist.session_store", level="WARNING"):
+            store.load()
+        self.assertEqual(store.sessions, {})
+
+
+class ServiceTest(TempDirTestCase):
+    def test_dictionary_settings_and_assistant(self):
+        csv_path = self.tmp / "tags.csv"
+        csv_path.write_text("\n".join(f"{t},{tr}" for t, tr in DICT_ROWS), encoding="utf-8")
+        manager = ConfigManager(self.tmp / "config.json")
+        manager.autocomplete_csv_path = str(csv_path)
+        service = AIAssistService(manager, data_dir=self.tmp)
+        with self.assertRaises(RuntimeError):
+            service.assistant()
+        progress = []
+        self.assertEqual(service.load_dictionary(lambda *args: progress.append(args)), len(DICT_ROWS))
+        self.assertTrue(service.dictionary_is_current())
+        self.assertEqual([p[0] for p in progress], ["タグ辞書を読み込み中", "逆引き索引を作成中"])
+
+        settings = AISettings(provider="openai", rpm_limit=3)
+        service.save_settings(settings)
+        self.assertEqual(service.tracker.rpm, 3)
+        self.assertEqual(AISettings.from_config(ConfigManager(self.tmp / "config.json").config).provider, "openai")
+        with mock.patch("core.ai_assist.llm.get_api_key", return_value=""):  # 実際の資格情報は読まない
+            self.assertEqual(service.assistant().provider.name, "openai")
+
+        manager.autocomplete_csv_path = str(self.tmp / "other.csv")
+        self.assertFalse(service.dictionary_is_current())
+        with self.assertRaises(FileNotFoundError):
+            service.load_dictionary()
+
+    def test_gemini_without_key_raises(self):
+        manager = ConfigManager(self.tmp / "config.json")
+        service = AIAssistService(manager, data_dir=self.tmp)
+        service.dictionary = make_dictionary()
+        with mock.patch("core.ai_assist.llm.get_api_key", return_value=""):
+            with self.assertRaises(Exception) as context:
+                service.assistant()
+        self.assertIn("APIキー", str(context.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()

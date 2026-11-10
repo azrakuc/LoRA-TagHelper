@@ -1,0 +1,176 @@
+"""設定画面「🤖 AIタグ補完」タブ（LLM の接続先・APIキー・上限・節約設定）."""
+from __future__ import annotations
+
+from PySide6.QtWidgets import (
+    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QLabel, QLineEdit, QScrollArea,
+    QSpinBox, QVBoxLayout, QWidget,
+)
+
+from core.ai_assist import AISettings, get_api_key, set_api_key
+from ui.style import LABEL_HINT, set_label_role
+
+
+def _spin(value: int, low: int, high: int) -> QSpinBox:
+    box = QSpinBox()
+    box.setRange(low, high)
+    box.setValue(value)
+    return box
+
+
+class AIAssistSettingsWidget(QScrollArea):
+    """load() で表示を設定値に合わせ、apply() で設定値とAPIキーを反映する（保存は呼び出し側）."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWidgetResizable(True)
+        body = QWidget()
+        layout = QVBoxLayout(body)
+
+        intro = QLabel(
+            "タグクレンジングの「🤖 AIタグ補完」で使うLLMの設定です。AIには既存タグ・入力文・回答済みの質問だけを送り、"
+            "画像は［📷 画像を添付］をオンにして送信したときだけ縮小して送ります。"
+            "Danbooruタグ辞書は「オートコンプリート辞書」のCSVを使います。"
+        )
+        intro.setWordWrap(True)
+        set_label_role(intro, LABEL_HINT)
+        layout.addWidget(intro)
+
+        form = QFormLayout()
+        self.provider = QComboBox()
+        self.provider.addItem("Gemini（無料枠）", "gemini")
+        self.provider.addItem("OpenAI互換（OpenAI / OpenRouter / LM Studio / Ollama / vLLM 等）", "openai")
+        form.addRow("プロバイダ", self.provider)
+        layout.addLayout(form)
+
+        gemini = QGroupBox("Gemini")
+        gemini_form = QFormLayout(gemini)
+        self.gemini_model = QLineEdit()
+        self.gemini_thinking = QComboBox()
+        self.gemini_thinking.addItems(["minimal", "low", "medium", "high", ""])
+        self.gemini_key = QLineEdit()
+        self.gemini_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.gemini_key.setPlaceholderText("Google AI Studio のAPIキー（環境変数 GEMINI_API_KEY でも可）")
+        gemini_form.addRow("モデル", self.gemini_model)
+        gemini_form.addRow("思考レベル（空=指定しない）", self.gemini_thinking)
+        gemini_form.addRow("APIキー", self.gemini_key)
+        layout.addWidget(gemini)
+
+        openai = QGroupBox("OpenAI互換")
+        openai_form = QFormLayout(openai)
+        self.openai_url = QLineEdit()
+        self.openai_url.setPlaceholderText("例: http://localhost:11434/v1 または https://api.openai.com/v1")
+        self.openai_model = QLineEdit()
+        self.openai_key = QLineEdit()
+        self.openai_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.openai_key.setPlaceholderText("ローカルLLMは空欄でOK（環境変数 OPENAI_API_KEY でも可）")
+        self.openai_json = QCheckBox("JSONモードを指定（非対応サーバーは自動で無効化）")
+        self.openai_vision = QCheckBox("画像入力に対応したモデル")
+        openai_form.addRow("Base URL（…/v1）", self.openai_url)
+        openai_form.addRow("モデル", self.openai_model)
+        openai_form.addRow("APIキー", self.openai_key)
+        openai_form.addRow(self.openai_json)
+        openai_form.addRow(self.openai_vision)
+        layout.addWidget(openai)
+
+        key_note = QLabel("APIキーは設定ファイルには保存せず、Windowsの資格情報マネージャーに保存します。")
+        key_note.setWordWrap(True)
+        set_label_role(key_note, LABEL_HINT)
+        layout.addWidget(key_note)
+
+        limits = QGroupBox("上限・トークン節約")
+        limits_form = QFormLayout(limits)
+        self.temperature = QDoubleSpinBox()
+        self.temperature.setRange(0, 2)
+        self.temperature.setSingleStep(0.1)
+        self.timeout = _spin(90, 5, 600)
+        self.rpm = _spin(0, 0, 10000)
+        self.rpd = _spin(0, 0, 1000000)
+        self.max_out = _spin(400, 100, 8000)
+        self.max_existing = _spin(60, 0, 500)
+        self.max_hints = _spin(15, 0, 100)
+        self.max_s = _spin(8, 1, 30)
+        self.max_p = _spin(8, 0, 30)
+        self.max_q = _spin(2, 0, 5)
+        self.image_side = _spin(512, 128, 2048)
+        self.cache = QCheckBox("同じ内容の送信は前回の応答を再利用（APIを呼ばない）")
+        limits_form.addRow("temperature", self.temperature)
+        limits_form.addRow("応答待ちの上限（秒）", self.timeout)
+        limits_form.addRow("1分あたりの上限（0=無制限）", self.rpm)
+        limits_form.addRow("1日あたりの上限（0=無制限）", self.rpd)
+        quota_note = QLabel("※ 無料枠の実際の上限は Google AI Studio のレート制限ページで確認してください")
+        set_label_role(quota_note, LABEL_HINT)
+        limits_form.addRow(quota_note)
+        limits_form.addRow("最大出力トークン", self.max_out)
+        limits_form.addRow("送信する既存タグ数の上限", self.max_existing)
+        limits_form.addRow("辞書ヒント数", self.max_hints)
+        limits_form.addRow("確定候補の最大数", self.max_s)
+        limits_form.addRow("推測候補の最大数", self.max_p)
+        limits_form.addRow("質問の最大数", self.max_q)
+        limits_form.addRow("送信画像の長辺(px)", self.image_side)
+        limits_form.addRow(self.cache)
+        layout.addWidget(limits)
+        layout.addStretch(1)
+        self.setWidget(body)
+
+    def load(self, settings: AISettings) -> None:
+        self._settings = settings
+        self.provider.setCurrentIndex(0 if settings.provider == "gemini" else 1)
+        self.gemini_model.setText(settings.gemini_model)
+        self.gemini_thinking.setCurrentText(settings.gemini_thinking_level)
+        self.gemini_key.setText(get_api_key("gemini"))
+        self.openai_url.setText(settings.openai_base_url)
+        self.openai_model.setText(settings.openai_model)
+        self.openai_key.setText(get_api_key("openai"))
+        self.openai_json.setChecked(settings.openai_json_mode)
+        self.openai_vision.setChecked(settings.openai_vision)
+        self.temperature.setValue(settings.temperature)
+        self.timeout.setValue(settings.request_timeout)
+        self.rpm.setValue(settings.rpm_limit)
+        self.rpd.setValue(settings.rpd_limit)
+        self.max_out.setValue(settings.max_output_tokens)
+        self.max_existing.setValue(settings.max_existing_in_prompt)
+        self.max_hints.setValue(settings.max_hints)
+        self.max_s.setValue(settings.max_s)
+        self.max_p.setValue(settings.max_p)
+        self.max_q.setValue(settings.max_q)
+        self.image_side.setValue(settings.image_max_side)
+        self.cache.setChecked(settings.cache_enabled)
+
+    def settings(self) -> AISettings:
+        """画面の値から設定を作る（対象カテゴリの選択など画面にない値は引き継ぐ）."""
+        base = getattr(self, "_settings", AISettings())
+        return base.model_copy(update=dict(
+            provider=self.provider.currentData(),
+            gemini_model=self.gemini_model.text().strip() or AISettings().gemini_model,
+            gemini_thinking_level=self.gemini_thinking.currentText(),
+            openai_base_url=self.openai_url.text().strip().rstrip("/"),
+            openai_model=self.openai_model.text().strip(),
+            openai_json_mode=self.openai_json.isChecked(),
+            openai_vision=self.openai_vision.isChecked(),
+            temperature=self.temperature.value(),
+            request_timeout=self.timeout.value(),
+            rpm_limit=self.rpm.value(),
+            rpd_limit=self.rpd.value(),
+            max_output_tokens=self.max_out.value(),
+            max_existing_in_prompt=self.max_existing.value(),
+            max_hints=self.max_hints.value(),
+            max_s=self.max_s.value(),
+            max_p=self.max_p.value(),
+            max_q=self.max_q.value(),
+            image_max_side=self.image_side.value(),
+            cache_enabled=self.cache.isChecked(),
+        ))
+
+    def save_api_keys(self) -> str:
+        """変更されたAPIキーを資格情報マネージャーへ保存する。失敗時はエラーメッセージを返す."""
+        try:
+            for provider, edit in (("gemini", self.gemini_key), ("openai", self.openai_key)):
+                if edit.text().strip() != get_api_key(provider):
+                    set_api_key(provider, edit.text().strip())
+        except Exception as error:  # noqa: BLE001
+            return (f"APIキーを保存できませんでした: {error}\n"
+                    "環境変数 GEMINI_API_KEY / OPENAI_API_KEY でも指定できます。")
+        return ""
+
+
+__all__ = ["AIAssistSettingsWidget"]

@@ -3,12 +3,11 @@
 from collections import defaultdict
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal, QObject, QThread, QSize, QTimer
+from PySide6.QtCore import Qt, Signal, QSize, QTimer
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QSplitter, QTabWidget, QLabel, QPushButton,
     QTableWidget, QTableWidgetItem, QListWidget, QListWidgetItem, QLineEdit,
     QComboBox, QMessageBox, QHeaderView, QAbstractItemView,
-    QPlainTextEdit, QProgressBar,
 )
 
 from core.tag_quality_checker import (
@@ -21,11 +20,11 @@ from core.tag_quality_checker import (
 from core.tag_dictionary import build_category_labels, normalize_tag, tag_sort_key
 from core.default_tag_dict import BUILTIN_TAG_DICT
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
-from core.ai_tag_advisor import AITagAdvisor
 from ui.thumbnails import ThumbnailIconCache
 from ui.widgets.thumbnail_grid import ThumbnailGrid
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from ui.views.image_detail_view import ImageDetailDialog
+from ui.views.ai_assist_view import AITagAssistView
 from core.tag_parser import parse_tags
 
 
@@ -106,23 +105,14 @@ def _finding_matches_filter(entry, filter_key) -> bool:
     return True
 
 
-class _AIWorker(QObject):
-    finished = Signal(str, str)
-
-    def __init__(self, advisor, tags):
-        super().__init__(); self.advisor = advisor; self.tags = tags
-
-    def run(self):
-        try: self.finished.emit(self.advisor.check_tags_text(self.tags), "")
-        except Exception as error: self.finished.emit("", str(error))
-
-
 class TagCleansingView(QWidget):
     data_changed = Signal()
     dictionary_saved = Signal()
+    save_requested = Signal()
 
-    def __init__(self, dataset, backup_mgr, config_mgr, suggester=None, parent=None):
+    def __init__(self, dataset, backup_mgr, config_mgr, suggester=None, parent=None, ai_service=None):
         super().__init__(parent)
+        self.ai_service = ai_service
         self.dataset = dataset
         self.backup_mgr = backup_mgr
         self.config_mgr = config_mgr
@@ -154,10 +144,14 @@ class TagCleansingView(QWidget):
         self.subtabs = QTabWidget()
         self.compare_tab = QWidget(); self._build_compare_tab()
         self.stats_tab = QWidget(); self._build_stats_tab()
-        self.ai_tab = QWidget(); self._build_ai_tab()
         self.subtabs.addTab(self.compare_tab, "🖼️ 画像比較")
         self.subtabs.addTab(self.stats_tab, "📊 集計・確認")
-        self.subtabs.addTab(self.ai_tab, "🧪 AIチェック")
+        self.ai_view = None
+        if self.ai_service is not None:
+            self.ai_view = AITagAssistView(self.dataset, self.backup_mgr, self.ai_service)
+            self.ai_view.data_changed.connect(self.data_changed.emit)
+            self.ai_view.save_requested.connect(self.save_requested.emit)
+            self.subtabs.addTab(self.ai_view, "🤖 AIタグ補完")
         self.subtabs.currentChanged.connect(self._on_subtab_changed)
         layout.addWidget(self.subtabs)
         self.refresh()
@@ -350,17 +344,23 @@ class TagCleansingView(QWidget):
     def activate(self):
         """Load comparison thumbnails when needed; defer statistics until opened."""
         self._compare_grid_loaded = True
-        self._refresh_ai_status()
         if self._stats_tab_active() and self._findings_dirty:
             self.refresh_findings()
+        if self._ai_tab_active():
+            self.ai_view.activate()
         self._refresh_compare_grid()
 
     def _stats_tab_active(self) -> bool:
         return self.subtabs.currentWidget() is self.stats_tab
 
+    def _ai_tab_active(self) -> bool:
+        return self.ai_view is not None and self.subtabs.currentWidget() is self.ai_view
+
     def _on_subtab_changed(self, index):
         if self.subtabs.widget(index) is self.stats_tab and self._findings_dirty:
             self.refresh_findings()
+        elif self.ai_view is not None and self.subtabs.widget(index) is self.ai_view:
+            self.ai_view.activate()
 
     def _update_comparison(self):
         selected = [item for item in self.dataset.items if str(item.image_path) in self._compare_selected_paths]
@@ -796,58 +796,6 @@ class TagCleansingView(QWidget):
             self, "処理完了", f"{action}しました。変更画像数: {count} 枚\nCtrl+Zで元に戻せます。"
         )
 
-    def _build_ai_tab(self):
-        layout = QVBoxLayout(self.ai_tab)
-        self.ai_status = QLabel(); self.ai_status.setWordWrap(True); layout.addWidget(self.ai_status)
-        self.ai_run = QPushButton("ユニークタグをAIチェック")
-        self.ai_run.clicked.connect(self._run_ai_check); layout.addWidget(self.ai_run, 0, Qt.AlignLeft)
-        self.ai_progress = QProgressBar(); self.ai_progress.setRange(0, 0); self.ai_progress.hide(); layout.addWidget(self.ai_progress)
-        self.ai_result = QPlainTextEdit(); self.ai_result.setReadOnly(True); self.ai_result.setPlaceholderText("AIチェック結果がここに表示されます。画像は送信されず、タグ名のみを送信します。"); layout.addWidget(self.ai_result, 1)
-        self._ai_thread = None; self._ai_worker = None
-        self._refresh_ai_status()
-
-    def _refresh_ai_status(self):
-        base_url = self.config_mgr.ai_base_url if self.config_mgr else ""
-        model = self.config_mgr.ai_model if self.config_mgr else ""
-        is_local = base_url.lower().startswith(("http://localhost", "http://127.0.0.1", "http://[::1]"))
-        has_credentials = bool(self.config_mgr and self.config_mgr.ai_api_key)
-        enabled = bool(base_url and model and (has_credentials or is_local))
-        self.ai_run.setEnabled(enabled and self._ai_thread is None)
-        self.ai_status.setText(
-            (f"接続先: {base_url}　モデル: {model}\nタグ名のテキストのみを送信します。画像データは送信しません。"
-             if enabled else "AI機能は無効です。設定タブで接続先・モデルを指定してください。外部APIではAPIキーが必要です（ローカルLLMを除く）。")
-        )
-
-    def _run_ai_check(self):
-        self._refresh_ai_status()
-        if not self.ai_run.isEnabled(): return
-        tags = sorted({tag for item in self.dataset.items for tag in item.current_tags}, key=str.casefold)
-        if not tags:
-            QMessageBox.information(self, "タグなし", "チェック対象のタグがありません。"); return
-        if not self.config_mgr.ai_base_url.lower().startswith(("http://localhost", "http://127.0.0.1", "http://[::1]")):
-            answer = QMessageBox.warning(
-                self, "タグデータの送信確認",
-                f"ユニークタグ {len(tags)} 件を次のサーバーへ送信します。画像は送信しません。\n\n"
-                f"送信先: {self.config_mgr.ai_base_url}\nタグ名にも学習データの情報が含まれる場合があります。実行しますか？",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
-            )
-            if answer != QMessageBox.Yes: return
-        self.ai_run.setEnabled(False); self.ai_progress.show(); self.ai_result.setPlainText("AIチェック中…")
-        thread = QThread(self); worker = _AIWorker(
-            AITagAdvisor(self.config_mgr.ai_api_key, self.config_mgr.ai_model, self.config_mgr.ai_base_url), tags
-        )
-        worker.moveToThread(thread); thread.started.connect(worker.run); worker.finished.connect(self._finish_ai_check)
-        worker.finished.connect(thread.quit); worker.finished.connect(worker.deleteLater)
-        thread.finished.connect(thread.deleteLater); thread.finished.connect(self._clear_ai_thread)
-        self._ai_thread = thread; self._ai_worker = worker; thread.start()
-
-    def _finish_ai_check(self, result, error):
-        self.ai_result.setPlainText("AIチェックに失敗しました:\n" + error if error else result)
-        self.ai_progress.hide()
-
-    def _clear_ai_thread(self):
-        self._ai_thread = None; self._ai_worker = None; self._refresh_ai_status()
-
     @staticmethod
     def _table(headers):
         table = QTableWidget(0, len(headers)); table.setHorizontalHeaderLabels(headers)
@@ -865,7 +813,6 @@ class TagCleansingView(QWidget):
             widget.addItem(entry)
 
     def refresh(self):
-        self._refresh_ai_status()
         self._findings_dirty = True
         current_category = self.compare_category.currentData()
         self._populate_compare_categories()
@@ -875,3 +822,5 @@ class TagCleansingView(QWidget):
         self._refresh_compare_grid()
         if self._stats_tab_active():
             self.refresh_findings()
+        if self.ai_view is not None:
+            self.ai_view.refresh()

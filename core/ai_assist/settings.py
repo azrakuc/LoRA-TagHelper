@@ -1,0 +1,143 @@
+"""AIタグ補完の設定.
+
+設定値は LoRA-TagHelper の config.json の "ai_assist" に保存する。
+APIキーは config.json には書かず、Windows 資格情報マネージャー（keyring）または環境変数から読む。
+"""
+from __future__ import annotations
+
+import logging
+import os
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
+
+CONFIG_KEY = "ai_assist"
+KEYRING_SERVICE = "LoRA-TagHelper"
+ENV_KEYS = {"gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"), "openai": ("OPENAI_API_KEY",)}
+PROVIDERS = ("gemini", "openai")
+
+# 廃止した「AIチェック」の設定キー（OpenAI 互換・平文のAPIキー）
+LEGACY_KEYS = ("ai_api_key", "ai_base_url", "ai_model")
+
+
+class AISettings(BaseModel):
+    provider: str = "gemini"  # gemini | openai
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_thinking_level: str = "minimal"  # 空文字なら送らない
+    openai_base_url: str = "http://localhost:11434/v1"
+    openai_model: str = "gemma3"
+    openai_json_mode: bool = True
+    openai_vision: bool = False
+
+    temperature: float = 0.2
+    request_timeout: int = 90  # 秒。終了時に応答を待つため、無期限にはしない
+    max_output_tokens: int = 400
+    rpm_limit: int = 10  # 0 = 無制限。無料枠の実際の値は AI Studio で確認して設定
+    rpd_limit: int = 0
+    cache_enabled: bool = True
+
+    max_existing_in_prompt: int = 60
+    max_hints: int = 15
+    max_s: int = 8
+    max_p: int = 8
+    max_q: int = 2
+    image_max_side: int = 512
+
+    focus_batch: list[str] = Field(default_factory=list)  # 複数選択時の対象カテゴリID
+    focus_single: list[str] = Field(default_factory=list)  # 1枚ずつの対象カテゴリID
+
+    @property
+    def model_name(self) -> str:
+        return self.gemini_model if self.provider == "gemini" else self.openai_model
+
+    @property
+    def supports_image(self) -> bool:
+        return self.provider == "gemini" or self.openai_vision
+
+    # ---- config.json との変換 ----
+    @classmethod
+    def from_config(cls, config: dict[str, Any]) -> "AISettings":
+        raw = config.get(CONFIG_KEY)
+        if isinstance(raw, dict):
+            try:
+                return cls.model_validate(raw)
+            except ValueError:
+                logger.warning("AIタグ補完の設定を読み込めませんでした。既定値を使います")
+        return cls()
+
+    def to_config(self, config: dict[str, Any]) -> None:
+        config[CONFIG_KEY] = self.model_dump()
+
+
+# ---------------------------------------------------------------- APIキー
+def get_api_key(provider: str) -> str:
+    """資格情報マネージャー → 環境変数の順に探す."""
+    try:
+        import keyring
+
+        key = keyring.get_password(KEYRING_SERVICE, provider)
+        if key:
+            return key
+    except Exception:  # noqa: BLE001 - keyring のバックエンドが無い環境でも環境変数で動かす
+        pass
+    for env in ENV_KEYS.get(provider, ()):
+        if os.environ.get(env):
+            return os.environ[env]
+    return ""
+
+
+def set_api_key(provider: str, key: str) -> None:
+    """空文字なら削除する。保存できない場合は例外を送出する."""
+    import keyring
+
+    if key:
+        keyring.set_password(KEYRING_SERVICE, provider, key)
+    else:
+        try:
+            keyring.delete_password(KEYRING_SERVICE, provider)
+        except Exception:  # noqa: BLE001 - 未登録の削除は無視
+            pass
+
+
+# ---------------------------------------------------------------- 旧設定の移行
+def migrate_legacy_settings(config: dict[str, Any]) -> list[str]:
+    """廃止した「AIチェック」の設定を AIタグ補完の OpenAI 互換設定へ移す.
+
+    - 接続先とモデル名は OpenAI 互換の設定へ（AIタグ補完がまだ設定されていない場合のみ）
+    - 平文の APIキーは資格情報マネージャーへ移し、config.json から消す
+      （保存できなかった場合は消さずに残し、警告を返す）
+    戻り値はユーザーへの通知文（何もしなければ空）。config の保存は呼び出し側で行う。
+    """
+    present = [k for k in LEGACY_KEYS if k in config]
+    if not present:
+        return []
+    messages: list[str] = []
+    base_url = str(config.get("ai_base_url") or "").strip().rstrip("/")
+    model = str(config.get("ai_model") or "").strip()
+    api_key = str(config.get("ai_api_key") or "").strip()
+
+    if CONFIG_KEY not in config and (base_url or model):
+        settings = AISettings(provider="openai")
+        if base_url:
+            settings.openai_base_url = base_url
+        if model:
+            settings.openai_model = model
+        settings.to_config(config)
+        messages.append("以前のAIチェック設定（接続先・モデル）をAIタグ補完のOpenAI互換設定に引き継ぎました。")
+
+    if api_key:
+        try:
+            if not get_api_key("openai"):
+                set_api_key("openai", api_key)
+        except Exception as error:  # noqa: BLE001
+            logger.warning("旧APIキーを資格情報マネージャーへ移せませんでした: %s", error)
+            messages.append("以前のAPIキーを資格情報マネージャーへ移せませんでした。設定画面で入力し直してください。")
+            for key in ("ai_base_url", "ai_model"):
+                config.pop(key, None)
+            return messages
+        messages.append("以前のAPIキーを資格情報マネージャーへ移しました（設定ファイルからは削除）。")
+    for key in LEGACY_KEYS:
+        config.pop(key, None)
+    return messages

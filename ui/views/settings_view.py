@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QListWidget, QListWidgetItem, QLineEdit, QFileDialog,
     QMessageBox, QGroupBox, QSplitter, QInputDialog, QFrame,
-    QTabWidget, QSpinBox, QComboBox, QPlainTextEdit, QCheckBox, QFormLayout, QDialog,
+    QTabWidget, QSpinBox, QComboBox, QPlainTextEdit, QCheckBox, QDialog,
     QScrollArea,
 )
 
@@ -23,6 +23,7 @@ from core.tag_dictionary import (
 from core.tag_sorter import parse_fixed_tag_positions
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from ui.widgets.dictionary_merge_dialog import DictionaryMergeDialog
+from ui.views.ai_assist_settings import AIAssistSettingsWidget
 from ui.style import LABEL_HINT, STATUS_ERROR, STATUS_INFO, STATUS_OK, STATUS_WARNING, set_label_role, set_label_status
 
 
@@ -693,9 +694,10 @@ class SettingsView(QWidget):
     settings_saved = Signal()
     dictionary_updated = Signal(str)
 
-    def __init__(self, config_mgr: ConfigManager, parent=None):
+    def __init__(self, config_mgr: ConfigManager, parent=None, ai_service=None):
         super().__init__(parent)
         self.config_mgr = config_mgr
+        self.ai_service = ai_service
         self._init_ui()
         self.sort_settings_tab.dictionary_updated.connect(self.dictionary_updated.emit)
         self.load_from_config()
@@ -789,25 +791,10 @@ class SettingsView(QWidget):
         autocomplete_layout.addStretch(1)
         tabs.addTab(autocomplete_tab, "🔤 オートコンプリート辞書")
 
-        ai_tab = QWidget()
-        ai_layout = QVBoxLayout(ai_tab)
-        ai_layout.addWidget(QLabel("AIタグチェック（OpenAI互換API・任意）"))
-        self.ai_warning = QLabel(
-            "⚠ AIチェックではタグ名のテキストが設定先サーバーへ送信されます。送信先のプライバシーポリシーを確認してください。\n"
-            "ローカルLLM（Ollama等）を使う場合は外部送信されません。画像データはこの機能から送信しません。"
-        )
-        self.ai_warning.setWordWrap(True)
-        self.ai_warning.setStyleSheet("QLabel { background: #451a03; color: #fef3c7; border: 1px solid #f59e0b; border-radius: 6px; padding: 8px; }")
-        ai_layout.addWidget(self.ai_warning)
-        ai_form = QFormLayout()
-        self.ai_base_url_edit = QLineEdit(); self.ai_base_url_edit.setPlaceholderText("例: https://api.openai.com/v1 または http://localhost:11434/v1")
-        self.ai_api_key_edit = QLineEdit(); self.ai_api_key_edit.setEchoMode(QLineEdit.Password); self.ai_api_key_edit.setPlaceholderText("ローカルLLMでは空欄可")
-        self.ai_model_edit = QLineEdit(); self.ai_model_edit.setPlaceholderText("モデル名")
-        self.ai_base_url_edit.textChanged.connect(self._update_ai_warning)
-        self.ai_api_key_edit.textChanged.connect(self._update_ai_warning)
-        ai_form.addRow("Base URL", self.ai_base_url_edit); ai_form.addRow("APIキー", self.ai_api_key_edit); ai_form.addRow("モデル", self.ai_model_edit)
-        ai_layout.addLayout(ai_form); ai_layout.addStretch()
-        tabs.addTab(ai_tab, "🧪 AIチェック設定")
+        self.ai_settings_tab = AIAssistSettingsWidget() if self.ai_service else None
+        if self.ai_settings_tab:
+            tabs.addTab(self.ai_settings_tab, "🤖 AIタグ補完")
+
         main_layout.addWidget(tabs)
 
         editor_box = QGroupBox("外部編集エディタ")
@@ -839,17 +826,10 @@ class SettingsView(QWidget):
         self.editor_check.set_tags(self.config_mgr.check_before_delete_tags)
         self.autocomplete_csv_path_edit.setText(self.config_mgr.autocomplete_csv_path)
         self.external_editor_path_edit.setText(self.config_mgr.external_editor_path)
-        self.ai_base_url_edit.setText(self.config_mgr.ai_base_url)
-        self.ai_api_key_edit.setText(self.config_mgr.ai_api_key)
-        self.ai_model_edit.setText(self.config_mgr.ai_model)
-        self._update_ai_warning()
+        if self.ai_settings_tab:
+            self.ai_settings_tab.load(self.ai_service.settings)
         self.sort_settings_tab.load_data()
         self._check_duplicates()
-
-    def _update_ai_warning(self):
-        self.ai_warning.setVisible(bool(
-            self.ai_base_url_edit.text().strip() or self.ai_api_key_edit.text().strip()
-        ))
 
     def _browse_external_editor(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -939,11 +919,14 @@ class SettingsView(QWidget):
             self.config_mgr.custom_tag_groups = self.sort_settings_tab.custom_groups_data
         self.config_mgr.sort_strict_mode = self.sort_settings_tab.chk_strict_mode.isChecked()
         self.config_mgr.external_editor_path = self.external_editor_path_edit.text()
-        self.config_mgr.ai_base_url = self.ai_base_url_edit.text()
-        self.config_mgr.ai_api_key = self.ai_api_key_edit.text()
-        self.config_mgr.ai_model = self.ai_model_edit.text()
+        key_error = ""
+        if self.ai_settings_tab:
+            self.ai_settings_tab.settings().to_config(self.config_mgr.config)
+            key_error = self.ai_settings_tab.save_api_keys()
         self.config_mgr.save()
         self._check_duplicates()
 
+        if key_error:
+            QMessageBox.warning(self, "APIキー", key_error)
         QMessageBox.information(self, "保存完了", "設定とタグリストを保存しました。")
         self.settings_saved.emit()

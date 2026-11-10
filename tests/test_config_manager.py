@@ -28,7 +28,7 @@ class ConfigManagerTest(TempDirTestCase):
             "always_delete_tags", "check_before_delete_tags", "recent_folders", "ui_settings",
             "fixed_tag_count", "tag_group_order", "custom_tag_groups", "tag_dictionary_path",
             "autocomplete_csv_path", "tag_dictionary_mode", "tag_dictionary_group_order",
-            "other_position", "fixed_tag_positions", "ai_api_key", "ai_base_url", "ai_model",
+            "other_position", "fixed_tag_positions",
         ]))
 
     def test_existing_file_is_merged_with_defaults(self):
@@ -93,8 +93,6 @@ class ConfigManagerTest(TempDirTestCase):
         manager.always_delete_tags = [" a ", "", "b"]
         manager.check_before_delete_tags = ["  ", "c"]
         manager.fixed_tag_count = -4
-        manager.ai_base_url = " http://x/ "
-        manager.ai_api_key = None
         manager.external_editor_path = " C:/editor.exe "
         manager.tag_dictionary_path = None
         manager.tag_dictionary_mode = ""
@@ -105,8 +103,6 @@ class ConfigManagerTest(TempDirTestCase):
         self.assertEqual(saved["always_delete_tags"], ["a", "b"])
         self.assertEqual(saved["check_before_delete_tags"], ["c"])
         self.assertEqual(saved["fixed_tag_count"], 0)
-        self.assertEqual(saved["ai_base_url"], "http://x")
-        self.assertEqual(saved["ai_api_key"], "")
         self.assertEqual(saved["ui_settings"]["external_editor_path"], "C:/editor.exe")
         self.assertEqual(saved["tag_dictionary_path"], "")
         self.assertEqual(saved["tag_dictionary_mode"], "legacy")

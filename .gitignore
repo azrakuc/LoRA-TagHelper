@@ -31,6 +31,10 @@ share/python-wheels/
 
 # Backups & History (Dataset-specific & dictionary backups)
 **/.lora_taghelper_backups/
+# AIタグ補完の会話状態（データセットごと）と使用量・応答キャッシュ
+**/.lora_taghelper_ai/
+ai_usage.json
+ai_cache.json
 *.bak
 history.json
 
