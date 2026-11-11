@@ -2,6 +2,11 @@
 モダンなダークテーマスタイルシート (QSS)
 """
 
+from pathlib import Path
+
+# チェック印の画像（QSS の url() は区切りに / を使う）
+_ICON_DIR = (Path(__file__).resolve().parent / "icons").as_posix()
+
 DARK_STYLE = """
 /* 全体基本スタイル */
 QWidget {
@@ -299,7 +304,37 @@ QStatusBar {
     border-top: 1px solid #27272a;
     color: #a1a1aa;
 }
-"""
+
+/* チェックボックスの四角（黒い背景でも見えるよう、明るい枠にする。チェック時は青で塗る）
+   対象: チェックボックス、チェックできるグループ、一覧・ツリー・表のチェック欄 */
+QCheckBox::indicator, QGroupBox::indicator, QAbstractItemView::indicator {
+    width: 14px;
+    height: 14px;
+    border: 1px solid #d4d4d8;
+    border-radius: 3px;
+    background-color: #09090b;
+}
+QCheckBox::indicator:hover, QGroupBox::indicator:hover, QAbstractItemView::indicator:hover {
+    border-color: #60a5fa;
+}
+QCheckBox::indicator:checked, QGroupBox::indicator:checked, QAbstractItemView::indicator:checked {
+    border-color: #60a5fa;
+    background-color: #2563eb;
+    image: url(@ICONS@/check.svg);
+}
+QCheckBox::indicator:indeterminate, QAbstractItemView::indicator:indeterminate {
+    border-color: #60a5fa;
+    background-color: #2563eb;
+    image: url(@ICONS@/partial.svg);
+}
+QCheckBox::indicator:disabled, QGroupBox::indicator:disabled {
+    border-color: #52525b;
+    background-color: #202024;
+}
+QCheckBox::indicator:checked:disabled, QGroupBox::indicator:checked:disabled {
+    background-color: #3f3f46;
+}
+""".replace("@ICONS@", _ICON_DIR)
 
 # ---- ラベルの役割・状態（DARK_STYLE の QLabel[role=...] / [status=...] に対応） ----
 LABEL_HINT = "hint"                  # 補足説明（灰色・小さめ）
