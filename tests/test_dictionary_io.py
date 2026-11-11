@@ -87,3 +87,58 @@ class BackupDictionaryFileTest(TempDirTestCase):
             with self.assertRaises(OSError):
                 backup_dictionary_file(path)
         self.assertEqual(list((self.tmp / BACKUP_DIR_NAME).iterdir()), [])
+
+
+class SettingsDictionaryOperationsTest(TempDirTestCase):
+    """Issue #4: dictionary file operations moved out of the settings view."""
+
+    def write(self, name, data):
+        path = self.tmp / name
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        return path
+
+    def test_summarize_dictionary_file(self):
+        from core.dictionary_io import summarize_dictionary_file
+
+        path = self.write("ok.json", {
+            "category_order": ["hair", "other"],
+            "categories": {"hair": {"tags": ["long hair", "twintails"]}, "other": {"tags": []}},
+            "aliases": {"long_hair": "long hair"},
+        })
+        order, tag_count = summarize_dictionary_file(path)
+        self.assertEqual(order, ["hair", "other"])
+        # Same count the settings tab showed before: the alias is registered normalized ("long hair",
+        # an existing key) and as written ("long_hair"), so 2 tags + 1 raw alias key.
+        self.assertEqual(tag_count, 3)
+        with self.assertRaisesRegex(ValueError, "categories"):
+            summarize_dictionary_file(self.write("no_categories.json", {"category_order": []}))
+        with self.assertRaisesRegex(ValueError, "category_order"):
+            summarize_dictionary_file(self.write("no_order.json", {"categories": {}}))
+        with self.assertRaises(ValueError):  # broken JSON (json.JSONDecodeError is a ValueError)
+            (self.tmp / "broken.json").write_text("{broken", encoding="utf-8")
+            summarize_dictionary_file(self.tmp / "broken.json")
+
+    def test_create_dictionary_template(self):
+        from core.dictionary_io import create_dictionary_template, summarize_dictionary_file
+        from core.tag_dictionary import build_empty_dictionary_template
+
+        path = self.tmp / "new" / "dict.json"
+        create_dictionary_template(path)
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), build_empty_dictionary_template())
+        self.assertEqual(summarize_dictionary_file(path)[1], 0)
+
+    def test_merge_load_and_save(self):
+        from core.dictionary_io import load_dictionaries_for_merge, save_merged_dictionary
+
+        target = self.write("target.json", {"category_order": ["hair", "other"],
+                                             "categories": {"hair": {"tags": ["long hair"]}, "other": {"tags": []}}})
+        incoming = self.write("incoming.json", {"category_order": ["hair", "other"],
+                                                 "categories": {"hair": {"tags": ["twintails"]}, "other": {"tags": []}}})
+        with self.assertRaisesRegex(ValueError, "同じファイル"):
+            load_dictionaries_for_merge(target, target)
+        existing, new = load_dictionaries_for_merge(target, incoming)
+        merged, backup = save_merged_dictionary(target, existing, new, {})
+        self.assertEqual(set(merged["categories"]["hair"]["tags"]), {"long hair", "twintails"})
+        self.assertEqual(json.loads(target.read_text(encoding="utf-8")), merged)
+        self.assertEqual(json.loads(backup.read_text(encoding="utf-8")), existing)  # backup is the old file
+        self.assertEqual(backup.parent.name, BACKUP_DIR_NAME)

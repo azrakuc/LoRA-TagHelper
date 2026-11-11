@@ -4,9 +4,13 @@ import json
 import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from .backup_manager import BACKUP_DIR_NAME
+from .dictionary_merger import merge_tag_dictionaries, validate_merge_dictionary
+from .tag_dictionary import (
+    build_custom_tag_dict, build_empty_dictionary_template, build_group_order, load_tag_dictionary,
+)
 
 DICTIONARY_BACKUP_TIMESTAMP_FORMAT = "%Y%m%d-%H%M%S-%f"
 
@@ -58,8 +62,53 @@ def save_dictionary_atomic(path: Union[str, Path], dictionary: Dict[str, Any]) -
     temporary_path.replace(target)
 
 
+# ---- 設定画面「使用するJSON辞書」の操作（Issue #4 で settings_view から移動） ----
+
+def summarize_dictionary_file(path: Union[str, Path]) -> Tuple[List[str], int]:
+    """辞書を読み込み、形を確かめて (カテゴリ順, タグ数) を返す。
+
+    categories オブジェクトと category_order 配列がなければ ValueError。読めなければ OSError など。
+    """
+    dictionary = load_tag_dictionary(path)
+    if not isinstance(dictionary.get("categories"), dict):
+        raise ValueError("categories オブジェクトがありません")
+    if not isinstance(dictionary.get("category_order"), list):
+        raise ValueError("category_order 配列がありません")
+    return build_group_order(dictionary), len(build_custom_tag_dict(dictionary))
+
+
+def create_dictionary_template(path: Union[str, Path]) -> None:
+    """空の辞書テンプレートを書き出す（既存のファイルは上書きする）。"""
+    save_dictionary_atomic(path, build_empty_dictionary_template())
+
+
+def load_dictionaries_for_merge(
+    target_path: Union[str, Path], incoming_path: Union[str, Path],
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """マージ先（現在の辞書）とマージ元を読み込み、形を確かめて返す。同じファイルなら ValueError。"""
+    if Path(incoming_path).resolve() == Path(target_path).resolve():
+        raise ValueError("マージ元に現在の辞書と同じファイルは選択できません")
+    existing = validate_merge_dictionary(load_tag_dictionary(target_path))
+    incoming = validate_merge_dictionary(load_tag_dictionary(incoming_path))
+    return existing, incoming
+
+
+def save_merged_dictionary(
+    target_path: Union[str, Path], existing: Dict[str, Any], incoming: Dict[str, Any], choices,
+) -> Tuple[Dict[str, Any], Path]:
+    """マージした辞書を作り、元の辞書をバックアップしてから保存する。(マージ後の辞書, バックアップ) を返す。"""
+    merged = merge_tag_dictionaries(existing, incoming, choices)
+    backup_path = backup_dictionary_file(target_path)
+    save_dictionary_atomic(target_path, merged)
+    return merged, backup_path
+
+
 __all__ = [
     "DICTIONARY_BACKUP_TIMESTAMP_FORMAT",
     "backup_dictionary_file",
+    "create_dictionary_template",
+    "load_dictionaries_for_merge",
     "save_dictionary_atomic",
+    "save_merged_dictionary",
+    "summarize_dictionary_file",
 ]
