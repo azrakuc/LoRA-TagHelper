@@ -315,11 +315,20 @@ Problems across the whole dataset are gathered into one list.
 | Tag frequency | How many images have each tag |
 | Isolated tags | Tags that only one image has |
 | Images with few tags | Images with few tags, or none |
-| Notation variants | Tags written both with underscores and spaces, such as `long_hair` and `long hair` |
+| Notation variants | The same tag written in different ways, such as `long_hair` and `long hair` (see the note below) |
 | Contradictions | Tags that should not appear together, such as `long hair` and `short hair` |
 | Not in the CSV | Tags missing from the Danbooru tag CSV (possible typos) |
 | Not in the dictionary | Tags the JSON dictionary does not categorize |
 | 16-bit grayscale images | Images in a format that some training scripts load as plain white (filter "Image format notes", 画像形式の注意). Converting them to 8-bit (ordinary grayscale or RGB) in an image editor is the safe choice |
+
+> **Note (notation variants):** the list labels this kind "underscore/space notation variant" (アンダースコア/スペース表記ゆれ), but all of the following differences appear under it:
+>
+> - underscores and spaces (`long_hair` and `long hair`)
+> - upper and lower case (`Long Hair` and `long hair`)
+> - full-width spaces, tabs and other whitespace (`long　hair` and `long hair`)
+> - escaped parentheses (`saber \(fate\)` and `saber (fate)`)
+>
+> The suggested replacement is the unescaped spelling (`saber (fate)`).
 
 Selecting an entry shows the matching images, the reason and suggested fixes. You can act right there:
 
