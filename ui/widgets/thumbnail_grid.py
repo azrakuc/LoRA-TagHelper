@@ -102,9 +102,11 @@ class ThumbnailCard(QFrame):
         self.chk_confirm.toggled.connect(self._on_check_toggled)
         bottom_layout.addWidget(self.chk_confirm)
         bottom_layout.addStretch()
-        self.chk_confirm.setVisible(self.show_confirm)
 
         layout.addLayout(bottom_layout)
+        # カードに組み込んでから表示・非表示を決める。組み込む前（親のない状態）に表示状態にすると、
+        # チェックボックスが独立した小さなウィンドウとして一瞬表示される（Issue #10）
+        self.chk_confirm.setVisible(self.show_confirm)
 
         # 非同期/遅延ロード
         self.load_thumbnail()

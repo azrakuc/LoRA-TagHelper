@@ -248,6 +248,35 @@ class ThumbnailTest(TempDirTestCase):
         pixmap = load_thumbnail_pixmap(write_png16(self.tmp / "dark.png", 40, 40, lambda x, y: (60 * 257,)), 20)
         self.assertEqual(pixmap.toImage().pixelColor(10, 10).red(), 60)
 
+    def test_thumbnail_card_shows_no_separate_window_while_built(self):
+        # Issue #10: the "確認済" checkbox was made visible before it had a parent, so it
+        # flashed as a small top-level window for every card.
+        from PySide6.QtCore import QEvent, QObject
+
+        from core.dataset import ImageItem
+        from ui.widgets.thumbnail_grid import ThumbnailCard
+
+        shown = []
+
+        class _ShowSpy(QObject):
+            def eventFilter(self, obj, event):
+                if event.type() == QEvent.Show and obj.isWidgetType() and obj.isWindow():
+                    shown.append(type(obj).__name__)
+                return False
+
+        spy = _ShowSpy()
+        APP.installEventFilter(spy)
+        try:
+            path = self.make_image("card.png", 50, 50)
+            with_confirm = ThumbnailCard(ImageItem(path), thumb_size=40, show_confirm=True)
+            without_confirm = ThumbnailCard(ImageItem(path), thumb_size=40, show_confirm=False)
+        finally:
+            APP.removeEventFilter(spy)
+        self.assertEqual(shown, [])
+        self.assertFalse(with_confirm.chk_confirm.isHidden())
+        self.assertTrue(without_confirm.chk_confirm.isHidden())
+        self.assertIs(with_confirm.chk_confirm.window(), with_confirm)
+
     def test_thumbnail_card_uses_shared_loader(self):
         from core.dataset import ImageItem
         from ui.widgets.thumbnail_grid import ThumbnailCard
