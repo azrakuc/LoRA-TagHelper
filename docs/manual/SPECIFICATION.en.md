@@ -2,7 +2,7 @@
 
 English | [日本語](SPECIFICATION.ja.md)
 
-This document brings together the README and the current behavior of the implementation, as of commit `105042d`. For step-by-step instructions, see the [user manual](USER_MANUAL.en.md).
+This document brings together the README and the current behavior of the implementation, as of commit `4105563`. For step-by-step instructions, see the [user manual](USER_MANUAL.en.md). Development progress and working rules are in the [development status](../DEVELOPMENT_STATUS.md) page (Japanese).
 
 Labels in quotes, such as "Delete from all matching images", are translations of the Japanese UI labels. The app's UI is in Japanese.
 
@@ -540,7 +540,7 @@ ui/                      PySide6 screens
   widgets/               Thumbnail grid, dictionary editor, candidate panel, autocomplete fields, tag list editor (tag_list_editor.py)
   workers.py             Shared background-task helpers (FunctionWorker / start_worker / finished_thread_is_current)
   thumbnails.py          Thumbnail loading (scaled while decoding with QImageReader) and shared caches
-  style.py               Theme and label styles
+  style.py               Theme and label styles (check box marks are the SVGs in icons/)
 tools/                   Dictionary build scripts (fetching from Danbooru, generating dictionaries)
 tests/                   unittest
 ```
@@ -584,24 +584,17 @@ python -m unittest discover -s tests -t .
 - UI tests are skipped when PySide6 is not installed.
 - AI tests are skipped when pydantic or rapidfuzz is not installed.
 - To run without a display, set `QT_QPA_PLATFORM=offscreen`.
-- With all dependencies installed, 223 tests pass.
+- With all dependencies installed, 292 tests pass.
 - The AI tests use a fake LLM. They never connect to a real API.
 
 ---
 
 ## 11. Known limitations and open issues
 
-These are tracked in GitHub Issues.
+These are tracked in GitHub Issues. Resolved issues and what changed are listed in the [development status](../DEVELOPMENT_STATUS.md) page (Japanese).
 
 | Issue | Topic |
 |---|---|
-| #1 | Move the code that rewrites tags into a service, and sort out the different matching rules |
-| #2 | Share one helper for recording undo steps |
-| #3 | Rework how views are told to refresh, generalizing "refresh when shown" |
-| #4 | Split the large files: tag cleansing, settings, main window, and the AI tag completion view |
-| #5 | Use CategoryMap for all categorization in tag cleansing |
-| #6 | Unify thumbnail loading and reconsider the Pillow dependency |
-| #7 | Merge the tag normalization implementations |
 | #8 | Verify AI tag completion against the real Gemini and OpenAI-compatible APIs |
 
 **Other limitations:**

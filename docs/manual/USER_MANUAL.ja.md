@@ -575,4 +575,4 @@ AIタグ補完は、この CSV を使って AI の答えを確かめます。
 
 ---
 
-*LoRA-TagHelper 利用マニュアル Version 1.2*
+*LoRA-TagHelper 利用マニュアル Version 1.3*

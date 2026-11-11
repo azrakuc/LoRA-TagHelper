@@ -2,7 +2,7 @@
 
 [English](SPECIFICATION.en.md) ｜ 日本語
 
-本書は README の内容と、現在の実装（コミット `105042d` 時点）の仕様を1つにまとめたものです。操作手順の詳しい説明は [利用マニュアル](USER_MANUAL.ja.md) を参照してください。
+本書は README の内容と、現在の実装（コミット `4105563` 時点）の仕様を1つにまとめたものです。操作手順の詳しい説明は [利用マニュアル](USER_MANUAL.ja.md) を、開発の進み具合と作業の決まりは [開発状況](../DEVELOPMENT_STATUS.md) を参照してください。
 
 ---
 
@@ -536,7 +536,7 @@ ui/                      PySide6 の画面
   widgets/               サムネイル一覧、辞書エディタ、候補パネル、オートコンプリート欄、タグ一覧の編集（tag_list_editor.py）
   workers.py             バックグラウンド処理の共通部品（FunctionWorker / start_worker / finished_thread_is_current）
   thumbnails.py          サムネイルの読み込み（QImageReader で縮小しながら読む）と共有キャッシュ
-  style.py               テーマとラベルの見た目
+  style.py               テーマとラベルの見た目（チェックボックスの印は icons/ の SVG）
 tools/                   辞書を作るためのスクリプト（Danbooru からの取得、辞書の生成）
 tests/                   unittest
 ```
@@ -580,24 +580,17 @@ python -m unittest discover -s tests -t .
 - 画面のテストは、PySide6 がない環境では飛ばします。
 - AI のテストは、pydantic と rapidfuzz がない環境では飛ばします。
 - 画面のない環境で動かすときは、`QT_QPA_PLATFORM=offscreen` を設定します。
-- すべての依存ライブラリがそろった環境では、223件のテストが通ります。
+- すべての依存ライブラリがそろった環境では、292件のテストが通ります。
 - AI のテストは偽の LLM を使います。実際の API には接続しません。
 
 ---
 
 ## 11. 既知の制約と今後の課題
 
-GitHub Issues で管理しています。
+GitHub Issues で管理しています。対応済みの Issue と、その内容は [開発状況](../DEVELOPMENT_STATUS.md) にまとめています。
 
 | Issue | 内容 |
 |---|---|
-| #1 | タグを書き換える処理をサービスにまとめる。一致判定の種類を整理する |
-| #2 | Undo を積む処理を共通化する |
-| #3 | 画面を更新する通知の仕組みを見直す（表示時にまとめて更新する方式に一般化する） |
-| #4 | 大きなファイル（タグクレンジング、設定、メインウィンドウ、AIタグ補完の画面）を分割する |
-| #5 | タグクレンジングの分類を CategoryMap に統一する |
-| #6 | サムネイルの読み込みを統一する。Pillow への依存を見直す |
-| #7 | タグの正規化の実装をまとめる |
 | #8 | AIタグ補完を、実際の Gemini ／ OpenAI 互換 API で確かめる |
 
 **その他の制約:**

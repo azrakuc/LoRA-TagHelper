@@ -577,4 +577,4 @@ The app automatically resends up to twice, after 2 and 4 seconds. This message a
 
 ---
 
-*LoRA-TagHelper User Manual Version 1.2*
+*LoRA-TagHelper User Manual Version 1.3*
