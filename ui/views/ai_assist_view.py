@@ -27,7 +27,7 @@ from ui.thumbnails import ThumbnailIconCache
 from ui.views.ai_assist_panels import (
     ROLE_PATH, ROLE_TAG, ChatPanel, ImageListPanel, TagsPanel, status_text, summarize,
 )
-from ui.workers import FunctionWorker, start_worker
+from ui.workers import FunctionWorker, finished_thread_is_current, start_worker
 
 
 def _request_assistant(report_progress, assistant, request):
@@ -159,7 +159,8 @@ class AITagAssistView(QWidget):
         self._update_status()
 
     def _clear_dictionary_worker(self) -> None:
-        self._dictionary_worker = self._dictionary_thread = None
+        if finished_thread_is_current(self, self._dictionary_thread):  # 前の読み込みの後片付けなら消さない
+            self._dictionary_worker = self._dictionary_thread = None
 
     def settings_changed(self) -> None:
         """設定・タグ辞書の変更後: カテゴリを作り直し、必要なら辞書を読み直す."""
@@ -430,7 +431,10 @@ class AITagAssistView(QWidget):
             self._update_status()
 
     def _clear_request_worker(self) -> None:
-        self._request_worker = self._request_thread = None
+        # 応答の直後に次を送ると、前の問い合わせの後片付けが新しい問い合わせの開始後に届く。
+        # そのときに新しい参照を消すと、新しい応答が画面に届かず「問い合わせ中…」のまま止まる
+        if finished_thread_is_current(self, self._request_thread):
+            self._request_worker = self._request_thread = None
 
     @staticmethod
     def _summary(result: AssistResult) -> str:

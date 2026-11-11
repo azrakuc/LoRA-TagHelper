@@ -12,7 +12,7 @@ from core.dataset import DatasetModel
 from core.config_manager import ConfigManager
 from core.backup_manager import BackupManager
 from ui.dialogs import warn_failed_txt_creations
-from ui.workers import FunctionWorker, start_worker
+from ui.workers import FunctionWorker, finished_thread_is_current, start_worker
 from ui.style import LABEL_MUTED, set_label_role
 
 
@@ -281,6 +281,8 @@ class DatasetView(QWidget):
         self.loading_progress_widget.hide()
 
     def _clear_load_worker(self):
+        if not finished_thread_is_current(self, self._load_thread):
+            return  # 前の読み込みの後片付けが、次の読み込みの開始後に届いた場合は消さない
         self._load_thread = None
         self._load_worker = None
 

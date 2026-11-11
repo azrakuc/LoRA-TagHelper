@@ -29,7 +29,7 @@ if HAS_QT:
     from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
     from ui.widgets.tag_autocomplete_text_edit import TagAutocompleteTextEdit
     from ui.widgets.tag_completion import comma_token_bounds, completion_suffix
-    from ui.workers import FunctionWorker, start_worker
+    from ui.workers import FunctionWorker, finished_thread_is_current, start_worker
 
 
 def wait_until(predicate, seconds=5.0):
@@ -160,6 +160,50 @@ class FunctionWorkerTest(unittest.TestCase):
 
         receiver = self.run_worker(job)
         self.assertEqual(receiver.results, [(None, "disk full")])
+
+
+class _ChainedOwner(QObject if HAS_QT else object):
+    """Starts a second worker from the first worker's on_finished (before the first thread's cleanup)."""
+
+    def __init__(self, guarded):
+        super().__init__()
+        self.guarded = guarded
+        self.results = []
+        self.thread = self.worker = None
+        self.cleanups = []
+
+    def start(self, value):
+        self.worker = FunctionWorker(lambda report, v=value: v)
+        self.thread = start_worker(self, self.worker, on_finished=self.on_finished,
+                                   on_thread_finished=self.on_thread_finished)
+
+    @Slot(object, str)
+    def on_finished(self, result, error):
+        self.results.append(result)
+        if result == "first":
+            self.start("second")  # like sending again right after a reply
+
+    @Slot()
+    def on_thread_finished(self):
+        current = (not self.guarded) or finished_thread_is_current(self, self.thread)
+        self.cleanups.append(current)
+        if current:
+            self.thread = self.worker = None
+
+
+@unittest.skipUnless(HAS_QT, "PySide6 is not installed")
+class FinishedThreadIsCurrentTest(unittest.TestCase):
+    """The first thread's cleanup arrives after the second worker started; it must not drop the second."""
+
+    def test_old_cleanup_keeps_the_new_worker(self):
+        owner = _ChainedOwner(guarded=True)
+        owner.start("first")
+        self.assertTrue(wait_until(lambda: owner.results == ["first", "second"] and owner.thread is None))
+        self.assertEqual(owner.cleanups, [False, True])  # first cleanup ignored, second one clears
+
+    def test_direct_call_counts_as_current(self):
+        owner = _ChainedOwner(guarded=True)
+        self.assertTrue(finished_thread_is_current(owner, None))
 
 
 @unittest.skipUnless(HAS_QT, "PySide6 is not installed")

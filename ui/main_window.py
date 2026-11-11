@@ -23,7 +23,7 @@ from ui.dialogs import (
     inform_dataset_not_loaded,
     warn_failed_txt_creations,
 )
-from ui.workers import FunctionWorker, start_worker
+from ui.workers import FunctionWorker, finished_thread_is_current, start_worker
 from core.ai_assist import AIAssistService, migrate_legacy_settings
 
 from ui.views import (
@@ -351,6 +351,8 @@ class MainWindow(QMainWindow):
         self.events.notify(Change.SAVED, clear_copy=True, all_saved=result.fail_count == 0)
 
     def _clear_save_worker(self):
+        if not finished_thread_is_current(self, self._save_thread):
+            return  # 前の保存の後片付けが、次の保存の開始後に届いた場合は消さない
         self._save_thread = None
         self._save_worker = None
 

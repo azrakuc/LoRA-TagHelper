@@ -62,4 +62,16 @@ def start_worker(
     return thread
 
 
-__all__ = ["FunctionWorker", "start_worker"]
+def finished_thread_is_current(receiver: QObject, current: Optional[QThread]) -> bool:
+    """``on_thread_finished`` の中で呼ぶ: 終わったスレッドが ``current``（今保持しているスレッド）か。
+
+    前のスレッドの後片付けは、結果（``on_finished``）を受け取ったあと少し遅れて届く。その間に次の処理を
+    始めていると、前のスレッドの後片付けが新しいスレッドへの参照を消してしまい、新しい処理の結果が
+    画面に届かなくなる。後片付けでは、これが True のときだけ参照を消すこと。
+    シグナル以外から直接呼ばれた場合（``sender()`` が None）は True を返す。
+    """
+    sender = receiver.sender()
+    return sender is None or sender is current
+
+
+__all__ = ["FunctionWorker", "finished_thread_is_current", "start_worker"]
