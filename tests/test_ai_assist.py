@@ -146,6 +146,21 @@ class TagFormatTest(unittest.TestCase):
         self.assertEqual(to_booru(r"Miku \(Cosplay\)"), "miku_(cosplay)")
         self.assertEqual(booru_tags(["Long Hair", "long_hair", "smile"]), ["long_hair", "smile"])
 
+    def test_added_and_common_tags(self):
+        # Issue #4: moved out of the AI view (added tags = not in the original caption)
+        from types import SimpleNamespace
+
+        from core.ai_assist.tag_format import added_booru_tags, common_keys
+
+        first = SimpleNamespace(original_tags=["Long Hair", "smile"], current_tags=["long hair", "smile", "desk", "chair"])
+        second = SimpleNamespace(original_tags=["smile"], current_tags=["smile", "chair", "Desk"])
+        self.assertEqual(added_booru_tags(first), ["desk", "chair"])
+        self.assertEqual(added_booru_tags(second), ["chair", "desk"])
+        self.assertEqual(common_keys([added_booru_tags(first), added_booru_tags(second)]), ["desk", "chair"])
+        self.assertEqual(common_keys([booru_tags(first.original_tags), booru_tags(second.original_tags)]), ["smile"])
+        self.assertEqual(common_keys([["a", "b"]]), ["a", "b"])
+        self.assertEqual(common_keys([]), [])
+
 
 # ---------------------------------------------------------------- カテゴリ
 class CategoryMapTest(TempDirTestCase):

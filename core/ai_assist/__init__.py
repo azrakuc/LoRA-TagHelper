@@ -9,7 +9,9 @@ from .models import Answer, AssistResult, ChatEntry, ImageSession, Question, Tag
 from .service import AIAssistService
 from .session_store import SessionStore
 from .settings import AISettings, get_api_key, migrate_legacy_settings, set_api_key
-from .tag_format import CaptionStyle, booru_tags, detect_style, to_booru, to_caption
+from .tag_format import (
+    CaptionStyle, added_booru_tags, booru_tags, common_keys, detect_style, to_booru, to_caption,
+)
 
 __all__ = [
     "AIAssistService",
@@ -25,7 +27,9 @@ __all__ = [
     "Question",
     "SessionStore",
     "TagCandidate",
+    "added_booru_tags",
     "booru_tags",
+    "common_keys",
     "detect_style",
     "get_api_key",
     "migrate_legacy_settings",

@@ -56,4 +56,22 @@ def booru_tags(tags: Iterable[str]) -> list[str]:
     return out
 
 
-__all__ = ["CaptionStyle", "booru_tags", "detect_style", "to_booru", "to_caption"]
+def added_booru_tags(item) -> list[str]:
+    """未保存で追加されたタグ（元のキャプションにないもの）を Danbooru 形式で返す.
+
+    item は original_tags と current_tags を持つもの（core.dataset.ImageItem）。
+    """
+    original = set(booru_tags(item.original_tags))
+    return [key for key in booru_tags(item.current_tags) if key not in original]
+
+
+def common_keys(key_lists: list[list[str]]) -> list[str]:
+    """最初のリストの順で、すべてのリストに含まれるキーを返す（リストが空なら空）."""
+    if not key_lists:
+        return []
+    others = [set(keys) for keys in key_lists[1:]]
+    return [key for key in key_lists[0] if all(key in other for other in others)]
+
+
+__all__ = ["CaptionStyle", "added_booru_tags", "booru_tags", "common_keys", "detect_style", "to_booru",
+           "to_caption"]
