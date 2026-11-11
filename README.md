@@ -31,6 +31,7 @@ For other operating systems and the dictionary files to prepare first, see the u
 |---|---|
 | [User manual](docs/manual/USER_MANUAL.en.md) | From installation to using each screen, settings and troubleshooting |
 | [Specification](docs/manual/SPECIFICATION.en.md) | Behavior rules, file formats, settings, structure and tests |
+| [Development status](docs/DEVELOPMENT_STATUS.md) (Japanese) | Progress, resolved issues, design decisions and working rules for developers |
 
 ---
 
@@ -65,3 +66,4 @@ Python 3.10 以降が必要です。
 |---|---|
 | [利用マニュアル](docs/manual/USER_MANUAL.ja.md) | インストールから各画面の使い方、設定、困ったときの対処まで |
 | [仕様書](docs/manual/SPECIFICATION.ja.md) | 動作の規則、ファイル形式、設定項目、構成、テスト |
+| [開発状況](docs/DEVELOPMENT_STATUS.md) | 開発の進み具合、対応済みの Issue、決めたこと、作業の決まり（開発者向け） |
