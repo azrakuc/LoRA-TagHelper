@@ -274,6 +274,8 @@ From a short description such as "studying in a classroom", the AI suggests the 
   - `p`: tags inferred from the context.
   - `q`: questions. `y` lists the tags to add for "yes", and `n` the tags to add for "no".
   - A malformed response is retried once.
+  - When the response text is empty, the reason (blocked input, or the finish reason such as the output limit or a safety filter) and the tokens used (input, output, thinking) appear in the error message and the log.
+  - With Gemini, only when the output limit is the cause, the request is retried once with the "retry max output tokens" setting (default 2048). If that value is 0 or not larger than the max output tokens, there is no retry. Gemini counts thinking tokens toward the output limit. The retry counts toward the per-minute and per-day limits.
 - Sending the same request again reuses the earlier response (`ai_cache.json`, up to 300 entries).
 - When the per-minute or per-day limit is reached, the app stops before sending. Usage is kept in `ai_usage.json` for the last 30 days.
 
@@ -289,7 +291,8 @@ For each image, the rejected candidates, answered questions, inputs and chat log
 | Gemini model / thinking level | `gemini-3.5-flash-lite` / `minimal` |
 | OpenAI-compatible base URL / model | `http://localhost:11434/v1` / `gemma3` |
 | OpenAI-compatible JSON mode / image input | On / Off |
-| Temperature / max output tokens | 0.2 / 400 |
+| Temperature / max output tokens | 0.2 / 1024 |
+| Retry max output tokens | 2048 (0 = no retry) |
 | Response timeout | 90 seconds |
 | Requests per minute / per day | 10 / 0 (unlimited) |
 | Max candidates (s / p) / max questions | 8 / 8 / 2 |

@@ -48,10 +48,17 @@ class UsageTracker:
                 raise QuotaError(f"1分あたりの上限（{self.rpm}回）です。{wait}秒後に再送してください")
             self._recent.append(now)
 
-    def record(self, usage: Usage | None) -> None:
+    def record(self, usage: Usage | None, requests: int = 1) -> None:
+        """API を呼んだ結果を記録する。requests は呼んだ回数（再試行した場合は 2 以上）.
+
+        check() は送信前に1回分だけ数えるので、2回目以降の分は1分あたりの回数にもここで加える。
+        """
         with self._lock:
             t = self.today()
-            t["requests"] += 1
+            t["requests"] += requests
+            now = time.monotonic()
+            for _ in range(max(0, requests - 1)):
+                self._recent.append(now)
             if usage:
                 t["input_tokens"] += usage.input_tokens
                 t["output_tokens"] += usage.output_tokens

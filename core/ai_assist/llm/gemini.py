@@ -1,11 +1,90 @@
 from __future__ import annotations
 
+import logging
+
 from google import genai
 from google.genai import errors, types
 
 from ..settings import AISettings
 from ..models import Usage
-from .base import COMPACT_SCHEMA, LLMError, LLMProvider, LLMResult, RateLimitError
+from .base import COMPACT_SCHEMA, EmptyResponseError, LLMError, LLMProvider, LLMResult, RateLimitError
+
+logger = logging.getLogger(__name__)
+
+# 安全フィルタなどで止まったことを示す終了理由
+_FILTER_FINISH_REASONS = {
+    "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "LANGUAGE",
+    "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "IMAGE_RECITATION",
+}
+
+
+def _name(value) -> str:
+    """列挙型・文字列・None を表示用の名前にする."""
+    if value is None:
+        return ""
+    return getattr(value, "name", None) or str(value)
+
+
+def _usage(resp) -> tuple[Usage, int]:
+    """(使用量, 思考トークン数)。出力トークンには思考のトークンを含める（課金と上限の対象のため）."""
+    um = getattr(resp, "usage_metadata", None)
+    if not um:
+        return Usage(), 0
+    thoughts = um.thoughts_token_count or 0
+    usage = Usage(
+        input_tokens=um.prompt_token_count or 0,
+        output_tokens=(um.candidates_token_count or 0) + thoughts,
+        total_tokens=um.total_token_count or 0,
+    )
+    return usage, thoughts
+
+
+def _add(a: Usage, b: Usage) -> Usage:
+    return Usage(
+        input_tokens=a.input_tokens + b.input_tokens,
+        output_tokens=a.output_tokens + b.output_tokens,
+        total_tokens=a.total_tokens + b.total_tokens,
+    )
+
+
+def explain_empty_response(resp, max_output_tokens: int) -> tuple[str, bool]:
+    """本文が空だった応答の理由を説明する（Issue #11）。戻り値は (説明, 出力上限が原因か)。
+
+    入力のブロック、終了理由（出力上限・安全フィルタなど）、安全フィルタの判定、
+    使ったトークン数（思考を含む）を、利用者と開発者が原因を判別できる形で並べる。
+    """
+    usage, thoughts = _usage(resp)
+    tokens = (f"入力 {usage.input_tokens}・出力 {usage.output_tokens - thoughts}・"
+              f"思考 {thoughts} トークン")
+    feedback = getattr(resp, "prompt_feedback", None)
+    block = _name(getattr(feedback, "block_reason", None)) if feedback else ""
+    if block and block != "BLOCKED_REASON_UNSPECIFIED":
+        detail = getattr(feedback, "block_reason_message", None) or ""
+        return (f"入力がブロックされました（理由: {block}{'、' + detail if detail else ''}）。"
+                f"入力文や画像を変えて試してください。[{tokens}]"), False
+
+    candidates = getattr(resp, "candidates", None) or []
+    if not candidates:
+        return f"応答に候補が含まれていませんでした。[{tokens}]", False
+    candidate = candidates[0]
+    reason = _name(getattr(candidate, "finish_reason", None)) or "不明"
+    if reason == "MAX_TOKENS":
+        hint = "思考で上限を使い切った可能性があります。" if thoughts else ""
+        return (f"出力上限（{max_output_tokens} トークン）に達し、本文が空でした。{hint}"
+                f"設定の「最大出力トークン」「再試行時の最大出力トークン」を増やすか、"
+                f"思考レベルを下げてください。[{tokens}]"), True
+    if reason in _FILTER_FINISH_REASONS:
+        flagged = [
+            f"{_name(r.category)}={_name(r.probability)}"
+            for r in (getattr(candidate, "safety_ratings", None) or [])
+            if getattr(r, "blocked", False) or _name(getattr(r, "probability", None)) in ("MEDIUM", "HIGH")
+        ]
+        detail = f"、判定: {', '.join(flagged)}" if flagged else ""
+        return (f"安全フィルタなどで出力が止められました（終了理由: {reason}{detail}）。"
+                f"入力文を言い換えて試してください。[{tokens}]"), False
+    message = getattr(candidate, "finish_message", None) or ""
+    return (f"応答が空でした（終了理由: {reason}{'、' + message if message else ''}）。"
+            f"[{tokens}]"), False
 
 
 class GeminiProvider(LLMProvider):
@@ -21,11 +100,11 @@ class GeminiProvider(LLMProvider):
         )
         self._use_schema = True
 
-    def _gen_config(self, system: str, image: bool) -> types.GenerateContentConfig:
+    def _gen_config(self, system: str, image: bool, max_output_tokens: int | None = None) -> types.GenerateContentConfig:
         kw: dict = dict(
             system_instruction=system,
             temperature=self.config.temperature,
-            max_output_tokens=self.config.max_output_tokens,
+            max_output_tokens=max_output_tokens or self.config.max_output_tokens,
             response_mime_type="application/json",
         )
         if self._use_schema:
@@ -42,32 +121,55 @@ class GeminiProvider(LLMProvider):
         if image is not None:
             contents.append(types.Part.from_bytes(data=image, mime_type="image/jpeg"))
         contents.append(user)
+        has_image = image is not None
         try:
             try:
-                resp = self._call(system, contents, image is not None)
+                resp = self._call(system, contents, has_image)
             except errors.ClientError:
                 if not self._use_schema:
                     raise
                 # スキーマ非対応モデル等: スキーマ無しJSONモードで1回だけ再試行
                 self._use_schema = False
-                resp = self._call(system, contents, image is not None)
+                resp = self._call(system, contents, has_image)
         except errors.ClientError as e:
             raise LLMError(f"Gemini APIエラー（モデル名・APIキー・設定を確認）: {e}") from e
+
+        usage, _ = _usage(resp)
+        requests = 1
+        limit = self.config.max_output_tokens
         text = resp.text or ""
         if not text.strip():
-            raise LLMError("Geminiの応答が空でした（出力上限・安全フィルタの可能性）")
-        um = resp.usage_metadata
-        usage = Usage(
-            input_tokens=(um.prompt_token_count or 0) if um else 0,
-            output_tokens=((um.candidates_token_count or 0) + (um.thoughts_token_count or 0)) if um else 0,
-            total_tokens=(um.total_token_count or 0) if um else 0,
-        )
-        return LLMResult(text, usage)
+            explanation, hit_limit = explain_empty_response(resp, limit)
+            logger.warning("Geminiの応答が空でした: %s", explanation)
+            # 出力上限で本文が空になった場合だけ、設定の「再試行時の最大出力トークン」で1回だけ再試行する
+            # （Gemini では思考のトークンも出力上限に含まれる）。設定が0か最大出力トークン以下なら再試行しない
+            retry_limit = self.config.retry_max_output_tokens
+            if not hit_limit or retry_limit <= limit:
+                raise EmptyResponseError(f"Geminiの応答が空でした。{explanation}", usage=usage, requests=requests)
+            limit = retry_limit
+            try:
+                resp = self._call(system, contents, has_image, max_output_tokens=limit)
+            except errors.ClientError as e:
+                raise LLMError(f"Gemini APIエラー（モデル名・APIキー・設定を確認）: {e}") from e
+            requests += 1
+            retry_usage, _ = _usage(resp)
+            usage = _add(usage, retry_usage)
+            text = resp.text or ""
+            if not text.strip():
+                explanation, _ = explain_empty_response(resp, limit)
+                logger.warning("Geminiの応答が空でした（上限 %d で再試行後）: %s", limit, explanation)
+                raise EmptyResponseError(
+                    f"Geminiの応答が空でした（出力上限を {limit} トークンに広げて再試行しても空）。{explanation}",
+                    usage=usage, requests=requests,
+                )
+            logger.info("出力上限を %d トークンに広げて再試行し、応答を得ました", limit)
+        return LLMResult(text, usage, requests=requests)
 
-    def _call(self, system: str, contents: list, image: bool):
+    def _call(self, system: str, contents: list, image: bool, max_output_tokens: int | None = None):
         try:
             return self.client.models.generate_content(
-                model=self.model, contents=contents, config=self._gen_config(system, image)
+                model=self.model, contents=contents,
+                config=self._gen_config(system, image, max_output_tokens),
             )
         except errors.ClientError as e:
             if getattr(e, "code", None) == 429:

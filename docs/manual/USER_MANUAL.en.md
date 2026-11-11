@@ -476,7 +476,7 @@ Sets up the AI (LLM) used by AI tag completion in tab 6.
 | Provider | "Gemini" (the default, with a free tier) or "OpenAI-compatible" |
 | Gemini | Model (initially `gemini-3.5-flash-lite`), thinking level, API key |
 | OpenAI-compatible | Base URL (`…/v1`), model, API key, JSON mode, and whether the model accepts images. Works with OpenAI, OpenRouter, LM Studio, Ollama, vLLM and others. For an AI running on your own computer (a local LLM), the API key can stay empty |
-| Limits & token saving | Response reuse, temperature, response timeout (seconds), per-minute and per-day limits, max output tokens, number of existing tags sent, number of dictionary hints, max candidates and questions, size of sent images (long side in px) |
+| Limits & token saving | Response reuse, temperature, response timeout (seconds), per-minute and per-day limits, max output tokens (initially 1024), retry max output tokens (initially 2048; 0 disables the retry), number of existing tags sent, number of dictionary hints, max candidates and questions, size of sent images (long side in px) |
 
 - **Where API keys are kept:** not in the settings file, but in Windows Credential Manager. You can also set them with the environment variables `GEMINI_API_KEY` / `OPENAI_API_KEY`.
 - **Free-tier limits:** check the actual values in Google AI Studio and enter them as the per-minute and per-day limits.
@@ -552,6 +552,13 @@ AI tag completion uses this CSV to check the AI's answers.
 
 **A. The per-minute or per-day limit has been reached.**
 Wait the number of seconds shown, then send again. You can change the limits in tab 7, "🤖 AI tag completion".
+
+### Q7. AI tag completion says the response was empty and shows no candidates.
+
+**A. Follow the reason given in the message.**
+- **Output limit reached:** the AI may have used up the limit while thinking. The app automatically retries once with the "retry max output tokens" limit. If it is still empty, raise "max output tokens" and "retry max output tokens", or lower the "thinking level", in tab 7, "🤖 AI tag completion".
+- **Safety filter or blocked input:** rephrase your input and send again.
+- The end of the message shows the tokens used (input, output, thinking). Include it when you ask for help.
 
 ---
 

@@ -38,10 +38,20 @@ class RateLimitError(LLMError):
     pass
 
 
+class EmptyResponseError(LLMError):
+    """応答の本文が空だった（理由はメッセージに含める）。使ったトークンと API 呼び出し回数も持つ."""
+
+    def __init__(self, message: str, usage: Usage | None = None, requests: int = 1) -> None:
+        super().__init__(message)
+        self.usage = usage
+        self.requests = requests
+
+
 @dataclass
 class LLMResult:
     text: str
     usage: Usage
+    requests: int = 1  # API を呼んだ回数（出力上限で再試行した場合は 2）
 
 
 class LLMProvider(ABC):

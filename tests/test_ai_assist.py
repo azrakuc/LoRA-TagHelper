@@ -343,6 +343,189 @@ class AssistantTest(TempDirTestCase):
 
 
 # ---------------------------------------------------------------- 設定・移行
+class EmptyResponseTest(TempDirTestCase):
+    """Issue #11: 空応答の理由を示し、出力上限が原因のときだけ上限を広げて1回再試行する（API は呼ばない）."""
+
+    def setUp(self):
+        super().setUp()
+        try:
+            from google.genai import types
+        except ImportError as error:  # pragma: no cover - AI deps are optional
+            self.skipTest(f"google-genai is not installed: {error}")
+        self.types = types
+        from core.ai_assist.llm.gemini import GeminiProvider
+
+        self.provider = GeminiProvider(AISettings(), "test-key")  # no request is sent
+        self.calls = []
+
+    def response(self, text=None, finish=None, thoughts=0, out=0, block=None, ratings=None):
+        t = self.types
+        parts = [t.Part(text=text)] if text else []
+        candidates = []
+        if finish is not None or text:
+            candidates = [t.Candidate(content=t.Content(role="model", parts=parts),
+                                      finish_reason=finish, safety_ratings=ratings)]
+        return t.GenerateContentResponse(
+            candidates=candidates,
+            prompt_feedback=t.GenerateContentResponsePromptFeedback(block_reason=block) if block else None,
+            usage_metadata=t.GenerateContentResponseUsageMetadata(
+                prompt_token_count=120, candidates_token_count=out, thoughts_token_count=thoughts,
+                total_token_count=120 + out + thoughts),
+        )
+
+    def replies(self, *responses):
+        queue = list(responses)
+
+        def generate_content(model, contents, config):
+            self.calls.append(config)
+            return queue.pop(0)
+
+        self.provider.client.models.generate_content = generate_content
+
+    def test_max_tokens_retries_once_with_larger_limit(self):
+        ok = '{"s":[["smile","h"]],"p":[],"q":[]}'
+        self.replies(self.response(finish=self.types.FinishReason.MAX_TOKENS, thoughts=400),
+                     self.response(text=ok, finish=self.types.FinishReason.STOP, thoughts=300, out=20))
+        with self.assertLogs("core.ai_assist.llm.gemini", level="WARNING") as logs:
+            result = self.provider.generate("system", "寝室で両手をついている")
+        self.assertEqual(result.text, ok)
+        self.assertEqual(result.requests, 2)
+        # max_output_tokens (default 1024) first, then retry_max_output_tokens (default 2048)
+        self.assertEqual([c.max_output_tokens for c in self.calls], [1024, 2048])
+        self.assertEqual(result.usage.input_tokens, 240)
+        self.assertEqual(result.usage.output_tokens, 400 + 300 + 20)  # thinking counts as output
+        self.assertIn("思考 400", logs.output[0])
+
+    def test_max_tokens_twice_reports_reason_and_usage(self):
+        from core.ai_assist.llm.base import EmptyResponseError
+
+        self.replies(self.response(finish=self.types.FinishReason.MAX_TOKENS, thoughts=400),
+                     self.response(finish=self.types.FinishReason.MAX_TOKENS, thoughts=2048))
+        with self.assertLogs("core.ai_assist.llm.gemini", level="WARNING"):
+            with self.assertRaises(EmptyResponseError) as caught:
+                self.provider.generate("system", "input")
+        message = str(caught.exception)
+        self.assertIn("出力上限", message)
+        self.assertIn("2048", message)
+        self.assertIn("思考 2048", message)
+        self.assertEqual(caught.exception.requests, 2)
+        self.assertEqual(caught.exception.usage.output_tokens, 400 + 2048)
+
+    def test_retry_limit_is_configurable_and_can_be_disabled(self):
+        from core.ai_assist.llm.base import EmptyResponseError
+
+        ok = '{"s":[],"p":[],"q":[]}'
+        self.provider.config = AISettings(max_output_tokens=500, retry_max_output_tokens=3000)
+        self.replies(self.response(finish=self.types.FinishReason.MAX_TOKENS, thoughts=500),
+                     self.response(text=ok, finish=self.types.FinishReason.STOP))
+        with self.assertLogs("core.ai_assist.llm.gemini", level="WARNING"):
+            self.assertEqual(self.provider.generate("system", "input").requests, 2)
+        self.assertEqual([c.max_output_tokens for c in self.calls], [500, 3000])
+
+        for retry_limit in (0, 500, 400):  # 0 or not larger than the first limit -> no retry
+            self.calls.clear()
+            self.provider.config = AISettings(max_output_tokens=500, retry_max_output_tokens=retry_limit)
+            self.replies(self.response(finish=self.types.FinishReason.MAX_TOKENS, thoughts=500))
+            with self.assertLogs("core.ai_assist.llm.gemini", level="WARNING"):
+                with self.assertRaises(EmptyResponseError) as caught:
+                    self.provider.generate("system", "input")
+            self.assertEqual(len(self.calls), 1, retry_limit)
+            self.assertEqual(caught.exception.requests, 1)
+            self.assertIn("再試行時の最大出力トークン", str(caught.exception))
+
+    def test_safety_stop_is_explained_without_retry(self):
+        from core.ai_assist.llm.base import EmptyResponseError
+
+        rating = self.types.SafetyRating(category=self.types.HarmCategory.HARM_CATEGORY_HARASSMENT,
+                                         probability=self.types.HarmProbability.HIGH, blocked=True)
+        self.replies(self.response(finish=self.types.FinishReason.SAFETY, ratings=[rating]))
+        with self.assertLogs("core.ai_assist.llm.gemini", level="WARNING"):
+            with self.assertRaises(EmptyResponseError) as caught:
+                self.provider.generate("system", "input")
+        self.assertIn("安全フィルタ", str(caught.exception))
+        self.assertIn("HARM_CATEGORY_HARASSMENT=HIGH", str(caught.exception))
+        self.assertEqual(len(self.calls), 1)
+
+    def test_blocked_prompt_is_explained_without_retry(self):
+        from core.ai_assist.llm.base import EmptyResponseError
+
+        self.replies(self.response(block=self.types.BlockedReason.SAFETY))
+        with self.assertLogs("core.ai_assist.llm.gemini", level="WARNING"):
+            with self.assertRaises(EmptyResponseError) as caught:
+                self.provider.generate("system", "input")
+        self.assertIn("入力がブロックされました（理由: SAFETY", str(caught.exception))
+        self.assertEqual(len(self.calls), 1)
+
+    def test_usage_tracker_counts_retries_and_failed_calls(self):
+        from core.ai_assist.llm.base import EmptyResponseError
+
+        tracker = UsageTracker(self.tmp / "usage.json", rpm=2)
+        tracker.check()
+        tracker.record(Usage(input_tokens=10, output_tokens=5), requests=2)
+        self.assertEqual(tracker.today()["requests"], 2)
+        with self.assertRaises(QuotaError):  # the retry used the second slot of the minute
+            tracker.check()
+
+        class EmptyProvider(LLMProvider):
+            name, model = "fake", "fake-1"
+
+            def generate(self, system, user, image=None):
+                raise EmptyResponseError("空", usage=Usage(input_tokens=7, output_tokens=3), requests=2)
+
+        other = UsageTracker(self.tmp / "usage2.json")
+        assistant = Assistant(AISettings(cache_enabled=False), make_dictionary(), make_categories(),
+                              EmptyProvider(), other)
+        with self.assertRaises(EmptyResponseError):
+            assistant.request(AssistRequest(text="x"))
+        self.assertEqual(other.today(), {"requests": 2, "input_tokens": 7, "output_tokens": 3})
+
+    def test_openai_compatible_reports_finish_reason(self):
+        from types import SimpleNamespace
+
+        from core.ai_assist.llm.base import EmptyResponseError
+        from core.ai_assist.llm.openai_compat import OpenAICompatProvider
+
+        provider = OpenAICompatProvider(AISettings(provider="openai"), "")
+        for reason, expected in (("length", "出力上限 1024"), ("content_filter", "コンテンツフィルタ")):
+            reply = SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content=""), finish_reason=reason)],
+                usage=SimpleNamespace(prompt_tokens=10, completion_tokens=400, total_tokens=410),
+            )
+            provider.client.chat.completions.create = lambda **kw: reply
+            with self.assertRaises(EmptyResponseError) as caught:
+                provider.generate("system", "input")
+            self.assertIn(expected, str(caught.exception))
+            self.assertIn("出力 400", str(caught.exception))
+
+
+class OutputTokenSettingsTest(unittest.TestCase):
+    """Issue #11: 最大出力トークンの既定値 1024、再試行時の上限 2048。古い既定値 400 は1回だけ置き換える."""
+
+    def test_defaults(self):
+        settings = AISettings()
+        self.assertEqual(settings.max_output_tokens, 1024)
+        self.assertEqual(settings.retry_max_output_tokens, 2048)
+        self.assertEqual(settings.settings_version, 2)
+
+    def test_old_default_400_is_upgraded_once(self):
+        old = {CONFIG_KEY: {"provider": "gemini", "max_output_tokens": 400}}  # saved before version 2
+        settings = AISettings.from_config(old)
+        self.assertEqual(settings.max_output_tokens, 1024)
+        self.assertEqual(settings.retry_max_output_tokens, 2048)
+        self.assertEqual(old[CONFIG_KEY]["max_output_tokens"], 400)  # the loaded dict is not modified
+        settings.to_config(old)
+        self.assertEqual(old[CONFIG_KEY]["settings_version"], 2)
+
+    def test_user_values_are_kept(self):
+        custom = {CONFIG_KEY: {"max_output_tokens": 800}}  # old version, but not the old default
+        self.assertEqual(AISettings.from_config(custom).max_output_tokens, 800)
+        # A user who chose 400 after the upgrade keeps it (saved with settings_version 2).
+        chosen = {CONFIG_KEY: {"max_output_tokens": 400, "settings_version": 2}}
+        self.assertEqual(AISettings.from_config(chosen).max_output_tokens, 400)
+        AISettings(max_output_tokens=400).to_config(chosen)
+        self.assertEqual(AISettings.from_config(chosen).max_output_tokens, 400)
+
+
 class SettingsTest(TempDirTestCase):
     def test_round_trip_in_config_json(self):
         manager = ConfigManager(self.tmp / "config.json")

@@ -85,7 +85,12 @@ class AIAssistSettingsWidget(QScrollArea):
         self.timeout = _spin(90, 5, 600)
         self.rpm = _spin(0, 0, 10000)
         self.rpd = _spin(0, 0, 1000000)
-        self.max_out = _spin(400, 100, 8000)
+        self.max_out = _spin(AISettings().max_output_tokens, 100, 65536)
+        self.retry_max_out = _spin(AISettings().retry_max_output_tokens, 0, 65536)
+        self.retry_max_out.setToolTip(
+            "Gemini で、出力上限に達して応答が空だったときに、この上限で1回だけ再試行します。\n"
+            "0、または最大出力トークン以下にすると再試行しません。再試行も1分・1日の回数に数えます。"
+        )
         self.max_existing = _spin(60, 0, 500)
         self.max_hints = _spin(15, 0, 100)
         self.max_s = _spin(8, 1, 30)
@@ -101,6 +106,10 @@ class AIAssistSettingsWidget(QScrollArea):
         set_label_role(quota_note, LABEL_HINT)
         limits_form.addRow(quota_note)
         limits_form.addRow("最大出力トークン", self.max_out)
+        limits_form.addRow("再試行時の最大出力トークン（0=再試行しない）", self.retry_max_out)
+        token_note = QLabel("※ Gemini では、思考に使うトークンも最大出力トークンに含まれます")
+        set_label_role(token_note, LABEL_HINT)
+        limits_form.addRow(token_note)
         limits_form.addRow("送信する既存タグ数の上限", self.max_existing)
         limits_form.addRow("辞書ヒント数", self.max_hints)
         limits_form.addRow("確定候補の最大数", self.max_s)
@@ -128,6 +137,7 @@ class AIAssistSettingsWidget(QScrollArea):
         self.rpm.setValue(settings.rpm_limit)
         self.rpd.setValue(settings.rpd_limit)
         self.max_out.setValue(settings.max_output_tokens)
+        self.retry_max_out.setValue(settings.retry_max_output_tokens)
         self.max_existing.setValue(settings.max_existing_in_prompt)
         self.max_hints.setValue(settings.max_hints)
         self.max_s.setValue(settings.max_s)
@@ -152,6 +162,7 @@ class AIAssistSettingsWidget(QScrollArea):
             rpm_limit=self.rpm.value(),
             rpd_limit=self.rpd.value(),
             max_output_tokens=self.max_out.value(),
+            retry_max_output_tokens=self.retry_max_out.value(),
             max_existing_in_prompt=self.max_existing.value(),
             max_hints=self.max_hints.value(),
             max_s=self.max_s.value(),

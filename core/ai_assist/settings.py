@@ -22,6 +22,26 @@ PROVIDERS = ("gemini", "openai")
 LEGACY_KEYS = ("ai_api_key", "ai_base_url", "ai_model")
 
 
+DEFAULT_MAX_OUTPUT_TOKENS = 1024
+DEFAULT_RETRY_MAX_OUTPUT_TOKENS = 2048
+LEGACY_DEFAULT_MAX_OUTPUT_TOKENS = 400  # 版1までの既定値
+SETTINGS_VERSION = 2
+
+
+def _upgrade(raw: dict[str, Any]) -> dict[str, Any]:
+    """古い版で保存された設定を、今の版に合わせる（元の dict は変えない）.
+
+    版1（settings_version なし）: 最大出力トークンが古い既定値（400）のままなら、新しい既定値に置き換える。
+    利用者が400以外に変えていた場合は、その値を残す。版2以降で保存された値は、400でもそのまま使う。
+    """
+    data = dict(raw)
+    if int(data.get("settings_version", 1) or 1) < 2:
+        if data.get("max_output_tokens") == LEGACY_DEFAULT_MAX_OUTPUT_TOKENS:
+            data["max_output_tokens"] = DEFAULT_MAX_OUTPUT_TOKENS
+        data["settings_version"] = SETTINGS_VERSION
+    return data
+
+
 class AISettings(BaseModel):
     provider: str = "gemini"  # gemini | openai
     gemini_model: str = "gemini-3.5-flash-lite"
@@ -33,7 +53,11 @@ class AISettings(BaseModel):
 
     temperature: float = 0.2
     request_timeout: int = 90  # 秒。終了時に応答を待つため、無期限にはしない
-    max_output_tokens: int = 400
+    # Gemini では思考に使うトークンも含む。400 では思考で使い切って本文が空になることがあった（Issue #11）
+    max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS
+    # 出力上限で本文が空だったときに、1回だけ再試行するときの最大出力トークン。
+    # 0（または max_output_tokens 以下）なら再試行しない
+    retry_max_output_tokens: int = DEFAULT_RETRY_MAX_OUTPUT_TOKENS
     rpm_limit: int = 10  # 0 = 無制限。無料枠の実際の値は AI Studio で確認して設定
     rpd_limit: int = 0
     cache_enabled: bool = True
@@ -47,6 +71,9 @@ class AISettings(BaseModel):
 
     focus_batch: list[str] = Field(default_factory=list)  # 複数選択時の対象カテゴリID
     focus_single: list[str] = Field(default_factory=list)  # 1枚ずつの対象カテゴリID
+
+    # 設定の版。古い既定値を新しい既定値に置き換える処理を、1回だけ行うために使う
+    settings_version: int = SETTINGS_VERSION
 
     @property
     def model_name(self) -> str:
@@ -62,7 +89,7 @@ class AISettings(BaseModel):
         raw = config.get(CONFIG_KEY)
         if isinstance(raw, dict):
             try:
-                return cls.model_validate(raw)
+                return cls.model_validate(_upgrade(raw))
             except ValueError:
                 logger.warning("AIタグ補完の設定を読み込めませんでした。既定値を使います")
         return cls()

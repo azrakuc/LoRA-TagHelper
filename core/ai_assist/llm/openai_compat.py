@@ -8,7 +8,7 @@ from openai import OpenAI
 
 from ..settings import AISettings
 from ..models import Usage
-from .base import LLMError, LLMProvider, LLMResult, RateLimitError
+from .base import EmptyResponseError, LLMError, LLMProvider, LLMResult, RateLimitError
 
 
 class OpenAICompatProvider(LLMProvider):
@@ -42,15 +42,29 @@ class OpenAICompatProvider(LLMProvider):
             self._json_mode = False  # JSONモード非対応サーバー: 以後は指定しない
             resp = self._call(messages)
         text = (resp.choices[0].message.content or "") if resp.choices else ""
-        if not text.strip():
-            raise LLMError("応答が空でした")
         u = resp.usage
         usage = Usage(
             input_tokens=getattr(u, "prompt_tokens", 0) or 0,
             output_tokens=getattr(u, "completion_tokens", 0) or 0,
             total_tokens=getattr(u, "total_tokens", 0) or 0,
         )
+        if not text.strip():
+            raise EmptyResponseError(self._explain_empty(resp, usage), usage=usage)
         return LLMResult(text, usage)
+
+    def _explain_empty(self, resp, usage: Usage) -> str:
+        """本文が空だった理由（Issue #11）。終了理由と使ったトークン数を示す."""
+        tokens = f"[入力 {usage.input_tokens}・出力 {usage.output_tokens} トークン]"
+        if not resp.choices:
+            return f"応答が空でした（候補が含まれていません）。{tokens}"
+        reason = resp.choices[0].finish_reason or "不明"
+        if reason == "length":
+            return (f"応答が空でした（出力上限 {self.config.max_output_tokens} トークンに達しました。"
+                    f"思考するモデルでは、思考で上限を使い切ることがあります。設定の「最大出力トークン」を"
+                    f"増やしてください）。{tokens}")
+        if reason == "content_filter":
+            return f"応答が空でした（コンテンツフィルタで止められました。入力文を言い換えてください）。{tokens}"
+        return f"応答が空でした（終了理由: {reason}）。{tokens}"
 
     def _call(self, messages: list):
         kw: dict = dict(

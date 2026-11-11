@@ -142,10 +142,11 @@ class Assistant:
             self.tracker.check()
             try:
                 res = self.provider.generate(self.system, user, req.image)
-            except Exception:
-                self.tracker.record(None)
+            except Exception as error:
+                # 空応答などでも、使ったトークンと API の呼び出し回数は記録する（上限の計算に使う）
+                self.tracker.record(getattr(error, "usage", None), requests=getattr(error, "requests", 1))
                 raise
-            self.tracker.record(res.usage)
+            self.tracker.record(res.usage, requests=res.requests)
             usage = res.usage
             try:
                 data = parse_compact(res.text)
