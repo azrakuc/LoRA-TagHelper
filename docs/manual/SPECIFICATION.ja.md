@@ -497,7 +497,7 @@ core/                    Qt に依存しない処理
   tag_edit_service.py    タグの追加・削除・置換（比べ方の指定を含む）
   tag_sorter.py          整列と分類
   tag_dictionary.py      JSON 辞書の読み込み、正規化、並び順のキー
-  dictionary_io.py       辞書のバックアップと、一時ファイル経由の保存
+  dictionary_io.py       辞書のバックアップ、一時ファイル経由の保存、設定画面の辞書操作（確認・テンプレート作成・マージ）
   dictionary_merger.py   辞書のマージと、食い違いの検出
   tag_quality_checker.py 集計と問題の検出
   tag_suggester.py       オートコンプリートの候補
@@ -517,11 +517,22 @@ core/                    Qt に依存しない処理
     settings.py          AISettings、APIキー、旧設定の移行
     llm/                 gemini / openai_compat / usage（使用量・キャッシュ）
 ui/                      PySide6 の画面
-  main_window.py         タブの構成、メニュー、保存・読み込みの処理の流れ、変更の通知、終了時の待機
+  main_window.py         タブの構成、メニュー、各画面のつなぎ、変更の通知、終了時の待機
+  save_controller.py     txt の保存（確認・進捗表示・結果の表示）
+  restore_controller.py  バックアップからの復元、ディスクからの再読み込み
   dataset_events.py      データセットの変更を各タブに知らせる仕組み（DatasetEvents）
-  views/                 各タブの画面（ai_assist_view.py、ai_assist_settings.py を含む）
-  widgets/               サムネイル一覧、辞書エディタ、候補パネル、オートコンプリート欄
-  workers.py             バックグラウンド処理の共通部品（FunctionWorker / start_worker）
+  views/                 各タブの画面
+    tag_cleansing_view.py      タブ6の親（サブタブの切り替えと変更通知の振り分け）
+    tag_cleansing_compare.py   タブ6「画像比較」（CompareTab）
+    tag_cleansing_findings.py  タブ6「集計・確認」（FindingsTab、確認項目の定義）
+    tag_cleansing_common.py    タブ6のサブタブで共有する部品
+    ai_assist_view.py          AIタグ補完（問い合わせ・タグの追加と削除・会話の状態）
+    ai_assist_panels.py        AIタグ補完の画面部品（画像一覧・会話・候補とタグ）
+    settings_view.py           タブ7（設定）全体
+    sort_settings_view.py      タブ7「タグ自動整列・辞書設定」
+    ai_assist_settings.py      タブ7「AIタグ補完」
+  widgets/               サムネイル一覧、辞書エディタ、候補パネル、オートコンプリート欄、タグ一覧の編集（tag_list_editor.py）
+  workers.py             バックグラウンド処理の共通部品（FunctionWorker / start_worker / finished_thread_is_current）
   thumbnails.py          サムネイルの読み込み（QImageReader で縮小しながら読む）と共有キャッシュ
   style.py               テーマとラベルの見た目
 tools/                   辞書を作るためのスクリプト（Danbooru からの取得、辞書の生成）
@@ -537,6 +548,7 @@ tests/                   unittest
   - 新しいタブを作るときは、`apply_dataset_change` を実装して `events.register()` で登録します。
 - 重い処理は `start_worker` で別スレッドで実行します。
   - ワーカーのシグナルには、QObject の**バウンドメソッド**をつないでください。ラムダや関数をつなぐと、その処理がワーカー側のスレッドで動いてしまいます。
+  - スレッドの後片付け（`on_thread_finished`）では、`finished_thread_is_current()` が真のときだけ参照を消してください。前の処理の後片付けは、次の処理を始めたあとに届くことがあります。
 
 ### 辞書生成ツール（`tools/`）
 

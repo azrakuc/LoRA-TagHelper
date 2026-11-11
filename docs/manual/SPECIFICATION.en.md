@@ -501,7 +501,7 @@ core/                    Logic with no Qt dependency
   tag_edit_service.py    Adding, removing and replacing tags (with the choice of comparison)
   tag_sorter.py          Sorting and categorization
   tag_dictionary.py      JSON dictionary loading, normalization, sort keys
-  dictionary_io.py       Dictionary backups and saving through a temporary file
+  dictionary_io.py       Dictionary backups, saving through a temporary file, settings-tab dictionary operations (check, template, merge)
   dictionary_merger.py   Dictionary merging and conflict detection
   tag_quality_checker.py Statistics and problem detection
   tag_suggester.py       Autocomplete candidates
@@ -521,11 +521,22 @@ core/                    Logic with no Qt dependency
     settings.py          AISettings, API keys, migration of old settings
     llm/                 gemini / openai_compat / usage (usage tracking and cache)
 ui/                      PySide6 screens
-  main_window.py         Tab layout, menus, save and load flow, change notifications, waiting on exit
+  main_window.py         Tab layout, menus, wiring between views, change notifications, waiting on exit
+  save_controller.py     Saving txt files (confirmation, progress, result messages)
+  restore_controller.py  Restoring from backups and reloading from disk
   dataset_events.py      Notifies each tab of dataset changes (DatasetEvents)
-  views/                 One view per tab (including ai_assist_view.py and ai_assist_settings.py)
-  widgets/               Thumbnail grid, dictionary editor, candidate panel, autocomplete fields
-  workers.py             Shared background-task helpers (FunctionWorker / start_worker)
+  views/                 One view per tab
+    tag_cleansing_view.py      Tab 6 parent (switches sub-tabs, dispatches change notifications)
+    tag_cleansing_compare.py   Tab 6 "Image comparison" (CompareTab)
+    tag_cleansing_findings.py  Tab 6 "Statistics & checks" (FindingsTab, finding definitions)
+    tag_cleansing_common.py    Pieces shared by the tab 6 sub-tabs
+    ai_assist_view.py          AI tag completion (requests, adding and removing tags, session state)
+    ai_assist_panels.py        AI tag completion panels (image list, chat, candidates and tags)
+    settings_view.py           Tab 7 (settings) as a whole
+    sort_settings_view.py      Tab 7 "Tag sorting & dictionary"
+    ai_assist_settings.py      Tab 7 "AI tag completion"
+  widgets/               Thumbnail grid, dictionary editor, candidate panel, autocomplete fields, tag list editor (tag_list_editor.py)
+  workers.py             Shared background-task helpers (FunctionWorker / start_worker / finished_thread_is_current)
   thumbnails.py          Thumbnail loading (scaled while decoding with QImageReader) and shared caches
   style.py               Theme and label styles
 tools/                   Dictionary build scripts (fetching from Danbooru, generating dictionaries)
@@ -541,6 +552,7 @@ tests/                   unittest
   - A new tab implements `apply_dataset_change` and is registered with `events.register()`.
 - Run heavy work on a background thread with `start_worker`.
   - Connect worker signals to **bound methods** of a QObject. A lambda or plain function connected there runs on the worker thread.
+  - In a thread-finished cleanup (`on_thread_finished`), clear references only when `finished_thread_is_current()` is true. The previous task's cleanup can arrive after the next task has started.
 
 ### Dictionary tools (`tools/`)
 
