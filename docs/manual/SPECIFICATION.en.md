@@ -276,6 +276,8 @@ From a short description such as "studying in a classroom", the AI suggests the 
   - A malformed response is retried once.
   - When the response text is empty, the reason (blocked input, or the finish reason such as the output limit or a safety filter) and the tokens used (input, output, thinking) appear in the error message and the log.
   - With Gemini, only when the output limit is the cause, the request is retried once with the "retry max output tokens" setting (default 2048). If that value is 0 or not larger than the max output tokens, there is no retry. Gemini counts thinking tokens toward the output limit. The retry counts toward the per-minute and per-day limits.
+  - With Gemini, when the input or output is refused under Google's usage policies (PROHIBITED_CONTENT), the message says that settings cannot lift it and suggests removing the image, changing the input, or switching the provider. There is no retry.
+  - With Gemini, on server-side errors such as overload (500, 503, 504), the request is resent up to twice, after 2 and 4 seconds. If it still fails, the app shows "the server is too busy to respond". Resends count toward the per-minute and per-day limits. Rate limits (429) and other errors are not resent.
 - Sending the same request again reuses the earlier response (`ai_cache.json`, up to 300 entries).
 - When the per-minute or per-day limit is reached, the app stops before sending. Usage is kept in `ai_usage.json` for the last 30 days.
 

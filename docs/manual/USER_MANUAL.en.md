@@ -567,7 +567,13 @@ Wait the number of seconds shown, then send again. You can change the limits in 
 **A. Follow the reason given in the message.**
 - **Output limit reached:** the AI may have used up the limit while thinking. The app automatically retries once with the "retry max output tokens" limit. If it is still empty, raise "max output tokens" and "retry max output tokens", or lower the "thinking level", in tab 7, "🤖 AI tag completion".
 - **Safety filter or blocked input:** rephrase your input and send again.
+- **Not accepted under Google's usage policies (PROHIBITED_CONTENT):** Google refused the request under its usage policies. App settings (such as max output tokens) cannot lift this. If you attached an image, remove it; otherwise change your input, or switch the provider to "OpenAI-compatible" (for example, a local model).
 - The end of the message shows the tokens used (input, output, thinking). Include it when you ask for help.
+
+### Q8. AI tag completion says the server is too busy to respond.
+
+**A. Google's servers are temporarily overloaded (error 503 or similar). Wait a little and send again.**
+The app automatically resends up to twice, after 2 and 4 seconds. This message appears when the server is still busy. If it keeps happening, choose another model in tab 7, "🤖 AI tag completion". Resends count toward the per-minute and per-day limits.
 
 ---
 

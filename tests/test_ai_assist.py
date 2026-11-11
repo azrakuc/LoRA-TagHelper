@@ -471,6 +471,88 @@ class EmptyResponseTest(TempDirTestCase):
         self.assertIn("入力がブロックされました（理由: SAFETY", str(caught.exception))
         self.assertEqual(len(self.calls), 1)
 
+    def test_prohibited_content_says_settings_cannot_lift_it(self):
+        from core.ai_assist.llm.base import EmptyResponseError
+
+        for response in (self.response(block=self.types.BlockedReason.PROHIBITED_CONTENT),
+                         self.response(finish=self.types.FinishReason.PROHIBITED_CONTENT)):
+            self.calls.clear()
+            self.replies(response)
+            with self.assertLogs("core.ai_assist.llm.gemini", level="WARNING"):
+                with self.assertRaises(EmptyResponseError) as caught:
+                    self.provider.generate("system", "input")
+            message = str(caught.exception)
+            self.assertIn("利用ポリシー", message)
+            self.assertIn("PROHIBITED_CONTENT", message)
+            self.assertIn("設定では解除できません", message)
+            self.assertIn("OpenAI互換", message)
+            self.assertEqual(len(self.calls), 1)  # never retried
+
+    def server_errors(self, *outcomes):
+        """outcomes: an HTTP status code (raises errors.ServerError / ClientError) or a response."""
+        from google.genai import errors
+
+        queue = list(outcomes)
+
+        def generate_content(model, contents, config):
+            self.calls.append(config)
+            item = queue.pop(0)
+            if isinstance(item, int):
+                cls = errors.ServerError if item >= 500 else errors.ClientError
+                raise cls(item, {"error": {"code": item, "message": "busy", "status": "UNAVAILABLE"}})
+            return item
+
+        self.provider.client.models.generate_content = generate_content
+
+    def test_server_busy_is_retried_with_waits(self):
+        ok = '{"s":[],"p":[],"q":[]}'
+        self.server_errors(503, 503, self.response(text=ok, finish=self.types.FinishReason.STOP))
+        with mock.patch("core.ai_assist.llm.gemini._sleep") as sleep:
+            with self.assertLogs("core.ai_assist.llm.gemini", level="WARNING"):
+                result = self.provider.generate("system", "input")
+        self.assertEqual(result.text, ok)
+        self.assertEqual(result.requests, 3)
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [2.0, 4.0])
+
+    def test_server_busy_gives_up_after_three_sends(self):
+        from core.ai_assist.llm.base import ServerBusyError
+
+        for code in (500, 503, 504):
+            self.calls.clear()
+            self.server_errors(code, code, code)
+            with mock.patch("core.ai_assist.llm.gemini._sleep"):
+                with self.assertLogs("core.ai_assist.llm.gemini", level="WARNING"):
+                    with self.assertRaises(ServerBusyError) as caught:
+                        self.provider.generate("system", "input")
+            self.assertEqual(len(self.calls), 3, code)
+            self.assertEqual(caught.exception.requests, 3)
+            self.assertIn("混み合って", str(caught.exception))
+            self.assertIn(str(code), str(caught.exception))
+
+    def test_other_errors_are_not_retried(self):
+        from core.ai_assist.llm.base import LLMError, RateLimitError, ServerBusyError
+
+        for code, expected in ((501, LLMError), (429, RateLimitError)):
+            self.calls.clear()
+            self.server_errors(code)
+            with mock.patch("core.ai_assist.llm.gemini._sleep") as sleep:
+                with self.assertRaises(expected) as caught:
+                    self.provider.generate("system", "input")
+            self.assertNotIsInstance(caught.exception, ServerBusyError)
+            self.assertEqual(len(self.calls), 1, code)
+            sleep.assert_not_called()
+
+    def test_server_busy_on_output_limit_retry_keeps_first_usage(self):
+        from core.ai_assist.llm.base import ServerBusyError
+
+        self.server_errors(self.response(finish=self.types.FinishReason.MAX_TOKENS, thoughts=400), 503, 503, 503)
+        with mock.patch("core.ai_assist.llm.gemini._sleep"):
+            with self.assertLogs("core.ai_assist.llm.gemini", level="WARNING"):
+                with self.assertRaises(ServerBusyError) as caught:
+                    self.provider.generate("system", "input")
+        self.assertEqual(caught.exception.requests, 4)
+        self.assertEqual(caught.exception.usage.output_tokens, 400)
+
     def test_usage_tracker_counts_retries_and_failed_calls(self):
         from core.ai_assist.llm.base import EmptyResponseError
 

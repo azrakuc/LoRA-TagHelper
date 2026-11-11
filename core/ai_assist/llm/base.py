@@ -47,11 +47,20 @@ class EmptyResponseError(LLMError):
         self.requests = requests
 
 
+class ServerBusyError(LLMError):
+    """サーバーの混雑など（503 など）で、間隔を空けて再送しても応答を得られなかった。API 呼び出し回数も持つ."""
+
+    def __init__(self, message: str, usage: Usage | None = None, requests: int = 1) -> None:
+        super().__init__(message)
+        self.usage = usage
+        self.requests = requests
+
+
 @dataclass
 class LLMResult:
     text: str
     usage: Usage
-    requests: int = 1  # API を呼んだ回数（出力上限で再試行した場合は 2）
+    requests: int = 1  # API を呼んだ回数（出力上限やサーバーの混雑で再試行した分も含む）
 
 
 class LLMProvider(ABC):

@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import logging
+import time
 
 from google import genai
 from google.genai import errors, types
 
 from ..settings import AISettings
 from ..models import Usage
-from .base import COMPACT_SCHEMA, EmptyResponseError, LLMError, LLMProvider, LLMResult, RateLimitError
+from .base import (
+    COMPACT_SCHEMA, EmptyResponseError, LLMError, LLMProvider, LLMResult, RateLimitError, ServerBusyError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +19,18 @@ _FILTER_FINISH_REASONS = {
     "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "LANGUAGE",
     "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "IMAGE_RECITATION",
 }
+# Google の利用ポリシーによる拒否（安全フィルタの設定では緩められない）
+_POLICY_REASONS = {"PROHIBITED_CONTENT", "IMAGE_PROHIBITED_CONTENT"}
+_POLICY_HINT = (
+    "この拒否は Google の利用ポリシーによるもので、アプリの設定では解除できません。"
+    "画像を添付していた場合は画像を外す、入力文を変える、"
+    "または接続先を「OpenAI互換」（ローカルのモデルなど）に切り替えて試してください。"
+)
+
+# サーバーの混雑など、時間をおけば通ることが多いエラー（Issue #11）。間隔を空けて最大2回まで再送する
+_SERVER_BUSY_CODES = {500, 503, 504}
+_SERVER_RETRY_DELAYS = (2.0, 4.0)  # 秒
+_sleep = time.sleep  # テストで差し替える
 
 
 def _name(value) -> str:
@@ -60,6 +75,9 @@ def explain_empty_response(resp, max_output_tokens: int) -> tuple[str, bool]:
     block = _name(getattr(feedback, "block_reason", None)) if feedback else ""
     if block and block != "BLOCKED_REASON_UNSPECIFIED":
         detail = getattr(feedback, "block_reason_message", None) or ""
+        if block in _POLICY_REASONS:
+            return (f"Google の利用ポリシーにより、入力が受け付けられませんでした"
+                    f"（理由: {block}{'、' + detail if detail else ''}）。{_POLICY_HINT}[{tokens}]"), False
         return (f"入力がブロックされました（理由: {block}{'、' + detail if detail else ''}）。"
                 f"入力文や画像を変えて試してください。[{tokens}]"), False
 
@@ -73,6 +91,9 @@ def explain_empty_response(resp, max_output_tokens: int) -> tuple[str, bool]:
         return (f"出力上限（{max_output_tokens} トークン）に達し、本文が空でした。{hint}"
                 f"設定の「最大出力トークン」「再試行時の最大出力トークン」を増やすか、"
                 f"思考レベルを下げてください。[{tokens}]"), True
+    if reason in _POLICY_REASONS:
+        return (f"Google の利用ポリシーにより、出力が止められました（終了理由: {reason}）。"
+                f"{_POLICY_HINT}[{tokens}]"), False
     if reason in _FILTER_FINISH_REASONS:
         flagged = [
             f"{_name(r.category)}={_name(r.probability)}"
@@ -99,6 +120,7 @@ class GeminiProvider(LLMProvider):
             http_options=types.HttpOptions(timeout=max(1, config.request_timeout) * 1000),  # ミリ秒
         )
         self._use_schema = True
+        self._requests = 0
 
     def _gen_config(self, system: str, image: bool, max_output_tokens: int | None = None) -> types.GenerateContentConfig:
         kw: dict = dict(
@@ -122,6 +144,7 @@ class GeminiProvider(LLMProvider):
             contents.append(types.Part.from_bytes(data=image, mime_type="image/jpeg"))
         contents.append(user)
         has_image = image is not None
+        self._requests = 0  # この問い合わせで API を呼んだ回数（_call が数える）
         try:
             try:
                 resp = self._call(system, contents, has_image)
@@ -135,7 +158,7 @@ class GeminiProvider(LLMProvider):
             raise LLMError(f"Gemini APIエラー（モデル名・APIキー・設定を確認）: {e}") from e
 
         usage, _ = _usage(resp)
-        requests = 1
+        requests = self._requests
         limit = self.config.max_output_tokens
         text = resp.text or ""
         if not text.strip():
@@ -151,7 +174,10 @@ class GeminiProvider(LLMProvider):
                 resp = self._call(system, contents, has_image, max_output_tokens=limit)
             except errors.ClientError as e:
                 raise LLMError(f"Gemini APIエラー（モデル名・APIキー・設定を確認）: {e}") from e
-            requests += 1
+            except ServerBusyError as e:
+                e.usage = usage  # 1回目の応答で使った分も使用量に数える
+                raise
+            requests = self._requests
             retry_usage, _ = _usage(resp)
             usage = _add(usage, retry_usage)
             text = resp.text or ""
@@ -166,16 +192,33 @@ class GeminiProvider(LLMProvider):
         return LLMResult(text, usage, requests=requests)
 
     def _call(self, system: str, contents: list, image: bool, max_output_tokens: int | None = None):
-        try:
-            return self.client.models.generate_content(
-                model=self.model, contents=contents,
-                config=self._gen_config(system, image, max_output_tokens),
-            )
-        except errors.ClientError as e:
-            if getattr(e, "code", None) == 429:
-                raise RateLimitError("Geminiのレート上限に達しました。しばらく待ってから再送してください") from e
-            if getattr(e, "code", None) == 400:
-                raise
-            raise LLMError(f"Gemini APIエラー: {e}") from e
-        except errors.APIError as e:
-            raise LLMError(f"Gemini APIエラー: {e}") from e
+        """API を1回呼ぶ。サーバーの混雑（503 など）のときだけ、間隔を空けて最大2回まで再送する."""
+        config = self._gen_config(system, image, max_output_tokens)
+        attempts = len(_SERVER_RETRY_DELAYS) + 1
+        for attempt in range(1, attempts + 1):
+            self._requests += 1
+            try:
+                return self.client.models.generate_content(model=self.model, contents=contents, config=config)
+            except errors.ClientError as e:
+                if getattr(e, "code", None) == 429:
+                    raise RateLimitError("Geminiのレート上限に達しました。しばらく待ってから再送してください") from e
+                if getattr(e, "code", None) == 400:
+                    raise
+                raise LLMError(f"Gemini APIエラー: {e}") from e
+            except errors.ServerError as e:
+                code = getattr(e, "code", None)
+                if code not in _SERVER_BUSY_CODES:
+                    raise LLMError(f"Gemini APIエラー: {e}") from e
+                if attempt == attempts:
+                    logger.warning("Gemini のサーバーエラーが続きました（%d回送信）: %s", attempts, e)
+                    raise ServerBusyError(
+                        f"Gemini のサーバーが混み合っていて応答できませんでした（エラー {code}、{attempts}回送信）。"
+                        "Google 側の一時的な混雑です。少し待ってから再送するか、設定で別のモデルを選んでください。",
+                        requests=self._requests,
+                    ) from e
+                delay = _SERVER_RETRY_DELAYS[attempt - 1]
+                logger.warning("Gemini のサーバーが混み合っています（エラー %s）。%.0f 秒後に再送します（%d/%d）",
+                               code, delay, attempt, attempts - 1)
+                _sleep(delay)
+            except errors.APIError as e:
+                raise LLMError(f"Gemini APIエラー: {e}") from e
