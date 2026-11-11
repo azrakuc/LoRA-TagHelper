@@ -320,6 +320,13 @@ class HistoryView(QWidget):
         )
         if answer == QMessageBox.Yes:
             self.restore_requested.emit(self.current_project_path, str(backup_path))
+            # 復元の前の状態が新しい復元ポイントとして増えるので、表示を更新する
+            # （別のプロジェクトの復元では、開いているデータセットの変更通知は出ない）
+            self.refresh_history()
+
+    def apply_dataset_change(self, change):
+        """データセットの変更を表示に反映する（削除の記録・復元ポイントが増えている場合がある）。"""
+        self.refresh_history()
 
     def _refresh_project_details(self):
         if self.current_project_path:

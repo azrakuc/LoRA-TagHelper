@@ -518,7 +518,8 @@ core/                    Logic with no Qt dependency
     settings.py          AISettings, API keys, migration of old settings
     llm/                 gemini / openai_compat / usage (usage tracking and cache)
 ui/                      PySide6 screens
-  main_window.py         Tab layout, menus, save and load flow, waiting on exit
+  main_window.py         Tab layout, menus, save and load flow, change notifications, waiting on exit
+  dataset_events.py      Notifies each tab of dataset changes (DatasetEvents)
   views/                 One view per tab (including ai_assist_view.py and ai_assist_settings.py)
   widgets/               Thumbnail grid, dictionary editor, candidate panel, autocomplete fields
   workers.py             Shared background-task helpers (FunctionWorker / start_worker)
@@ -530,6 +531,11 @@ tests/                   unittest
 
 **Conventions:**
 - Keep `core/` free of Qt dependencies.
+- **Views are refreshed through notifications** (`ui/dataset_events.py`).
+  - After changing data, announce the kind of change, for example `events.notify(Change.TAGS, source=view)`. The kinds are `TAGS` (tags changed), `LOADED` (load or restore), `SAVED` (saved) and `DICTIONARY` (dictionary or category settings changed).
+  - Each tab updates itself in `apply_dataset_change(change)`. MainWindow never calls a tab's refresh methods directly.
+  - The visible tab gets the change immediately; a hidden tab gets all pending changes once, when it is shown.
+  - A new tab implements `apply_dataset_change` and is registered with `events.register()`.
 - Run heavy work on a background thread with `start_worker`.
   - Connect worker signals to **bound methods** of a QObject. A lambda or plain function connected there runs on the worker thread.
 

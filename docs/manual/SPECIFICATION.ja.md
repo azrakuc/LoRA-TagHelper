@@ -514,7 +514,8 @@ core/                    Qt に依存しない処理
     settings.py          AISettings、APIキー、旧設定の移行
     llm/                 gemini / openai_compat / usage（使用量・キャッシュ）
 ui/                      PySide6 の画面
-  main_window.py         タブの構成、メニュー、保存・読み込みの処理の流れ、終了時の待機
+  main_window.py         タブの構成、メニュー、保存・読み込みの処理の流れ、変更の通知、終了時の待機
+  dataset_events.py      データセットの変更を各タブに知らせる仕組み（DatasetEvents）
   views/                 各タブの画面（ai_assist_view.py、ai_assist_settings.py を含む）
   widgets/               サムネイル一覧、辞書エディタ、候補パネル、オートコンプリート欄
   workers.py             バックグラウンド処理の共通部品（FunctionWorker / start_worker）
@@ -526,6 +527,11 @@ tests/                   unittest
 
 **実装上の決まり:**
 - `core/` は Qt に依存させません。
+- **画面の更新は通知で行います**（`ui/dataset_events.py`）。
+  - データを変えたら、`events.notify(Change.TAGS, source=画面)` のように変更の種類を通知します。種類は `TAGS`（タグの変更）、`LOADED`（読み込み・復元）、`SAVED`（保存）、`DICTIONARY`（辞書・分類の設定の変更）です。
+  - 各タブは `apply_dataset_change(change)` で自分の表示を更新します。MainWindow は各タブの更新メソッドを直接呼びません。
+  - 表示中のタブにはすぐに届き、表示していないタブには、表示されたときにまとめて1回だけ届きます。
+  - 新しいタブを作るときは、`apply_dataset_change` を実装して `events.register()` で登録します。
 - 重い処理は `start_worker` で別スレッドで実行します。
   - ワーカーのシグナルには、QObject の**バウンドメソッド**をつないでください。ラムダや関数をつなぐと、その処理がワーカー側のスレッドで動いてしまいます。
 

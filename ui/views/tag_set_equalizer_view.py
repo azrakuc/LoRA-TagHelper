@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.undo_stack import UndoStack
+from ui.dataset_events import Change
 from core.config_manager import ConfigManager
 from core.dataset import DatasetModel, ImageItem
 from core.default_tag_dict import DEFAULT_TAG_GROUPS
@@ -215,9 +216,21 @@ class TagSetEqualizerView(QWidget):
                     if marked else str(path or "")
                 )
 
-    def clear_paste_markers(self):
-        self._pasted_target_paths.clear()
-        self._apply_pasted_markers(self.table_targets)
+    def apply_dataset_change(self, change):
+        """データセットの変更を表示に反映する（ui.dataset_events から呼ばれる）。
+
+        読み込み・保存・Undo などのあとは、コピー中のタグセットと貼り付け印を解除する。
+        ただし、保存に失敗した画像があるときは、貼り付け印を残す（どこに貼ったか分かるように）。
+        """
+        if change.only_tags_from(self):
+            return  # 自分の貼り付けは、その場で表示を更新済み（貼り付け印などを保つ）
+        clear_copy = change.clear_copy or change.has(Change.LOADED) or change.has(Change.SAVED)
+        keep_markers = change.has(Change.SAVED) and not change.all_saved and not change.has(Change.LOADED)
+        markers = set(self._pasted_target_paths) if keep_markers else set()
+        self.refresh_items(clear_copy=clear_copy)
+        if markers:
+            self._pasted_target_paths.update(markers & set(self._items_by_path))
+            self._apply_pasted_markers(self.table_targets)
 
 
     @staticmethod

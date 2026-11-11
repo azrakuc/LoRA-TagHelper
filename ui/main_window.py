@@ -14,6 +14,7 @@ from core.config_manager import ConfigManager
 from core.history_manager import HistoryManager
 from core.backup_manager import BackupManager, PHASE_BACKUP
 from core.undo_stack import UndoStack
+from ui.dataset_events import Change, DatasetEvents
 from core.tag_suggester import TagSuggester
 from ui.views.tag_set_equalizer_view import TagSetEqualizerView
 from ui.views.tag_cleansing_view import TagCleansingView
@@ -62,7 +63,6 @@ class MainWindow(QMainWindow):
         self.history_mgr = HistoryManager()
         self.backup_mgr = BackupManager()
         self.undo_stack = UndoStack()
-        self._history_needs_refresh = True
         self._save_thread = None
         self._save_worker = None
         self._save_progress_dialog = None
@@ -93,10 +93,11 @@ class MainWindow(QMainWindow):
             self.dataset, self.cleaner, self.undo_stack, self.history_mgr, parent=self
         )
         self.tag_check_view.txt_add_tag.set_suggester(self.tag_suggester)
-        self.tag_check_view.data_changed.connect(self._on_data_changed)
+        self.tag_check_view.data_changed.connect(self._on_tag_check_data_changed)
 
         self.preview_view = PreviewView(self.dataset, self.undo_stack, self.config_mgr, parent=self)
-        self.preview_view.save_completed.connect(self._on_save_completed)
+        self.preview_view.data_changed.connect(self._on_preview_data_changed)
+        self.preview_view.dictionary_saved.connect(self._on_preview_dictionary_saved)
         self.preview_view.save_requested.connect(self._request_save)
 
         self.tag_set_equalizer_view = TagSetEqualizerView(
@@ -141,6 +142,12 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.tag_cleansing_view, "🧹 6. タグクレンジング")
         self.tabs.addTab(self.settings_view, "⚙️ 7. 設定")
 
+        # データセットの変更通知（Issue #3）。表示中のタブはすぐ、それ以外は表示されたときに更新する
+        self.events = DatasetEvents(is_active=lambda view: self.tabs.currentWidget() is view, parent=self)
+        for view in (self.tag_check_view, self.preview_view, self.tag_set_equalizer_view,
+                     self.history_view, self.tag_cleansing_view):
+            self.events.register(view)
+        self.events.changed.connect(self._on_dataset_event)
         self.tabs.currentChanged.connect(self._on_tab_changed)
 
         main_layout.addWidget(self.tabs)
@@ -212,27 +219,8 @@ class MainWindow(QMainWindow):
             self.cleaner.always_removed_count = 0
         self.cleaner.update_summaries(self.config_mgr.effective_check_tags())
 
-    def _refresh_dataset_views(
-        self,
-        *,
-        reset_preview: bool = False,
-        clear_equalizer_copy: bool = False,
-        refresh_equalizer: bool = True,
-    ):
-        """データセットの内容が変わった後に、タグを表示する全タブを更新する。
-
-        reset_preview: 別データセットの読み込み時など、プレビューのソート状態も破棄する。
-        clear_equalizer_copy: タグコピペタブのコピー中タグセットと貼り付け印も解除する。
-        refresh_equalizer: タグコピペタブ自身が発信元の場合は False（表示中の状態を保つ）。
-        """
-        self.tag_check_view.refresh_views()
-        if reset_preview:
-            self.preview_view.reset_for_dataset()
-        else:
-            self.preview_view.refresh_preview()
-        if refresh_equalizer:
-            self.tag_set_equalizer_view.refresh_items(clear_copy=clear_equalizer_copy)
-        self.tag_cleansing_view.refresh()
+    def _on_dataset_event(self, change):
+        """どの変更のあとも、ステータスバー（未保存の件数・Undo の有無）を更新する。"""
         self._update_status_bar()
 
     def _on_folder_loaded(self, folder_path: str):
@@ -240,10 +228,8 @@ class MainWindow(QMainWindow):
         self.cleaner.tag_summaries.clear()
         self.cleaner.always_removed_count = 0
         self.cleaner.strip_weighted_tags()
-        self._refresh_dataset_views(reset_preview=True, clear_equalizer_copy=True)
         self.history_mgr.register_project(folder_path)
-        self._refresh_history_view()
-        self._update_status_bar()
+        self.events.notify(Change.LOADED, clear_copy=True)
         if self.dataset_view.last_empty_txt_backup_path:
             self.status_bar.showMessage(
                 f"空txt作成前のバックアップを作成しました: "
@@ -266,27 +252,22 @@ class MainWindow(QMainWindow):
                 self.config_mgr.check_before_delete_tags
             )
 
-        # 画面更新 & 確認画面へタブ遷移
-        # タグ整理タブ以外（タグソート・タグコピペ）はタブ切替時に更新されるため、ここでは
-        # 切替時に再集計されないタグクレンジングだけ追加で更新する。
-        self.tag_check_view.refresh_views()
-        self.tag_cleansing_view.refresh()
+        # 変更を通知してから確認画面へ移る（タグ整理タブは表示されたときに更新される）
+        self.events.notify(Change.TAGS)
         self.tabs.setCurrentWidget(self.tag_check_view)
-        self._update_status_bar()
 
         msg = f"自動整理が完了しました。\n・問答無用削除タグ: 計 {self.cleaner.always_removed_count} 件削除\n"
         msg += f"・要チェックタグ: {len(self.cleaner.tag_summaries)} 種類を検出"
         self.status_bar.showMessage(msg.replace("\n", " "), 6000)
 
-    def _on_data_changed(self):
-        self._history_needs_refresh = True
-        self._update_status_bar()
+    def _on_tag_check_data_changed(self):
+        self.events.notify(Change.TAGS, source=self.tag_check_view)
 
-    def _on_save_completed(self):
-        self.tag_check_view.refresh_views()
-        self.tag_set_equalizer_view.refresh_items()
-        self._refresh_history_view()
-        self._update_status_bar()
+    def _on_preview_data_changed(self):
+        self.events.notify(Change.TAGS, source=self.preview_view)
+
+    def _on_preview_dictionary_saved(self):
+        self.events.notify(Change.DICTIONARY, source=self.preview_view)
 
     def _request_save(self):
         if self._save_thread is not None:
@@ -366,29 +347,23 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "保存完了 (一部失敗)", message)
         else:
             QMessageBox.information(self, "保存完了", message)
-        if result.fail_count == 0:
-            self.tag_set_equalizer_view.clear_paste_markers()
-        self.preview_view.mark_saved()
+        # 保存に失敗した画像があれば、タグコピペの貼り付け印は残す
+        self.events.notify(Change.SAVED, clear_copy=True, all_saved=result.fail_count == 0)
 
     def _clear_save_worker(self):
         self._save_thread = None
         self._save_worker = None
 
-    def _refresh_history_view(self):
-        self.history_view.refresh_history()
-        self._history_needs_refresh = False
-
     def _on_equalizer_data_changed(self, changed_count: int, skipped_count: int):
         if changed_count:
             # 発信元のタグコピペタブは自身で表示を更新済み（貼り付け印などを保つ）
-            self._refresh_dataset_views(refresh_equalizer=False)
+            self.events.notify(Change.TAGS, source=self.tag_set_equalizer_view)
         else:
             self._update_status_bar()
 
     def _on_cleansing_data_changed(self):
-        self._history_needs_refresh = True
         self._rebuild_check_summaries()
-        self._refresh_dataset_views(clear_equalizer_copy=False)
+        self.events.notify(Change.TAGS, source=self.tag_cleansing_view)
 
     def _launch_external_editor(self):
         if not self.dataset.folder_path or not self.dataset.folder_path.is_dir():
@@ -449,7 +424,7 @@ class MainWindow(QMainWindow):
         self.dataset.load(str(folder), create_missing_txt=True)
         self.cleaner.tag_summaries.clear()
         self._rebuild_check_summaries(reset_removed_count=True)
-        self._refresh_dataset_views(reset_preview=True, clear_equalizer_copy=True)
+        self.events.notify(Change.LOADED, clear_copy=True)
         message = f"ディスクから最新のキャプションを {len(self.dataset.items)} 枚分読み込みました。"
         if self.dataset.created_txt_count:
             message += f" 空txtを {self.dataset.created_txt_count} 件作成しました。"
@@ -494,9 +469,8 @@ class MainWindow(QMainWindow):
 
         if is_active_project:
             self._rebuild_check_summaries(reset_removed_count=True)
-            self._refresh_dataset_views(clear_equalizer_copy=True)
+            self.events.notify(Change.LOADED, clear_copy=True)
 
-        self._refresh_history_view()
         message = f"復元したtxt: {success_count}件"
         if fail_count:
             message += f"\n失敗: {fail_count}件"
@@ -512,14 +486,13 @@ class MainWindow(QMainWindow):
         self.tag_set_equalizer_view.set_suggester(self.tag_suggester)
         self.tag_cleansing_view.set_suggester(self.tag_suggester)
         self.settings_view.set_suggester(self.tag_suggester)
-        self.preview_view.refresh_category_order()
         self.tag_set_equalizer_view.btn_open_external_editor.setEnabled(
             bool(self.config_mgr.external_editor_path)
         )
-        # AIタグ補完: 接続設定・カテゴリ（辞書・問答無用タグ）・タグ辞書CSVの変更を反映
+        # AIタグ補完の接続設定・タグ辞書CSVを読み直す。カテゴリ（辞書・カテゴリ順・問答無用タグ）は
+        # 辞書変更の通知で、各タブ（AIタグ補完を含む）が作り直す
         self.ai_service.reload_settings()
-        self._notify_ai_categories_changed()
-        self.tag_cleansing_view.refresh()
+        self.events.notify(Change.DICTIONARY, source=self.settings_view)
         self.status_bar.showMessage("設定を保存しました。", 3000)
 
     def _on_settings_dictionary_updated(self, dictionary_path: str):
@@ -531,35 +504,16 @@ class MainWindow(QMainWindow):
                 return
         except OSError:
             return
-        self._on_cleansing_dictionary_saved()
-
-    def _notify_ai_categories_changed(self):
-        if self.tag_cleansing_view.ai_view is not None:
-            self.tag_cleansing_view.ai_view.settings_changed()
-        else:
-            self.ai_service.refresh_categories()
+        self.events.notify(Change.DICTIONARY, source=self.settings_view)
+        self.status_bar.showMessage("タグ辞書を更新しました。", 4000)
 
     def _on_cleansing_dictionary_saved(self):
-        self._notify_ai_categories_changed()
-        self.preview_view.refresh_category_order()
-        self.preview_view.refresh_preview()
-        self.tag_set_equalizer_view.refresh_items(clear_copy=False)
-        self.tag_cleansing_view.refresh()
+        self.events.notify(Change.DICTIONARY, source=self.tag_cleansing_view)
         self.status_bar.showMessage("タグ辞書を更新しました。", 4000)
 
     def _on_tab_changed(self, index: int):
-        view = self.tabs.widget(index)
-        if view is self.tag_check_view:
-            self.tag_check_view.refresh_views()
-        elif view is self.preview_view:
-            self.preview_view.refresh_preview()
-        elif view is self.tag_set_equalizer_view:
-            self.tag_set_equalizer_view.refresh_items(clear_copy=False)
-        elif view is self.history_view:
-            if self._history_needs_refresh:
-                self._refresh_history_view()
-        elif view is self.tag_cleansing_view:
-            self.tag_cleansing_view.activate()
+        # 表示されたタブに、表示していない間の変更をまとめて反映する
+        self.events.activate(self.tabs.widget(index))
         self._update_status_bar()
 
     def _undo(self):
@@ -571,7 +525,7 @@ class MainWindow(QMainWindow):
         success = self.undo_stack.undo(self.dataset)
         if success:
             self._rebuild_check_summaries()
-            self._refresh_dataset_views(clear_equalizer_copy=True)
+            self.events.notify(Change.TAGS, clear_copy=True)
             self.status_bar.showMessage("直前の変更を元に戻しました (Undo)。", 4000)
 
     def _deduplicate_all(self):
@@ -582,7 +536,7 @@ class MainWindow(QMainWindow):
         with self.undo_stack.record(self.dataset):
             count = self.cleaner.deduplicate_dataset_tags()
         # タグコピペタブはタグ数表示を更新する（コピー中のタグセットは保持）
-        self._refresh_dataset_views(clear_equalizer_copy=False)
+        self.events.notify(Change.TAGS)
         QMessageBox.information(self, "重複タグ整理", f"全画像から合計 {count} 個の重複タグを整理しました。")
 
     def _restore_backup_dialog(self):
@@ -622,7 +576,7 @@ class MainWindow(QMainWindow):
                     self.config_mgr.check_before_delete_tags
                 )
                 # ディスク上の状態に戻したため、削除履歴タブからの復元と同じくコピー状態も解除する
-                self._refresh_dataset_views(clear_equalizer_copy=True)
+                self.events.notify(Change.LOADED, clear_copy=True)
                 QMessageBox.information(
                     self,
                     "復元完了",

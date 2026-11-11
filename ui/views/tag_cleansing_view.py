@@ -22,6 +22,7 @@ from core.default_tag_dict import DEFAULT_GROUP_ORDER
 from core.tag_sorter import TagSorter
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
 from ui.thumbnails import ThumbnailIconCache, is_grayscale16
+from ui.dataset_events import Change
 from ui.widgets.thumbnail_grid import ThumbnailGrid
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from ui.views.image_detail_view import ImageDetailDialog
@@ -296,7 +297,7 @@ class TagCleansingView(QWidget):
         dialog.exec()
 
     def _on_comparison_dictionary_saved(self):
-        self.refresh()
+        # 表示の更新は、辞書変更の通知（apply_dataset_change）でこの画面を含めて行う
         self.dictionary_saved.emit()
 
     def _open_image_detail(self, item):
@@ -793,7 +794,7 @@ class TagCleansingView(QWidget):
         if not entry or not self.config_mgr.tag_dictionary_available:
             return
         dialog = DictionaryEditorDialog(self.config_mgr.tag_dictionary_path, [entry["tag"]], self)
-        dialog.dictionary_saved.connect(self.refresh)
+        dialog.dictionary_saved.connect(self._on_comparison_dictionary_saved)
         dialog.exec()
 
     def _finish_finding_edit(self, count, action):
@@ -817,6 +818,16 @@ class TagCleansingView(QWidget):
             entry.setData(Qt.UserRole, item)
             entry.setIcon(self._image_icon_cache.icon(item.image_path))
             widget.addItem(entry)
+
+    def apply_dataset_change(self, change):
+        """データセットの変更を表示に反映する（ui.dataset_events から呼ばれる）。"""
+        if change.has(Change.DICTIONARY):
+            # AIタグ補完のカテゴリ（辞書・カテゴリ順・問答無用タグ）を作り直す
+            if self.ai_view is not None:
+                self.ai_view.settings_changed()
+            elif self.ai_service is not None:
+                self.ai_service.refresh_categories()
+        self.refresh()
 
     def refresh(self):
         self._findings_dirty = True

@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 
 from core.dataset import DatasetModel, ImageItem
 from core.undo_stack import UndoStack
+from ui.dataset_events import Change
 from core.config_manager import ConfigManager
 from core.default_tag_dict import DEFAULT_GROUP_ORDER
 from core.tag_dictionary import build_category_labels, build_group_order, normalize_tag
@@ -21,7 +22,8 @@ from ui.style import LABEL_HINT, LABEL_SUBTITLE, set_label_role
 
 
 class PreviewView(QWidget):
-    save_completed = Signal()
+    data_changed = Signal()  # 整列でタグが変わった
+    dictionary_saved = Signal()  # 辞書エディタで分類を保存した
     save_requested = Signal()
 
     def __init__(
@@ -341,10 +343,18 @@ class PreviewView(QWidget):
             self._show_image_preview(None)
             self.browser_diff.setHtml("<p style='color: #a1a1aa;'>画像フォルダーを読み込んでください。</p>")
 
-    def reset_for_dataset(self):
-        """Drop per-dataset sort state and render the newly loaded dataset."""
-        self._sort_source_tags.clear()
-        self._last_sorted_tags.clear()
+    def apply_dataset_change(self, change):
+        """データセットの変更を表示に反映する（ui.dataset_events から呼ばれる）。"""
+        if change.only_tags_from(self):
+            return  # 自分の整列は、その場で表示を更新済み
+        if change.kinds == Change.DICTIONARY and change.source is self:
+            return  # 自分の辞書エディタでの保存は、その場で反映済み
+        if change.has(Change.LOADED) or change.has(Change.SAVED):
+            # 読み込み・保存で元の状態が変わったので、整列の基準を捨てる
+            self._sort_source_tags.clear()
+            self._last_sorted_tags.clear()
+        if change.has(Change.DICTIONARY):
+            self.refresh_category_order()
         self.refresh_preview()
 
     def _on_file_selected(self):
@@ -490,6 +500,7 @@ class PreviewView(QWidget):
                     self.list_category_order.setCurrentRow(row)
                     break
         self._refresh_current_diff()
+        self.dictionary_saved.emit()
 
     def _show_image_preview(self, item: Optional[ImageItem]):
         if item is None:
@@ -517,12 +528,6 @@ class PreviewView(QWidget):
     def _on_save_clicked(self):
         """確定して保存 (要件15, 16)"""
         self.save_requested.emit()
-
-    def mark_saved(self):
-        self._sort_source_tags.clear()
-        self._last_sorted_tags.clear()
-        self.refresh_preview()
-        self.save_completed.emit()
 
     def _on_auto_sort_clicked(self):
         """指定されたルールでデータセット内の全画像のタグを自動整列 (オートソート)"""
@@ -576,6 +581,7 @@ class PreviewView(QWidget):
 
         self.refresh_preview()
         if modified_count > 0:
+            self.data_changed.emit()
             QMessageBox.information(
                 self,
                 "オートソート完了",

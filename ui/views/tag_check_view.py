@@ -212,6 +212,12 @@ class TagCheckView(QWidget):
 
         main_layout.addWidget(splitter)
 
+    def apply_dataset_change(self, change):
+        """データセットの変更を表示に反映する（ui.dataset_events から呼ばれる）。"""
+        if change.only_tags_from(self):
+            return  # 自分の操作は、その場で表示を更新済み
+        self.refresh_views()
+
     def refresh_views(self):
         """タグテーブルとグリッドの表示を最新データに更新"""
         summaries = self.cleaner.get_summaries()
