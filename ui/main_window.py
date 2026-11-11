@@ -5,25 +5,22 @@ from PySide6.QtCore import Qt, QEventLoop, QProcess
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QTabWidget,
-    QMessageBox, QStatusBar, QFileDialog, QInputDialog, QProgressDialog
+    QMessageBox, QStatusBar, QFileDialog,
 )
 
 from core.dataset import DatasetModel
 from core.tag_cleaner import TagCleaner
 from core.config_manager import ConfigManager
 from core.history_manager import HistoryManager
-from core.backup_manager import BackupManager, PHASE_BACKUP
+from core.backup_manager import BackupManager
 from core.undo_stack import UndoStack
 from ui.dataset_events import Change, DatasetEvents
 from core.tag_suggester import TagSuggester
 from ui.views.tag_set_equalizer_view import TagSetEqualizerView
 from ui.views.tag_cleansing_view import TagCleansingView
-from ui.dialogs import (
-    confirm_with_unsaved_changes,
-    inform_dataset_not_loaded,
-    warn_failed_txt_creations,
-)
-from ui.workers import FunctionWorker, finished_thread_is_current, start_worker
+from ui.dialogs import confirm_with_unsaved_changes, inform_dataset_not_loaded
+from ui.restore_controller import RestoreController
+from ui.save_controller import SaveController
 from core.ai_assist import AIAssistService, migrate_legacy_settings
 
 from ui.views import (
@@ -33,11 +30,6 @@ from ui.views import (
     HistoryView,
     SettingsView
 )
-
-
-def _save_dataset(report_progress, backup_manager, dataset):
-    """Worker-thread body of the txt save."""
-    return backup_manager.save_changes(dataset, progress_callback=report_progress)
 
 
 class MainWindow(QMainWindow):
@@ -63,10 +55,6 @@ class MainWindow(QMainWindow):
         self.history_mgr = HistoryManager()
         self.backup_mgr = BackupManager()
         self.undo_stack = UndoStack()
-        self._save_thread = None
-        self._save_worker = None
-        self._save_progress_dialog = None
-        self._save_backup_count = 0
 
         self._init_ui()
         self._init_menubar()
@@ -148,6 +136,12 @@ class MainWindow(QMainWindow):
                      self.history_view, self.tag_cleansing_view):
             self.events.register(view)
         self.events.changed.connect(self._on_dataset_event)
+        self.save_controller = SaveController(self, self.dataset, self.backup_mgr, self.events, self.tabs)
+        self.restore_controller = RestoreController(
+            self, self.dataset, self.cleaner, self.config_mgr, self.backup_mgr, self.undo_stack, self.events,
+            rebuild_check_summaries=self._rebuild_check_summaries,
+            show_status=lambda message, msec: self.status_bar.showMessage(message, msec),
+        )
         self.tabs.currentChanged.connect(self._on_tab_changed)
 
         main_layout.addWidget(self.tabs)
@@ -269,92 +263,22 @@ class MainWindow(QMainWindow):
     def _on_preview_dictionary_saved(self):
         self.events.notify(Change.DICTIONARY, source=self.preview_view)
 
+    # ---------------- 保存・復元（ui/save_controller.py・ui/restore_controller.py） ----------------
+
     def _request_save(self):
-        if self._save_thread is not None:
-            return
-        modified_count = self.dataset.total_modified
-        if not modified_count:
-            QMessageBox.information(self, "保存対象なし", "変更されたキャプションはありません。")
-            return
+        self.save_controller.request_save()
 
-        confirm = QMessageBox.question(
-            self,
-            "txt保存の確認",
-            f"変更された {modified_count} 件の txt ファイルを保存します。\n"
-            "保存前に、既存の txt をバックアップします。\n\n"
-            "保存を実行してよろしいですか？",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.Yes,
-        )
-        if confirm != QMessageBox.Yes:
-            return
+    def _reload_dataset_from_disk(self):
+        self.restore_controller.reload_dataset_from_disk()
 
-        backup_count = sum(
-            item.has_txt and item.txt_path.exists() for item in self.dataset.items
-        )
-        self._save_backup_count = backup_count
-        total_steps = max(1, backup_count + modified_count)
-        progress = QProgressDialog("保存準備中…", "", 0, total_steps, self)
-        progress.setWindowTitle("txt保存中")
-        progress.setCancelButton(None)
-        progress.setMinimumDuration(0)
-        progress.setAutoClose(False)
-        progress.setAutoReset(False)
-        progress.setWindowModality(Qt.WindowModal)
-        progress.show()
-        self.tabs.setEnabled(False)
-        self._save_progress_dialog = progress
+    def _restore_from_backup(self, backup_dir: Path, dataset: DatasetModel):
+        return self.restore_controller.restore_from_backup(backup_dir, dataset)
 
-        self._save_worker = FunctionWorker(_save_dataset, self.backup_mgr, self.dataset)
-        self._save_thread = start_worker(
-            self,
-            self._save_worker,
-            on_finished=self._finish_save,
-            on_progress=self._update_save_progress,
-            on_thread_finished=self._clear_save_worker,
-        )
+    def _on_history_restore_requested(self, folder_path: str, backup_path: str):
+        self.restore_controller.restore_from_history(folder_path, backup_path)
 
-    def _update_save_progress(self, phase: str, current: int, phase_total: int):
-        progress = self._save_progress_dialog
-        if progress is None:
-            return
-        done = current if phase == PHASE_BACKUP else self._save_backup_count + current
-        progress.setLabelText(f"{phase}中… {current} / {phase_total}")
-        progress.setValue(min(done, progress.maximum()))
-
-    def _finish_save(self, result, error: str):
-        progress = self._save_progress_dialog
-        if progress:
-            progress.setValue(progress.maximum())
-            progress.close()
-        self._save_progress_dialog = None
-        self.tabs.setEnabled(True)
-        if error:
-            QMessageBox.critical(self, "保存エラー", f"txtの保存中にエラーが発生しました:\n{error}")
-            return
-
-        message = (
-            f"保存が完了しました。\n\n・成功: {result.success_count} 件\n"
-            f"・失敗: {result.fail_count} 件\n"
-        )
-        if result.backup_path:
-            message += f"\nバックアップ先:\n{result.backup_path}"
-        if result.fail_count:
-            details = "\n".join(
-                f"{filename}: {reason}" for filename, reason in result.failed_files[:5]
-            )
-            message += f"\n\n失敗詳細:\n{details}"
-            QMessageBox.warning(self, "保存完了 (一部失敗)", message)
-        else:
-            QMessageBox.information(self, "保存完了", message)
-        # 保存に失敗した画像があれば、タグコピペの貼り付け印は残す
-        self.events.notify(Change.SAVED, clear_copy=True, all_saved=result.fail_count == 0)
-
-    def _clear_save_worker(self):
-        if not finished_thread_is_current(self, self._save_thread):
-            return  # 前の保存の後片付けが、次の保存の開始後に届いた場合は消さない
-        self._save_thread = None
-        self._save_worker = None
+    def _restore_backup_dialog(self):
+        self.restore_controller.restore_backup_dialog()
 
     def _on_equalizer_data_changed(self, changed_count: int, skipped_count: int):
         if changed_count:
@@ -396,88 +320,6 @@ class MainWindow(QMainWindow):
                 self, "起動エラー",
                 f"外部エディタを起動できませんでした。\n{editor_path}",
             )
-
-    def _reload_dataset_from_disk(self):
-        folder = self.dataset.folder_path
-        if not folder or not folder.is_dir():
-            inform_dataset_not_loaded(self)
-            return
-
-        dirty_count = self.dataset.total_modified
-        if dirty_count and not confirm_with_unsaved_changes(
-            self, "未保存の変更を破棄しますか？", dirty_count,
-            "再読み込みすると、これらの変更を破棄してディスク上の最新ファイルを読み込みます。\n"
-            "続行しますか？",
-        ):
-            return
-
-        try:
-            creation_backup = self.backup_mgr.create_backup_before_empty_txt_creation(folder)
-        except OSError as error:
-            QMessageBox.critical(
-                self,
-                "txtバックアップエラー",
-                "既存txtのバックアップに失敗したため、再読み込みを中止しました。\n\n"
-                f"{error}",
-            )
-            return
-
-        self.undo_stack.clear()
-        self.dataset.load(str(folder), create_missing_txt=True)
-        self.cleaner.tag_summaries.clear()
-        self._rebuild_check_summaries(reset_removed_count=True)
-        self.events.notify(Change.LOADED, clear_copy=True)
-        message = f"ディスクから最新のキャプションを {len(self.dataset.items)} 枚分読み込みました。"
-        if self.dataset.created_txt_count:
-            message += f" 空txtを {self.dataset.created_txt_count} 件作成しました。"
-        if creation_backup:
-            message += f" 作成前バックアップ: {creation_backup.name}"
-        self.status_bar.showMessage(message, 5000)
-        if self.dataset.failed_txt_creations:
-            warn_failed_txt_creations(self, self.dataset.failed_txt_creations)
-
-    def _restore_from_backup(self, backup_dir: Path, dataset: DatasetModel):
-        """バックアップから txt を戻す。開いているデータセットを読み込み直したときは Undo 履歴を消す。
-
-        restore_from_backup は、復元したときだけ dataset.load() で items を作り直す
-        （バックアップが不正なときは何もしない）。別のプロジェクトの復元では、
-        開いているデータセットの Undo 履歴は残す。
-        """
-        items_before = dataset.items
-        result = self.backup_mgr.restore_from_backup(backup_dir, dataset)
-        if dataset is self.dataset and dataset.items is not items_before:
-            self.undo_stack.clear()
-        return result
-
-    def _on_history_restore_requested(self, folder_path: str, backup_path: str):
-        project_path = Path(folder_path)
-        if not project_path.is_dir():
-            QMessageBox.warning(self, "プロジェクトが見つかりません", f"フォルダーが存在しません:\n{project_path}")
-            return
-
-        is_active_project = bool(
-            self.dataset.folder_path
-            and self.dataset.folder_path.resolve() == project_path.resolve()
-        )
-        target_dataset = self.dataset if is_active_project else DatasetModel(str(project_path))
-        success_count, fail_count = self._restore_from_backup(Path(backup_path), target_dataset)
-        if success_count == 0 and fail_count:
-            QMessageBox.critical(
-                self,
-                "復元できませんでした",
-                "選択した復元ポイントを読み込めません。内容と対象プロジェクトを確認してください。",
-            )
-            return
-
-        if is_active_project:
-            self._rebuild_check_summaries(reset_removed_count=True)
-            self.events.notify(Change.LOADED, clear_copy=True)
-
-        message = f"復元したtxt: {success_count}件"
-        if fail_count:
-            message += f"\n失敗: {fail_count}件"
-        message += "\n復元直前の状態も新しい復元ポイントとして保存しました。"
-        QMessageBox.information(self, "復元完了", message)
 
     def _on_settings_saved(self):
         self.tag_suggester = TagSuggester(
@@ -541,50 +383,6 @@ class MainWindow(QMainWindow):
         self.events.notify(Change.TAGS)
         QMessageBox.information(self, "重複タグ整理", f"全画像から合計 {count} 個の重複タグを整理しました。")
 
-    def _restore_backup_dialog(self):
-        """要件16: バックアップから復元ダイアログ"""
-        if not self.dataset.folder_path:
-            QMessageBox.information(self, "情報", "まずデータセットフォルダを開いてください。")
-            return
-
-        backups = self.backup_mgr.list_backups(self.dataset.folder_path)
-        if not backups:
-            QMessageBox.information(self, "バックアップなし", "このフォルダには保存されたバックアップ履歴がありません。")
-            return
-
-        items = [p.name for p in backups]
-        choice, ok = QInputDialog.getItem(
-            self,
-            "バックアップから復元",
-            "復元するタイムスタンプを選択してください:\n(選択したバックアップ時点のtxtファイルに復元されます)",
-            items,
-            0,
-            False
-        )
-        if ok and choice:
-            target_backup = next(p for p in backups if p.name == choice)
-            confirm = QMessageBox.warning(
-                self,
-                "復元の確認",
-                f"バックアップ「{choice}」から元のキャプションを復元しますか？\n"
-                "現在の変更内容は上書きされます。",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No
-            )
-            if confirm == QMessageBox.Yes:
-                succ, fail = self._restore_from_backup(target_backup, self.dataset)
-                self.cleaner.auto_clean(
-                    self.config_mgr.always_delete_tags,
-                    self.config_mgr.check_before_delete_tags
-                )
-                # ディスク上の状態に戻したため、削除履歴タブからの復元と同じくコピー状態も解除する
-                self.events.notify(Change.LOADED, clear_copy=True)
-                QMessageBox.information(
-                    self,
-                    "復元完了",
-                    f"バックアップから復元しました。\n・復元成功: {succ} 件\n・失敗: {fail} 件"
-                )
-
     def _update_status_bar(self):
         total = self.dataset.total_images
         with_txt = self.dataset.total_with_txt
@@ -599,7 +397,7 @@ class MainWindow(QMainWindow):
     def _background_work_running(self) -> bool:
         ai_view = self.tag_cleansing_view.ai_view
         return (
-            self._save_thread is not None
+            self.save_controller.running
             or self.dataset_view._load_thread is not None
             or (ai_view is not None and ai_view.has_running_work())
         )
