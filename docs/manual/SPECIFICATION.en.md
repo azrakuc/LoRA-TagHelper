@@ -2,7 +2,7 @@
 
 English | [日本語](SPECIFICATION.ja.md)
 
-This document brings together the README and the current behavior of the implementation, as of commit `4105563`. For step-by-step instructions, see the [user manual](USER_MANUAL.en.md). Development progress and working rules are in the [development status](../DEVELOPMENT_STATUS.md) page (Japanese).
+This document brings together the README and the current behavior of the implementation, as of commit `5b7bb96`. For step-by-step instructions, see the [user manual](USER_MANUAL.en.md). Development progress and working rules are in the [development status](../DEVELOPMENT_STATUS.md) page (Japanese).
 
 Labels in quotes, such as "Delete from all matching images", are translations of the Japanese UI labels. The app's UI is in Japanese.
 
@@ -360,7 +360,7 @@ Without a CSV, only the built-in basic tags are suggested.
 
 ### 6.2 Settings file (config.json)
 
-At startup the file is merged over the defaults. `ui_settings` is merged one level deep, so missing keys take their defaults. If the file is broken, the app starts with the defaults.
+At startup the file is merged over the defaults. `ui_settings` is merged one level deep, so missing keys take their defaults. If the file is broken, it is moved aside to `config.json.YYYYMMDD-HHMMSS-ffffff.bak` and the app starts with the defaults. Saving writes a temporary file and then replaces the original.
 
 | Key | Type | Default | Description |
 |---|---|---|---|
@@ -426,7 +426,7 @@ At startup the file is merged over the defaults. `ui_settings` is merged one lev
 }
 ```
 
-The older format, a file holding only an array of records, can still be read.
+The older format, a file holding only an array of records, can still be read. If the file is broken, it is moved aside to `history.json.YYYYMMDD-HHMMSS-ffffff.bak` and the history starts empty. Saving writes a temporary file and then replaces the original.
 
 ### 6.5 Danbooru tag CSV
 
@@ -448,6 +448,7 @@ Every edit changes the tag lists in memory. The `.txt` files are written only wh
 1. Every `.txt` in the dataset is copied to `<dataset>/.lora_taghelper_backups/YYYYMMDD_HHMMSS_ffffff/`.
    - If a folder with that name already exists, the timestamp is advanced 1 microsecond at a time until a free name is found.
 2. Only the `.txt` files of changed images are written, as UTF-8.
+   - Each file is written to a temporary file in the same folder (`.<name>.txt.<random>.tmp`) and then replaces the original, so a failed write never leaves a half-written `.txt`.
    - Image files are never modified.
    - No new `.txt` is created for an image you have not tagged.
 3. If some files fail to write, the rest are still saved. The app reports how many succeeded and failed, and lists the failed files.
@@ -584,7 +585,7 @@ python -m unittest discover -s tests -t .
 - UI tests are skipped when PySide6 is not installed.
 - AI tests are skipped when pydantic or rapidfuzz is not installed.
 - To run without a display, set `QT_QPA_PLATFORM=offscreen`.
-- With all dependencies installed, 292 tests pass.
+- With all dependencies installed, 294 tests pass.
 - The AI tests use a fake LLM. They never connect to a real API.
 
 ---
@@ -596,6 +597,8 @@ These are tracked in GitHub Issues. Resolved issues and what changed are listed 
 | Issue | Topic |
 |---|---|
 | #8 | Verify AI tag completion against the real Gemini and OpenAI-compatible APIs |
+| #12 | Support starting on Linux (setup.sh / start.sh, required system packages) |
+| #13 | Findings of the code review of 2026-11-13 |
 
 **Other limitations:**
 - Changes made in an external editor are not detected automatically. Use "Reload from disk".
