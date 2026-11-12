@@ -1,6 +1,10 @@
 import logging
 import copy
 import json
+import os
+import shutil
+import uuid
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, List, Dict, Any, Optional
 
@@ -58,6 +62,30 @@ DEFAULT_CONFIG = {
 }
 
 
+def _backup_corrupt_file(path: Path) -> Optional[Path]:
+    """壊れた設定ファイルを `<name>.<timestamp>.bak` へ退避して返す。
+
+    退避先が既にあればタイムスタンプを 1 マイクロ秒ずつ進め、既存の
+    バックアップを上書きしない。退避に失敗した場合は None を返す。
+    """
+    timestamp = datetime.now()
+    for _ in range(10_000):
+        candidate = path.with_name(
+            f"{path.name}.{timestamp.strftime('%Y%m%d-%H%M%S-%f')}.bak"
+        )
+        if candidate.exists():
+            timestamp += timedelta(microseconds=1)
+            continue
+        try:
+            shutil.move(str(path), str(candidate))
+            return candidate
+        except OSError as e:
+            logger.warning("壊れた設定ファイルの退避に失敗しました: %s", e)
+            return None
+    logger.warning("壊れた設定ファイルの退避先を確保できませんでした: %s", path)
+    return None
+
+
 def _file_signature(path: Path) -> tuple:
     """ファイルが変わったことを検知するためのキー（実体パス・更新時刻・サイズ）。"""
     stat = path.stat()
@@ -94,7 +122,15 @@ class ConfigManager:
                     data = json.load(f)
                     self.config = _merge_with_defaults(data)
             except Exception as e:
-                logger.warning("設定読み込みエラー: %s。デフォルト値を使用します。", e)
+                backup_path = _backup_corrupt_file(self.config_path)
+                if backup_path is not None:
+                    logger.warning(
+                        "設定読み込みエラー: %s。デフォルト値を使用します。"
+                        "壊れた設定を %s に退避しました。",
+                        e, backup_path,
+                    )
+                else:
+                    logger.warning("設定読み込みエラー: %s。デフォルト値を使用します。", e)
                 self.config = copy.deepcopy(DEFAULT_CONFIG)
         else:
             self.config = copy.deepcopy(DEFAULT_CONFIG)
@@ -103,8 +139,16 @@ class ConfigManager:
     def save(self) -> None:
         try:
             self.config_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.config_path, "w", encoding="utf-8") as f:
-                json.dump(self.config, f, ensure_ascii=False, indent=2)
+            tmp_path = self.config_path.with_name(
+                f".{self.config_path.name}.{uuid.uuid4().hex[:8]}.tmp"
+            )
+            try:
+                with open(tmp_path, "w", encoding="utf-8") as f:
+                    json.dump(self.config, f, ensure_ascii=False, indent=2)
+                os.replace(tmp_path, self.config_path)
+            except Exception:
+                tmp_path.unlink(missing_ok=True)
+                raise
         except Exception as e:
             logger.error("設定保存エラー: %s", e)
 

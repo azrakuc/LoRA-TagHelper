@@ -1,5 +1,7 @@
 import logging
+import os
 import shutil
+import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import List, Tuple, Optional, Callable
@@ -142,9 +144,17 @@ class BackupManager:
             # 変更がある場合のみ書き込み
             if item.is_modified:
                 try:
-                    # UTF-8 で保存
-                    with open(item.txt_path, "w", encoding="utf-8") as f:
-                        f.write(item.current_caption)
+                    # UTF-8 で保存。一時ファイルに書いてから置き換える
+                    # （アトミック保存。辞書・AI会話状態と同じ方式）
+                    tmp_path = item.txt_path.with_name(
+                        f".{item.txt_path.name}.{uuid.uuid4().hex[:8]}.tmp"
+                    )
+                    try:
+                        tmp_path.write_text(item.current_caption, encoding="utf-8")
+                        os.replace(tmp_path, item.txt_path)
+                    except Exception:
+                        tmp_path.unlink(missing_ok=True)
+                        raise
                     # 元のキャプションを更新
                     item.original_caption = item.current_caption
                     item.original_tags = list(item.current_tags)

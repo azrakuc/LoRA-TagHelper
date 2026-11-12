@@ -1,9 +1,9 @@
-PySide6>=6.5.0
+PySide6>=6.5,<7
 # AIタグ補完で送る画像の縮小に使う（画面のサムネイルは Qt で読み込む）
-Pillow>=9.0.0
+Pillow>=9.0,<14
 # AIタグ補完（タグクレンジング「🤖 AIタグ補完」）
-google-genai>=1.0
-openai>=1.40
-pydantic>=2.7
-rapidfuzz>=3.0
-keyring>=25.0
+google-genai>=1.0,<4
+openai>=1.40,<4
+pydantic>=2.7,<3
+rapidfuzz>=3.0,<4
+keyring>=25.0,<26
