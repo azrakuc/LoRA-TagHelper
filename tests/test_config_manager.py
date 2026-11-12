@@ -80,13 +80,21 @@ class ConfigManagerTest(TempDirTestCase):
         manager.check_before_delete_tags = ["1girl", "solo", "smile", "Solo"]
         self.assertEqual(manager.effective_check_tags(), ["1girl", "smile", "Solo"])
 
-    def test_broken_file_falls_back_to_defaults_without_overwriting(self):
+    def test_broken_file_is_backed_up_before_falling_back_to_defaults(self):
         self.config_path().write_text("{broken", encoding="utf-8")
         with self.assertLogs("core.config_manager", level="WARNING") as logs:
             manager = ConfigManager(self.config_path())
         self.assertIn("設定読み込みエラー", logs.output[0])
         self.assertEqual(manager.config, DEFAULT_CONFIG)
-        self.assertEqual(self.config_path().read_text(encoding="utf-8"), "{broken")
+        # The broken file is moved aside, not silently overwritten.
+        self.assertFalse(self.config_path().exists())
+        backups = list(self.tmp.glob("config.json.*.bak"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_text(encoding="utf-8"), "{broken")
+        # A later save writes defaults to config.json and keeps the backup.
+        manager.save()
+        self.assertEqual(self.read_config(), json.loads(json.dumps(DEFAULT_CONFIG)))
+        self.assertEqual(backups[0].read_text(encoding="utf-8"), "{broken")
 
     def test_setters_normalize_values_and_save_round_trip(self):
         manager = ConfigManager(self.config_path())

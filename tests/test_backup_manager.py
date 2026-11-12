@@ -53,6 +53,26 @@ class SaveChangesTest(TempDirTestCase):
         BackupManager().save_changes(dataset)
         self.assertEqual((folder / "1.txt").read_bytes(), "笑顔".encode("utf-8"))
 
+    def test_save_leaves_no_temp_files_and_keeps_original_on_failure(self):
+        folder = self.make_dataset_folder({"1.png": "a", "2.png": "b"})
+        dataset = DatasetModel(str(folder))
+        dataset.items[0].current_tags = ["x"]
+        dataset.items[1].current_tags = ["y"]
+        BackupManager().save_changes(dataset)
+        self.assertEqual(list(folder.glob(".*.tmp")), [])
+        self.assertEqual((folder / "1.txt").read_text(encoding="utf-8"), "x")
+        # A failed write must not leave a half-written txt (or a temp file) behind.
+        folder2 = self.make_dataset_folder({"1.png": None, "2.png": "b"}, name="dataset2")
+        dataset2 = DatasetModel(str(folder2))
+        dataset2.items[0].current_tags = ["x"]
+        dataset2.items[1].current_tags = ["y"]
+        (folder2 / "1.txt").mkdir()  # writing to a directory fails
+        result = BackupManager().save_changes(dataset2)
+        self.assertEqual(result.fail_count, 1)
+        self.assertTrue((folder2 / "1.txt").is_dir())
+        self.assertEqual(list(folder2.glob(".*.tmp")), [])
+        self.assertEqual((folder2 / "2.txt").read_text(encoding="utf-8"), "y")
+
     def test_write_failure_is_reported_and_other_items_are_saved(self):
         folder = self.make_dataset_folder({"1.png": None, "2.png": "a"})
         dataset = DatasetModel(str(folder))

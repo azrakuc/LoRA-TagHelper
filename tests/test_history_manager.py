@@ -58,6 +58,15 @@ class HistoryManagerTest(TempDirTestCase):
             self.assertEqual(HistoryManager(self.history_path()).records, [])
         self.assertIn("履歴読み込みエラー", logs.output[0])
 
+    def test_invalid_file_is_backed_up_before_being_discarded(self):
+        self.history_path().write_text('"text"', encoding="utf-8")
+        with self.assertLogs("core.history_manager", level="WARNING"):
+            HistoryManager(self.history_path())
+        self.assertFalse(self.history_path().exists())
+        backups = list(self.tmp.glob("history.json.*.bak"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_text(encoding="utf-8"), '"text"')
+
     def test_from_dict_defaults(self):
         record = HistoryRecord.from_dict({})
         self.assertEqual(record.to_dict(), {
