@@ -1,4 +1,4 @@
-"""辞書の編集・結合ダイアログのテスト（分類の保存、表の自動スクロール）。
+"""辞書の編集・結合ダイアログと、タブ2の「その他のカテゴリ分け」のテスト。
 
 PySide6 がない環境では飛ばす。
 """
@@ -8,6 +8,7 @@ import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 try:
@@ -25,6 +26,14 @@ if HAS_QT:
     APP = QApplication.instance() or QApplication([])
     from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
     from ui.widgets.dictionary_merge_dialog import DictionaryMergeDialog
+
+    from core.config_manager import ConfigManager
+    from core.dataset import DatasetModel
+    from core.dictionary_io import save_dictionary_atomic
+    from core.history_manager import HistoryManager
+    from core.tag_cleaner import TagCleaner
+    from core.undo_stack import UndoStack
+    from ui.views.tag_check_view import TagCheckView
 
 
 def _dictionary(tags_a, tags_b):
@@ -134,6 +143,76 @@ class DictionaryDialogAutoScrollTest(unittest.TestCase):
         self.assertFalse(dialog.table.hasAutoScroll())
         self.assertEqual(self._drag_to_bottom(dialog.table), 0)
         dialog.close()
+
+
+@unittest.skipUnless(HAS_QT, "PySide6 is not installed")
+class TagCheckOtherCategoryTest(unittest.TestCase):
+    """タブ2の「その他のカテゴリ分け」: タブ3で「その他」に入るタグだけを辞書エディタに渡す。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.dictionary_path = root / "dict.json"
+        self.dictionary_path.write_text(json.dumps(_dictionary(["known a"], ["known b"])), encoding="utf-8")
+        folder = root / "dataset"
+        folder.mkdir()
+        captions = {
+            "1": "known a, zzq unknown one, zzq unknown two",
+            "2": "known b, zzq unknown two",
+            "3": "zzq unknown two, known a",
+        }
+        for stem, caption in captions.items():
+            (folder / f"{stem}.png").write_bytes(b"image")
+            (folder / f"{stem}.txt").write_text(caption, encoding="utf-8")
+        self.config = ConfigManager(root / "config.json")
+        self.config.tag_dictionary_path = str(self.dictionary_path)
+        self.dataset = DatasetModel(str(folder))
+        self.view = TagCheckView(
+            self.dataset, TagCleaner(self.dataset), UndoStack(), HistoryManager(root / "history.json"),
+            config_mgr=self.config,
+        )
+        self.addCleanup(self.view.deleteLater)
+
+    def test_collects_other_tags_by_frequency(self):
+        self.assertEqual(self.view.other_category_tags(), ["zzq unknown two", "zzq unknown one"])
+        self.view.refresh_views()
+        self.assertEqual(self.view.lbl_other_count.text(), "その他: 2 件")
+
+    def test_button_opens_editor_with_other_tags(self):
+        opened = {}
+
+        class FakeDialog:
+            def __init__(self, path, tags, parent):
+                opened["path"], opened["tags"] = path, tags
+                self.dictionary_saved = mock.Mock()
+
+            def setWindowTitle(self, title):
+                opened["title"] = title
+
+            def exec(self):
+                opened["exec"] = True
+
+        with mock.patch("ui.views.tag_check_view.DictionaryEditorDialog", FakeDialog):
+            self.view.btn_classify_other.click()
+        self.assertEqual(opened["path"], str(self.dictionary_path))
+        self.assertEqual(opened["tags"], ["zzq unknown two", "zzq unknown one"])
+        self.assertTrue(opened["exec"])
+
+    def test_saved_classification_removes_tags_from_other(self):
+        dialog = DictionaryEditorDialog(str(self.dictionary_path), self.view.other_category_tags())
+        self.addCleanup(dialog.deleteLater)
+        dialog._move_tags([("zzq unknown two", "b")])
+        save_dictionary_atomic(self.dictionary_path, dialog.dictionary)
+        self.assertEqual(self.view.other_category_tags(), ["zzq unknown one"])
+
+    def test_without_dictionary_shows_hint(self):
+        self.config.tag_dictionary_path = ""
+        self.view.refresh_views()
+        self.assertEqual(self.view.lbl_other_count.text(), "（JSON辞書が未設定）")
+        with mock.patch("ui.views.tag_check_view.QMessageBox.information") as info:
+            self.view.btn_classify_other.click()
+        info.assert_called_once()
 
 
 if __name__ == "__main__":

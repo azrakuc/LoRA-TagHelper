@@ -1,4 +1,5 @@
-from typing import Optional
+from collections import Counter
+from typing import List, Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -16,11 +17,13 @@ from core.history_manager import HistoryManager
 from ui.widgets.thumbnail_grid import ThumbnailGrid
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from ui.views.image_detail_view import ImageDetailDialog
+from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
 from ui.style import LABEL_SECTION_TITLE, set_label_role
 
 
 class TagCheckView(QWidget):
     data_changed = Signal()  # データやステータスが変更されたときのシグナル
+    dictionary_saved = Signal()  # 辞書エディタで分類を保存した
 
     def __init__(
         self,
@@ -28,13 +31,15 @@ class TagCheckView(QWidget):
         cleaner: TagCleaner,
         undo_stack: UndoStack,
         history_mgr: HistoryManager,
-        parent=None
+        parent=None,
+        config_mgr=None,
     ):
         super().__init__(parent)
         self.dataset = dataset
         self.cleaner = cleaner
         self.undo_stack = undo_stack
         self.history_mgr = history_mgr
+        self.config_mgr = config_mgr
 
         self.current_tag: Optional[str] = None
         self.current_item: Optional[ImageItem] = None
@@ -112,6 +117,21 @@ class TagCheckView(QWidget):
         action_layout.addLayout(check_all_layout)
 
         left_layout.addWidget(action_group)
+
+        # 辞書に分類のないタグ（タブ3で「その他」に入るタグ）を、辞書エディタで振り分ける
+        other_layout = QHBoxLayout()
+        self.btn_classify_other = QPushButton("🗂 その他のカテゴリ分け")
+        self.btn_classify_other.setToolTip(
+            "読み込んだ全画像のうち、タブ3の整列で「その他」に入るタグを辞書編集で振り分けます"
+        )
+        self.btn_classify_other.clicked.connect(self._open_other_category_editor)
+        other_layout.addWidget(self.btn_classify_other)
+        self.lbl_other_count = QLabel("")
+        self.lbl_other_count.setStyleSheet("color: #a1a1aa; font-size: 11px;")
+        other_layout.addWidget(self.lbl_other_count)
+        other_layout.addStretch()
+        left_layout.addLayout(other_layout)
+
         splitter.addWidget(left_widget)
 
         # ===== 右ペイン：サムネイルグリッド & 画像個別タグ編集 =====
@@ -262,6 +282,45 @@ class TagCheckView(QWidget):
             self.thumb_grid.clear()
             self.lbl_selected_tag_info.setText("要チェックタグはありません")
         self._sync_caption_editor()
+        self._update_other_count()
+
+    # ---------------- その他のカテゴリ分け ----------------
+
+    def other_category_tags(self) -> List[str]:
+        """全画像のタグのうち、タブ3の整列で「その他」に入るもの（使われている画像が多い順）。"""
+        if not self.config_mgr:
+            return []
+        classify = self.config_mgr.get_sort_category_classifier()
+        counts: Counter = Counter()
+        for item in self.dataset.items:
+            for tag in dict.fromkeys(item.current_tags):
+                counts[tag] += 1
+        other = [tag for tag in counts if classify(tag) == "other"]
+        other.sort(key=lambda tag: (-counts[tag], tag))
+        return other
+
+    def _update_other_count(self):
+        if not self.config_mgr or not self.config_mgr.tag_dictionary_available:
+            self.lbl_other_count.setText("（JSON辞書が未設定）")
+            return
+        self.lbl_other_count.setText(f"その他: {len(self.other_category_tags())} 件")
+
+    def _open_other_category_editor(self):
+        if not self.config_mgr or not self.config_mgr.tag_dictionary_available:
+            QMessageBox.information(
+                self, "JSON辞書が利用できません",
+                "設定画面でJSON辞書を作成または選択してから編集してください。",
+            )
+            return
+        tags = self.other_category_tags()
+        if not tags:
+            QMessageBox.information(self, "対象なし", "「その他」に入るタグはありません。")
+            return
+        dialog = DictionaryEditorDialog(self.config_mgr.tag_dictionary_path, tags, self)
+        dialog.setWindowTitle("「その他」のタグを分類")
+        # 表示の更新は、辞書変更の通知（apply_dataset_change）で各タブが行う
+        dialog.dictionary_saved.connect(self.dictionary_saved.emit)
+        dialog.exec()
 
     def _sync_caption_editor(self):
         """Undo などで編集中の画像のタグが外から変わったら、編集欄の表示を合わせる。
