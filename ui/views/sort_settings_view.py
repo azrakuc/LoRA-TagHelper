@@ -25,6 +25,7 @@ from core.tag_sorter import parse_fixed_tag_positions
 from ui.style import LABEL_HINT, STATUS_ERROR, STATUS_INFO, STATUS_OK, STATUS_WARNING, set_label_role, set_label_status
 from ui.widgets.dictionary_merge_dialog import DictionaryMergeDialog
 from ui.widgets.tag_list_editor import TagListEditor
+from core.i18n import tr
 
 
 class TagSortSettingsWidget(QWidget):
@@ -43,10 +44,10 @@ class TagSortSettingsWidget(QWidget):
         layout.setSpacing(10)
 
         # トップ：先頭固定数設定
-        top_box = QGroupBox("基本ソート設定")
+        top_box = QGroupBox(tr("基本ソート設定"))
         top_layout = QHBoxLayout(top_box)
 
-        lbl_fixed = QLabel("デフォルト先頭固定タグ数:")
+        lbl_fixed = QLabel(tr("デフォルト先頭固定タグ数:"))
         lbl_fixed.setStyleSheet("font-weight: bold; color: #60a5fa;")
         top_layout.addWidget(lbl_fixed)
 
@@ -57,29 +58,29 @@ class TagSortSettingsWidget(QWidget):
         self.spin_default_fixed.valueChanged.connect(self.changed.emit)
         top_layout.addWidget(self.spin_default_fixed)
 
-        lbl_fixed_desc = QLabel("（トリガーワードやキャラ名など、並び順を固定するタグ数）")
+        lbl_fixed_desc = QLabel(tr("（トリガーワードやキャラ名など、並び順を固定するタグ数）"))
         set_label_role(lbl_fixed_desc, LABEL_HINT)
         top_layout.addWidget(lbl_fixed_desc)
 
         top_layout.addStretch()
 
-        self.btn_reset = QPushButton("🔄 デフォルト順に戻す")
+        self.btn_reset = QPushButton(tr("🔄 デフォルト順に戻す"))
         self.btn_reset.clicked.connect(self._reset_to_default)
         top_layout.addWidget(self.btn_reset)
 
         layout.addWidget(top_box)
 
-        position_box = QGroupBox("タグの個別位置指定")
+        position_box = QGroupBox(tr("タグの個別位置指定"))
         position_layout = QVBoxLayout(position_box)
         position_help = QLabel(
-            "1始まりの位置を指定します。例: swimsuit = 5。指定したタグは先頭固定数とカテゴリ順より優先されます。"
+            tr("1始まりの位置を指定します。例: swimsuit = 5。指定したタグは先頭固定数とカテゴリ順より優先されます。")
         )
         position_help.setWordWrap(True)
         set_label_role(position_help, LABEL_HINT)
         position_layout.addWidget(position_help)
 
         self.txt_fixed_positions = QPlainTextEdit()
-        self.txt_fixed_positions.setPlaceholderText("# 1タグにつき1行\nswimsuit = 5\n1girl = 1")
+        self.txt_fixed_positions.setPlaceholderText(tr("# 1タグにつき1行\nswimsuit = 5\n1girl = 1"))
         self.txt_fixed_positions.setMaximumHeight(82)
         self.txt_fixed_positions.textChanged.connect(self._on_fixed_positions_changed)
         position_layout.addWidget(self.txt_fixed_positions)
@@ -90,31 +91,31 @@ class TagSortSettingsWidget(QWidget):
         position_layout.addWidget(self.lbl_fixed_positions_status)
         layout.addWidget(position_box)
 
-        dictionary_box = QGroupBox("使用するJSON辞書")
+        dictionary_box = QGroupBox(tr("使用するJSON辞書"))
         dictionary_layout = QVBoxLayout(dictionary_box)
         dictionary_path_row = QHBoxLayout()
         self.dictionary_path_edit = QLineEdit()
         self.dictionary_path_edit.setReadOnly(True)
-        self.dictionary_path_edit.setPlaceholderText("未選択時は従来の組み込み/カスタム辞書を使用")
+        self.dictionary_path_edit.setPlaceholderText(tr("未選択時は従来の組み込み/カスタム辞書を使用"))
         dictionary_path_row.addWidget(self.dictionary_path_edit, stretch=1)
 
-        self.btn_browse_dictionary = QPushButton("JSONを選択...")
+        self.btn_browse_dictionary = QPushButton(tr("JSONを選択..."))
         self.btn_browse_dictionary.clicked.connect(self._browse_dictionary)
         dictionary_path_row.addWidget(self.btn_browse_dictionary)
 
-        self.btn_create_dictionary = QPushButton("新規辞書を作成...")
+        self.btn_create_dictionary = QPushButton(tr("新規辞書を作成..."))
         self.btn_create_dictionary.clicked.connect(self._create_dictionary_template)
         dictionary_path_row.addWidget(self.btn_create_dictionary)
 
-        self.btn_clear_dictionary = QPushButton("解除")
-        self.btn_clear_dictionary.setToolTip("JSON辞書を解除して従来の辞書に戻します")
+        self.btn_clear_dictionary = QPushButton(tr("解除"))
+        self.btn_clear_dictionary.setToolTip(tr("JSON辞書を解除して従来の辞書に戻します"))
         self.btn_clear_dictionary.clicked.connect(self._clear_dictionary)
         dictionary_path_row.addWidget(self.btn_clear_dictionary)
         dictionary_layout.addLayout(dictionary_path_row)
 
-        self.btn_merge_dictionary = QPushButton("他のJSON更新をマージ...")
+        self.btn_merge_dictionary = QPushButton(tr("他のJSON更新をマージ..."))
         self.btn_merge_dictionary.setToolTip(
-            "現在選択中の辞書を残し、別のJSON辞書からタグ分類や新しいタグを取り込みます。"
+            tr("現在選択中の辞書を残し、別のJSON辞書からタグ分類や新しいタグを取り込みます。")
         )
         self.btn_merge_dictionary.clicked.connect(self._merge_dictionary)
         dictionary_layout.addWidget(self.btn_merge_dictionary)
@@ -127,12 +128,12 @@ class TagSortSettingsWidget(QWidget):
 
         # 厳密モードチェックボックス（JSON辞書設定時のみ有効）
         self.chk_strict_mode = QCheckBox(
-            "JSON辞書にないタグを 'その他' に送る（厳密モード）"
+            tr("JSON辞書にないタグを 'その他' に送る（厳密モード）")
         )
         self.chk_strict_mode.setToolTip(
-            "有効にすると、JSON辞書に登録されていないタグを組み込み辞書やルール判定に"
+            tr("有効にすると、JSON辞書に登録されていないタグを組み込み辞書やルール判定に"
             "フォールバックさせず、強制的に 'その他' カテゴリへ送ります。\n"
-            "辞書の意図通りのカテゴリ順に整列したい場合に推奨します。"
+            "辞書の意図通りのカテゴリ順に整列したい場合に推奨します。")
         )
         self.chk_strict_mode.setStyleSheet("color: #d4d4d8; font-size: 12px; padding: 2px 0;")
         self.chk_strict_mode.stateChanged.connect(self._on_strict_mode_changed)
@@ -144,18 +145,18 @@ class TagSortSettingsWidget(QWidget):
         splitter = self.legacy_controls_splitter
 
         # 左：グループ順位
-        self.group_order_box = QGroupBox("カテゴリ順 (上から順にソート)")
+        self.group_order_box = QGroupBox(tr("カテゴリ順 (上から順にソート)"))
         order_layout = QVBoxLayout(self.group_order_box)
 
         self.list_group_order = QListWidget()
         order_layout.addWidget(self.list_group_order)
 
         order_btn_layout = QHBoxLayout()
-        self.btn_move_group_up = QPushButton("▲ 上へ")
+        self.btn_move_group_up = QPushButton(tr("▲ 上へ"))
         self.btn_move_group_up.clicked.connect(self._move_group_up)
         order_btn_layout.addWidget(self.btn_move_group_up)
 
-        self.btn_move_group_down = QPushButton("▼ 下へ")
+        self.btn_move_group_down = QPushButton(tr("▼ 下へ"))
         self.btn_move_group_down.clicked.connect(self._move_group_down)
         order_btn_layout.addWidget(self.btn_move_group_down)
 
@@ -163,12 +164,12 @@ class TagSortSettingsWidget(QWidget):
         splitter.addWidget(self.group_order_box)
 
         # 右：グループ別カスタム辞書エディタ
-        self.custom_dictionary_box = QGroupBox("ユーザーカスタム辞書登録 (独自タグ・Danbooru外タグの分類)")
+        self.custom_dictionary_box = QGroupBox(tr("ユーザーカスタム辞書登録 (独自タグ・Danbooru外タグの分類)"))
         dict_layout = QVBoxLayout(self.custom_dictionary_box)
         dict_layout.setSpacing(8)
 
         self.lbl_custom_dictionary_disabled = QLabel(
-            "JSON選択時はユーザーカスタム辞書は一時無効です。"
+            tr("JSON選択時はユーザーカスタム辞書は一時無効です。")
         )
         self.lbl_custom_dictionary_disabled.setStyleSheet(
             "color: #a1a1aa; font-size: 11px; font-style: italic;"
@@ -178,7 +179,7 @@ class TagSortSettingsWidget(QWidget):
         dict_layout.addWidget(self.lbl_custom_dictionary_disabled)
 
         grp_select_layout = QHBoxLayout()
-        lbl_target_grp = QLabel("編集対象グループ:")
+        lbl_target_grp = QLabel(tr("編集対象グループ:"))
         lbl_target_grp.setStyleSheet("font-weight: bold; color: #34d399;")
         grp_select_layout.addWidget(lbl_target_grp)
 
@@ -188,8 +189,8 @@ class TagSortSettingsWidget(QWidget):
         dict_layout.addLayout(grp_select_layout)
 
         self.custom_tag_editor = TagListEditor(
-            "このグループに登録するタグ一覧",
-            "ここに登録されたタグは、Danbooru標準辞書よりも最優先でこのグループとして分類されます。"
+            tr("このグループに登録するタグ一覧"),
+            tr("ここに登録されたタグは、Danbooru標準辞書よりも最優先でこのグループとして分類されます。")
         )
         self.custom_tag_editor.tags_changed.connect(self._on_custom_tags_edited)
         dict_layout.addWidget(self.custom_tag_editor)
@@ -251,9 +252,9 @@ class TagSortSettingsWidget(QWidget):
     def _browse_dictionary(self):
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "タグ辞書JSONを選択",
+            tr("タグ辞書JSONを選択"),
             self.dictionary_path_edit.text(),
-            "JSONファイル (*.json)",
+            tr("JSONファイル (*.json)"),
         )
         if not path:
             return
@@ -280,9 +281,9 @@ class TagSortSettingsWidget(QWidget):
             initial_path = str(default_path)
         path_text, _ = QFileDialog.getSaveFileName(
             self,
-            "新規タグ辞書を作成",
+            tr("新規タグ辞書を作成"),
             initial_path,
-            "JSONファイル (*.json)",
+            tr("JSONファイル (*.json)"),
         )
         if not path_text:
             return
@@ -292,8 +293,8 @@ class TagSortSettingsWidget(QWidget):
         if path.exists():
             answer = QMessageBox.question(
                 self,
-                "辞書ファイルを上書きしますか？",
-                f"次のファイルをテンプレートで上書きしますか？\n{path}",
+                tr("辞書ファイルを上書きしますか？"),
+                tr("次のファイルをテンプレートで上書きしますか？\n{path}", path=path),
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No,
             )
@@ -326,16 +327,16 @@ class TagSortSettingsWidget(QWidget):
         target_text = self.dictionary_path_edit.text().strip()
         if not target_text or not Path(target_text).is_file():
             QMessageBox.information(
-                self, "マージ先の辞書がありません",
-                "先に現在使用するJSON辞書を選択または作成してください。",
+                self, tr("マージ先の辞書がありません"),
+                tr("先に現在使用するJSON辞書を選択または作成してください。"),
             )
             return
         target_path = Path(target_text)
         incoming_text, _ = QFileDialog.getOpenFileName(
             self,
-            "取り込むJSON辞書を選択",
+            tr("取り込むJSON辞書を選択"),
             str(target_path.parent),
-            "JSONファイル (*.json)",
+            tr("JSONファイル (*.json)"),
         )
         if not incoming_text:
             return
@@ -366,11 +367,8 @@ class TagSortSettingsWidget(QWidget):
         self.changed.emit()
         self.dictionary_updated.emit(str(target_path))
         QMessageBox.information(
-            self, "辞書マージ完了",
-            f"マージしました。\n"
-            f"現在のタグ: {len(collect_tag_locations(existing))} 件\n"
-            f"マージ後のタグ: {len(collect_tag_locations(merged))} 件\n"
-            f"バックアップ: {backup_path}",
+            self, tr("辞書マージ完了"),
+            tr("マージしました。\n現在のタグ: {current_count} 件\nマージ後のタグ: {merged_count} 件\nバックアップ: {backup_path}", current_count=len(collect_tag_locations(existing)), merged_count=len(collect_tag_locations(merged)), backup_path=backup_path),
         )
 
     def _update_dictionary_status(self) -> bool:
@@ -401,15 +399,14 @@ class TagSortSettingsWidget(QWidget):
         if not path:
             set_label_status(self.lbl_dictionary_status, STATUS_INFO)
             self.lbl_dictionary_status.setText(
-                "辞書未選択: 従来のカテゴリ順とユーザーカスタム分類を使用します。"
+                tr("辞書未選択: 従来のカテゴリ順とユーザーカスタム分類を使用します。")
             )
             return True
 
         if not dictionary_exists:
             set_label_status(self.lbl_dictionary_status, STATUS_WARNING)
             self.lbl_dictionary_status.setText(
-                f"辞書ファイルがありません: {path}。従来の組み込み/ユーザーカスタム辞書で起動中です。"
-                "新規作成・選択・解除ができます。"
+                tr("辞書ファイルがありません: {path}。従来の組み込み/ユーザーカスタム辞書で起動中です。新規作成・選択・解除ができます。", path=path)
             )
             return True
 
@@ -417,14 +414,12 @@ class TagSortSettingsWidget(QWidget):
             group_order, tag_count = summarize_dictionary_file(path)
         except Exception as error:
             set_label_status(self.lbl_dictionary_status, STATUS_ERROR)
-            self.lbl_dictionary_status.setText(f"辞書を読み込めません: {error}")
+            self.lbl_dictionary_status.setText(tr("辞書を読み込めません: {error}", error=error))
             return False
 
         set_label_status(self.lbl_dictionary_status, STATUS_OK)
         self.lbl_dictionary_status.setText(
-            f"有効: {len(group_order)}カテゴリ / {tag_count}タグ。"
-            "表示中のカテゴリ順はソートへ反映されます。"
-            "JSON選択時はユーザーカスタム辞書は一時無効です。"
+            tr("有効: {group_order_count}カテゴリ / {tag_count}タグ。表示中のカテゴリ順はソートへ反映されます。JSON選択時はユーザーカスタム辞書は一時無効です。", group_order_count=len(group_order), tag_count=tag_count)
         )
         return True
 
@@ -441,9 +436,9 @@ class TagSortSettingsWidget(QWidget):
 
         set_label_status(self.lbl_fixed_positions_status, STATUS_OK)
         self.lbl_fixed_positions_status.setText(
-            f"位置指定: {len(positions)}件。1始まりで設定し、ソート時は固定位置を優先します。"
+            tr("位置指定: {positions_count}件。1始まりで設定し、ソート時は固定位置を優先します。", positions_count=len(positions))
             if positions
-            else "位置指定なし"
+            else tr("位置指定なし")
         )
         return True
 
@@ -500,8 +495,8 @@ class TagSortSettingsWidget(QWidget):
     def _reset_to_default(self):
         confirm = QMessageBox.question(
             self,
-            "デフォルト復元",
-            "タグ整列順序およびカスタム辞書をデフォルトに戻しますか？",
+            tr("デフォルト復元"),
+            tr("タグ整列順序およびカスタム辞書をデフォルトに戻しますか？"),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No
         )

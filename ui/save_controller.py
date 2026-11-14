@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QMessageBox, QProgressDialog
 from core.backup_manager import PHASE_BACKUP
 from ui.dataset_events import Change
 from ui.workers import FunctionWorker, finished_thread_is_current, start_worker
+from core.i18n import tr
 
 
 def _save_dataset(report_progress, backup_manager, dataset):
@@ -40,15 +41,13 @@ class SaveController(QObject):
             return
         modified_count = self.dataset.total_modified
         if not modified_count:
-            QMessageBox.information(self.window, "保存対象なし", "変更されたキャプションはありません。")
+            QMessageBox.information(self.window, tr("保存対象なし"), tr("変更されたキャプションはありません。"))
             return
 
         confirm = QMessageBox.question(
             self.window,
-            "txt保存の確認",
-            f"変更された {modified_count} 件の txt ファイルを保存します。\n"
-            "保存前に、既存の txt をバックアップします。\n\n"
-            "保存を実行してよろしいですか？",
+            tr("txt保存の確認"),
+            tr("変更された {modified_count} 件の txt ファイルを保存します。\n保存前に、既存の txt をバックアップします。\n\n保存を実行してよろしいですか？", modified_count=modified_count),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.Yes,
         )
@@ -60,8 +59,8 @@ class SaveController(QObject):
         )
         self._save_backup_count = backup_count
         total_steps = max(1, backup_count + modified_count)
-        progress = QProgressDialog("保存準備中…", "", 0, total_steps, self.window)
-        progress.setWindowTitle("txt保存中")
+        progress = QProgressDialog(tr("保存準備中…"), "", 0, total_steps, self.window)
+        progress.setWindowTitle(tr("txt保存中"))
         progress.setCancelButton(None)
         progress.setMinimumDuration(0)
         progress.setAutoClose(False)
@@ -85,7 +84,7 @@ class SaveController(QObject):
         if progress is None:
             return
         done = current if phase == PHASE_BACKUP else self._save_backup_count + current
-        progress.setLabelText(f"{phase}中… {current} / {phase_total}")
+        progress.setLabelText(tr("{phase}中… {current} / {phase_total}", phase=phase, current=current, phase_total=phase_total))
         progress.setValue(min(done, progress.maximum()))
 
     def _finish_save(self, result, error: str):
@@ -100,19 +99,18 @@ class SaveController(QObject):
             return
 
         message = (
-            f"保存が完了しました。\n\n・成功: {result.success_count} 件\n"
-            f"・失敗: {result.fail_count} 件\n"
+            tr("保存が完了しました。\n\n・成功: {success_count} 件\n・失敗: {fail_count} 件\n", success_count=result.success_count, fail_count=result.fail_count)
         )
         if result.backup_path:
-            message += f"\nバックアップ先:\n{result.backup_path}"
+            message += tr("\nバックアップ先:\n{backup_path}", backup_path=result.backup_path)
         if result.fail_count:
             details = "\n".join(
                 f"{filename}: {reason}" for filename, reason in result.failed_files[:5]
             )
-            message += f"\n\n失敗詳細:\n{details}"
+            message += tr("\n\n失敗詳細:\n{details}", details=details)
             QMessageBox.warning(self.window, "保存完了 (一部失敗)", message)
         else:
-            QMessageBox.information(self.window, "保存完了", message)
+            QMessageBox.information(self.window, tr("保存完了"), message)
         # 保存に失敗した画像があれば、タグコピペの貼り付け印は残す
         self.events.notify(Change.SAVED, clear_copy=True, all_saved=result.fail_count == 0)
 

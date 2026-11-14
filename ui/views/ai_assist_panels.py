@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 from core.ai_assist import AssistResult, ImageSession, Question
 from ui.style import LABEL_HINT, set_label_role
 from ui.widgets.candidate_panel import CandidatePanel
+from core.i18n import tr
 
 ROLE_PATH = Qt.ItemDataRole.UserRole
 ROLE_TAG = Qt.ItemDataRole.UserRole + 1
@@ -42,7 +43,7 @@ class PreviewLabel(QLabel):
         self._pixmap = QPixmap(str(path)) if path else None
         if self._pixmap is not None and self._pixmap.isNull():
             self._pixmap = None
-            self.setText("（画像を表示できません）")
+            self.setText(tr("（画像を表示できません）"))
         elif self._pixmap is None:
             self.setText("")
         self._rescale()
@@ -69,7 +70,7 @@ class ImageListPanel(QWidget):
         self.image_list.setIconSize(QSize(56, 56))
         left_layout = QVBoxLayout(self)
         left_layout.setContentsMargins(0, 0, 0, 0)
-        hint = QLabel("画像（Ctrl/Shift+クリックで複数選択してまとめて追加）")
+        hint = QLabel(tr("画像（Ctrl/Shift+クリックで複数選択してまとめて追加）"))
         hint.setWordWrap(True)
         set_label_role(hint, LABEL_HINT)
         left_layout.addWidget(hint)
@@ -97,13 +98,13 @@ class ChatPanel(QSplitter):
         self.focus_layout.setContentsMargins(6, 2, 6, 2)
 
         self.input = QLineEdit()
-        self.input.setPlaceholderText("追加したい要素を入力（例: キッチンで料理している）→ Enter")
+        self.input.setPlaceholderText(tr("追加したい要素を入力（例: キッチンで料理している）→ Enter"))
         self.image_toggle = QToolButton()
-        self.image_toggle.setText("📷 画像を添付")
+        self.image_toggle.setText(tr("📷 画像を添付"))
         self.image_toggle.setCheckable(True)
-        self.image_toggle.setToolTip("この送信1回だけ、表示中の画像を縮小して送ります（トークン増）。"
-                                     "送信後は自動でオフに戻ります。")
-        self.send_btn = QPushButton("送信")
+        self.image_toggle.setToolTip(tr("この送信1回だけ、表示中の画像を縮小して送ります（トークン増）。"
+                                     "送信後は自動でオフに戻ります。"))
+        self.send_btn = QPushButton(tr("送信"))
         self.send_btn.setObjectName("primaryBtn")
         input_row = QHBoxLayout()
         input_row.addWidget(self.input, 1)
@@ -154,13 +155,12 @@ class ChatPanel(QSplitter):
             layout.setContentsMargins(0, 0, 0, 0)
             label = QLabel(f"Q. {question.question}")
             label.setStyleSheet("font-weight: bold; color: #c4b5fd;")
-            tip = (f"はい → {', '.join(question.yes_tags) or '（なし）'}\n"
-                   f"いいえ → {', '.join(question.no_tags) or '（なし）'}")
+            tip = (tr("はい → {yes_tags}\nいいえ → {no_tags}", yes_tags=', '.join(question.yes_tags) or tr('（なし）'), no_tags=', '.join(question.no_tags) or tr('（なし）')))
             label.setToolTip(tip)
             layout.addWidget(label, 1)
-            for text, answer in (("はい", "yes"), ("いいえ", "no"), ("スキップ", "skip")):
+            for text, answer in ((tr("はい"), "yes"), (tr("いいえ"), "no"), (tr("スキップ"), "skip")):
                 button = QPushButton(text)
-                button.setToolTip(tip + "\n（APIは呼びません）")
+                button.setToolTip(tip + tr("\n（APIは呼びません）"))
                 button.clicked.connect(lambda _=False, q=question, a=answer: on_answer(q, a))
                 layout.addWidget(button)
             self.questions_layout.addWidget(row)
@@ -172,12 +172,12 @@ class TagsPanel(QSplitter):
     def __init__(self) -> None:
         super().__init__(Qt.Orientation.Vertical)
         self.candidates = CandidatePanel()
-        self.add_btn = QPushButton("チェックしたタグを追加 (Ctrl+Enter)")
+        self.add_btn = QPushButton(tr("チェックしたタグを追加 (Ctrl+Enter)"))
         self.add_btn.setObjectName("successBtn")
         candidate_box = QWidget()
         candidate_layout = QVBoxLayout(candidate_box)
         candidate_layout.setContentsMargins(0, 0, 0, 0)
-        candidate_layout.addWidget(QLabel("候補（ダブルクリック / Alt+数字でチェック切り替え）"))
+        candidate_layout.addWidget(QLabel(tr("候補（ダブルクリック / Alt+数字でチェック切り替え）")))
         candidate_layout.addWidget(self.candidates, 1)
         candidate_layout.addWidget(self.add_btn)
 
@@ -187,14 +187,14 @@ class TagsPanel(QSplitter):
         set_label_role(self.existing_label, LABEL_HINT)
         self.added_list = QListWidget()
         self.added_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self.remove_btn = QPushButton("選択したタグを外す (Delete)")
-        self.save_btn = QPushButton("💾 txtに保存（バックアップ後）")
+        self.remove_btn = QPushButton(tr("選択したタグを外す (Delete)"))
+        self.save_btn = QPushButton(tr("💾 txtに保存（バックアップ後）"))
         tags_box = QWidget()
         tags_layout = QVBoxLayout(tags_box)
         tags_layout.setContentsMargins(0, 0, 0, 0)
-        tags_layout.addWidget(QLabel("元のタグ（AIは変更しません）"))
+        tags_layout.addWidget(QLabel(tr("元のタグ（AIは変更しません）")))
         tags_layout.addWidget(self.existing_label)
-        tags_layout.addWidget(QLabel("追加したタグ（未保存）"))
+        tags_layout.addWidget(QLabel(tr("追加したタグ（未保存）")))
         tags_layout.addWidget(self.added_list, 1)
         tags_layout.addWidget(self.remove_btn)
         tags_layout.addWidget(self.save_btn)
@@ -206,37 +206,35 @@ class TagsPanel(QSplitter):
 def status_text(settings, today: dict, dictionary_loading: bool, dictionary_error: str, dictionary) -> str:
     """画面下部の状態表示（モデル・今日の使用量・タグ辞書の状態）."""
     if dictionary_loading:
-        dictionary_state = "タグ辞書を読み込み中…"
+        dictionary_state = tr("タグ辞書を読み込み中…")
     elif dictionary_error:
-        dictionary_state = f"⚠ タグ辞書: {dictionary_error.splitlines()[0]}"
+        dictionary_state = tr("⚠ タグ辞書: {error}", error=dictionary_error.splitlines()[0])
     elif dictionary is not None:
-        dictionary_state = f"タグ辞書 {len(dictionary):,}件"
+        dictionary_state = tr("タグ辞書 {dictionary_count:,}件", dictionary_count=len(dictionary))
     else:
-        dictionary_state = "タグ辞書は未読み込み"
+        dictionary_state = tr("タグ辞書は未読み込み")
     limit = f"/{settings.rpd_limit}" if settings.rpd_limit else ""
     return (
-        f"{settings.model_name}（{'Gemini' if settings.provider == 'gemini' else 'OpenAI互換'}）| "
-        f"今日 {today['requests']}{limit}回・入力 {today['input_tokens']:,}・出力 {today['output_tokens']:,} tok | "
-        f"{dictionary_state}"
+        tr("{model_name}（{provider}）| 今日 {requests}{limit}回・入力 {input_tokens:,}・出力 {output_tokens:,} tok | {dictionary_state}", model_name=settings.model_name, provider='Gemini' if settings.provider == 'gemini' else tr('OpenAI互換'), requests=today['requests'], limit=limit, input_tokens=today['input_tokens'], output_tokens=today['output_tokens'], dictionary_state=dictionary_state)
     )
 
 
 def summarize(result: AssistResult) -> str:
     """AI の応答を、会話欄に出す1〜2行の要約にする."""
-    parts = [f"候補 {len(result.candidates)}件（確定 {len(result.suggested_tags)} / 推測 {len(result.possible_tags)}）"]
+    parts = [tr("候補 {candidates_count}件（確定 {suggested_tags_count} / 推測 {possible_tags_count}）", candidates_count=len(result.candidates), suggested_tags_count=len(result.suggested_tags), possible_tags_count=len(result.possible_tags))]
     if result.questions:
-        parts.append(f"質問 {len(result.questions)}件")
+        parts.append(tr("質問 {questions_count}件", questions_count=len(result.questions)))
     if result.fallback_used:
-        parts.append("AIの候補が無効だったため辞書検索で補完")
+        parts.append(tr("AIの候補が無効だったため辞書検索で補完"))
     if result.dropped:
-        parts.append(f"検証で除外 {len(result.dropped)}件")
+        parts.append(tr("検証で除外 {dropped_count}件", dropped_count=len(result.dropped)))
     if result.from_cache:
-        parts.append("前回の応答を再利用（API未使用）")
+        parts.append(tr("前回の応答を再利用（API未使用）"))
     elif result.usage:
         parts.append(f"{result.usage.input_tokens}+{result.usage.output_tokens} tok")
-    text = " ・".join(parts)
+    text = tr(" ・").join(parts)
     if result.dropped:
-        text += "\n除外: " + ", ".join(result.dropped[:10])
+        text += tr("\n除外: ") + ", ".join(result.dropped[:10])
     return text
 
 

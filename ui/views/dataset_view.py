@@ -14,6 +14,7 @@ from core.backup_manager import BackupManager
 from ui.dialogs import warn_failed_txt_creations
 from ui.workers import FunctionWorker, finished_thread_is_current, start_worker
 from ui.style import LABEL_MUTED, set_label_role
+from core.i18n import tr
 
 
 def _throttled_progress(report_progress):
@@ -90,12 +91,12 @@ class DatasetView(QWidget):
         lbl_icon.setAlignment(Qt.AlignCenter)
         drop_layout.addWidget(lbl_icon)
 
-        lbl_prompt = QLabel("LoRA学習用画像フォルダを選択してください\n(またはフォルダをここにドラッグ＆ドロップ)")
+        lbl_prompt = QLabel(tr("LoRA学習用画像フォルダを選択してください\n(またはフォルダをここにドラッグ＆ドロップ)"))
         lbl_prompt.setStyleSheet("font-size: 15px; font-weight: bold; color: #e4e4e7;")
         lbl_prompt.setAlignment(Qt.AlignCenter)
         drop_layout.addWidget(lbl_prompt)
 
-        btn_select = QPushButton("📂 フォルダを選択...")
+        btn_select = QPushButton(tr("📂 フォルダを選択..."))
         btn_select.setObjectName("primaryBtn")
         btn_select.setFixedWidth(200)
         btn_select.setStyleSheet("font-size: 14px; padding: 10px;")
@@ -106,7 +107,7 @@ class DatasetView(QWidget):
 
         # 最近開いたフォルダ
         recent_layout = QHBoxLayout()
-        lbl_recent = QLabel("最近開いたフォルダ:")
+        lbl_recent = QLabel(tr("最近開いたフォルダ:"))
         set_label_role(lbl_recent, LABEL_MUTED)
         recent_layout.addWidget(lbl_recent)
 
@@ -115,7 +116,7 @@ class DatasetView(QWidget):
         self.combo_recent.activated.connect(self._on_recent_selected)
         recent_layout.addWidget(self.combo_recent)
 
-        self.btn_clear_recent = QPushButton("履歴を消去")
+        self.btn_clear_recent = QPushButton(tr("履歴を消去"))
         self.btn_clear_recent.clicked.connect(self._clear_recent_folders)
         recent_layout.addWidget(self.btn_clear_recent)
         self._update_recent_combo()
@@ -124,15 +125,15 @@ class DatasetView(QWidget):
         main_layout.addLayout(recent_layout)
 
         # データセット概要グループ
-        self.info_group = QGroupBox("データセット概要")
+        self.info_group = QGroupBox(tr("データセット概要"))
         info_layout = QVBoxLayout(self.info_group)
         info_layout.setSpacing(8)
 
-        self.lbl_current_path = QLabel("選択フォルダ: なし")
+        self.lbl_current_path = QLabel(tr("選択フォルダ: なし"))
         self.lbl_current_path.setStyleSheet("color: #60a5fa; font-weight: bold;")
         info_layout.addWidget(self.lbl_current_path)
 
-        self.lbl_stats = QLabel("画像総数: 0 枚 | キャプション(txt)あり: 0 枚 | txtなし: 0 枚")
+        self.lbl_stats = QLabel(tr("画像総数: 0 枚 | キャプション(txt)あり: 0 枚 | txtなし: 0 枚"))
         self.lbl_stats.setStyleSheet("font-size: 13px; color: #d4d4d8;")
         info_layout.addWidget(self.lbl_stats)
 
@@ -141,7 +142,7 @@ class DatasetView(QWidget):
         self.loading_progress_widget = QWidget()
         progress_layout = QVBoxLayout(self.loading_progress_widget)
         progress_layout.setContentsMargins(0, 0, 0, 0)
-        self.loading_progress_label = QLabel("読み込み準備中...")
+        self.loading_progress_label = QLabel(tr("読み込み準備中..."))
         self.loading_progress_bar = QProgressBar()
         self.loading_progress_bar.setTextVisible(True)
         progress_layout.addWidget(self.loading_progress_label)
@@ -150,7 +151,7 @@ class DatasetView(QWidget):
         main_layout.addWidget(self.loading_progress_widget)
 
         # 開始ボタン
-        self.btn_start = QPushButton("🚀 自動整理を実行して確認画面へ進む ▶")
+        self.btn_start = QPushButton(tr("🚀 自動整理を実行して確認画面へ進む ▶"))
         self.btn_start.setObjectName("primaryBtn")
         self.btn_start.setEnabled(False)
         self.btn_start.setFixedHeight(45)
@@ -161,7 +162,7 @@ class DatasetView(QWidget):
         main_layout.addStretch()
 
     def _select_folder(self):
-        folder = QFileDialog.getExistingDirectory(self, "LoRA学習用画像フォルダを選択")
+        folder = QFileDialog.getExistingDirectory(self, tr("LoRA学習用画像フォルダを選択"))
         if folder:
             self.load_folder(folder)
 
@@ -172,7 +173,7 @@ class DatasetView(QWidget):
 
     def _update_recent_combo(self):
         self.combo_recent.clear()
-        self.combo_recent.addItem("-- 履歴から選択 --")
+        self.combo_recent.addItem(tr("-- 履歴から選択 --"))
         for p in self.config_mgr.recent_folders:
             self.combo_recent.addItem(p)
         self.btn_clear_recent.setEnabled(bool(self.config_mgr.recent_folders))
@@ -182,8 +183,8 @@ class DatasetView(QWidget):
             return
         answer = QMessageBox.question(
             self,
-            "最近フォルダー履歴を消去",
-            "最近開いたフォルダーの一覧をすべて消去しますか？",
+            tr("最近フォルダー履歴を消去"),
+            tr("最近開いたフォルダーの一覧をすべて消去しますか？"),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
@@ -201,7 +202,7 @@ class DatasetView(QWidget):
 
         self.lbl_stats.setToolTip("")
         self.last_empty_txt_backup_path = None
-        self.loading_progress_label.setText("読み込み準備中...")
+        self.loading_progress_label.setText(tr("読み込み準備中..."))
         self.loading_progress_bar.setRange(0, 0)
         self.loading_progress_widget.show()
         self.drop_frame.setEnabled(False)
@@ -246,16 +247,15 @@ class DatasetView(QWidget):
         self._update_recent_combo()
 
         # UI更新
-        self.lbl_current_path.setText(f"選択フォルダ: {path}")
+        self.lbl_current_path.setText(tr("選択フォルダ: {path}", path=path))
         total = self.dataset.total_images
         with_txt = self.dataset.total_with_txt
         without_txt = total - with_txt
         self.lbl_stats.setText(
-            f"画像総数: {total} 枚 | txtあり: {with_txt} 枚 | txtなし: {without_txt} 枚"
-            f" | 空txt新規作成: {self.dataset.created_txt_count} 枚"
+            tr("画像総数: {total} 枚 | txtあり: {with_txt} 枚 | txtなし: {without_txt} 枚 | 空txt新規作成: {created_txt_count} 枚", total=total, with_txt=with_txt, without_txt=without_txt, created_txt_count=self.dataset.created_txt_count)
         )
         if backup_path:
-            self.lbl_stats.setToolTip(f"空txt作成前のバックアップ:\n{backup_path}")
+            self.lbl_stats.setToolTip(tr("空txt作成前のバックアップ:\n{backup_path}", backup_path=backup_path))
         self.btn_start.setEnabled(total > 0)
         self.folder_loaded.emit(str(path))
         # Keep the activity indicator visible while connected views finish
@@ -265,7 +265,7 @@ class DatasetView(QWidget):
         if self.dataset.failed_txt_creations:
             warn_failed_txt_creations(
                 self, self.dataset.failed_txt_creations,
-                note="該当画像はタグコピペの適用先として使えません。",
+                note=tr("該当画像はタグコピペの適用先として使えません。"),
             )
 
     def _update_load_progress(self, phase: str, current: int, total: int):

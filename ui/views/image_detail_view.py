@@ -11,6 +11,7 @@ from core.dataset import ImageItem
 from core.tag_parser import parse_tags, format_tags, deduplicate_tags
 from core.tag_edit_service import set_tags
 from ui.style import LABEL_HINT, set_label_role
+from core.i18n import tr
 
 
 class ImageDetailDialog(QDialog):
@@ -22,7 +23,7 @@ class ImageDetailDialog(QDialog):
         self.all_items = all_items or [item]
         self.current_index = self.all_items.index(item) if item in self.all_items else 0
 
-        self.setWindowTitle(f"画像詳細・キャプション編集 - {self.item.filename}")
+        self.setWindowTitle(tr("画像詳細・キャプション編集 - {filename}", filename=self.item.filename))
         self.resize(1000, 750)
         self.setMinimumSize(800, 600)
 
@@ -42,7 +43,7 @@ class ImageDetailDialog(QDialog):
 
         top_bar.addStretch()
 
-        self.btn_prev = QPushButton("◀ 前の画像")
+        self.btn_prev = QPushButton(tr("◀ 前の画像"))
         self.btn_prev.clicked.connect(self._go_prev)
         top_bar.addWidget(self.btn_prev)
 
@@ -50,7 +51,7 @@ class ImageDetailDialog(QDialog):
         self.lbl_counter.setStyleSheet("color: #a1a1aa; padding: 0 8px;")
         top_bar.addWidget(self.lbl_counter)
 
-        self.btn_next = QPushButton("次の画像 ▶")
+        self.btn_next = QPushButton(tr("次の画像 ▶"))
         self.btn_next.clicked.connect(self._go_next)
         top_bar.addWidget(self.btn_next)
 
@@ -81,7 +82,7 @@ class ImageDetailDialog(QDialog):
         edit_layout.setContentsMargins(8, 0, 0, 0)
         edit_layout.setSpacing(8)
 
-        lbl_edit_title = QLabel("キャプション / タグ編集 (カンマ区切り)")
+        lbl_edit_title = QLabel(tr("キャプション / タグ編集 (カンマ区切り)"))
         lbl_edit_title.setStyleSheet("font-weight: bold; color: #f4f4f5;")
         edit_layout.addWidget(lbl_edit_title)
 
@@ -91,19 +92,19 @@ class ImageDetailDialog(QDialog):
         edit_layout.addWidget(self.txt_caption)
 
         # タグ重複排除ボタン
-        btn_dedup = QPushButton("🔄 重複タグを整理")
-        btn_dedup.setToolTip("キャプション内の重複しているタグを除去します")
+        btn_dedup = QPushButton(tr("🔄 重複タグを整理"))
+        btn_dedup.setToolTip(tr("キャプション内の重複しているタグを除去します"))
         btn_dedup.clicked.connect(self._deduplicate_caption)
         edit_layout.addWidget(btn_dedup)
 
         # 確認チェックボックス
-        self.chk_confirm = QCheckBox("この画像を確認済みにする")
+        self.chk_confirm = QCheckBox(tr("この画像を確認済みにする"))
         self.chk_confirm.setStyleSheet("font-weight: bold; font-size: 13px; color: #34d399;")
         self.chk_confirm.toggled.connect(self._on_check_toggled)
         edit_layout.addWidget(self.chk_confirm)
 
         # 元のキャプション表示（比較用）
-        lbl_orig_title = QLabel("元のキャプション:")
+        lbl_orig_title = QLabel(tr("元のキャプション:"))
         lbl_orig_title.setStyleSheet("color: #71717a; font-size: 11px; margin-top: 10px;")
         edit_layout.addWidget(lbl_orig_title)
 
@@ -123,7 +124,7 @@ class ImageDetailDialog(QDialog):
         # ボトムボタン
         bottom_layout = QHBoxLayout()
         bottom_layout.addStretch()
-        btn_close = QPushButton("閉じる")
+        btn_close = QPushButton(tr("閉じる"))
         btn_close.clicked.connect(self.accept)
         bottom_layout.addWidget(btn_close)
         main_layout.addLayout(bottom_layout)
@@ -143,7 +144,7 @@ class ImageDetailDialog(QDialog):
         self.txt_caption.setPlainText(item.current_caption)
         self.txt_caption.blockSignals(False)
 
-        self.lbl_orig_caption.setText(item.original_caption if item.original_caption else "(キャプションなし)")
+        self.lbl_orig_caption.setText(item.original_caption if item.original_caption else tr("(キャプションなし)"))
 
         # 画像読み込み
         if item.image_path.exists():
@@ -152,16 +153,16 @@ class ImageDetailDialog(QDialog):
                 if not pixmap.isNull():
                     w = pixmap.width()
                     h = pixmap.height()
-                    self.lbl_info.setText(f"解像度: {w} × {h} | ファイル: {item.image_path.name}")
+                    self.lbl_info.setText(tr("解像度: {width} × {height} | ファイル: {name}", width=w, height=h, name=item.image_path.name))
                     # アスペクト比を維持してフィット
                     scaled = pixmap.scaled(600, 600, Qt.KeepAspectRatio, Qt.SmoothTransformation)
                     self.lbl_image.setPixmap(scaled)
                 else:
-                    self.lbl_image.setText("画像の読み込みに失敗しました")
+                    self.lbl_image.setText(tr("画像の読み込みに失敗しました"))
             except Exception as e:
-                self.lbl_image.setText(f"画像読み込みエラー: {e}")
+                self.lbl_image.setText(tr("画像読み込みエラー: {error}", error=e))
         else:
-            self.lbl_image.setText("画像ファイルが存在しません")
+            self.lbl_image.setText(tr("画像ファイルが存在しません"))
 
     def _on_text_changed(self):
         new_text = self.txt_caption.toPlainText()

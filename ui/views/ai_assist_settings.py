@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 
 from core.ai_assist import AISettings, get_api_key, set_api_key
 from ui.style import LABEL_HINT, set_label_role
+from core.i18n import tr
 
 
 def _spin(value: int, low: int, high: int) -> QSpinBox:
@@ -27,9 +28,9 @@ class AIAssistSettingsWidget(QScrollArea):
         layout = QVBoxLayout(body)
 
         intro = QLabel(
-            "タグクレンジングの「🤖 AIタグ補完」で使うLLMの設定です。AIには既存タグ・入力文・回答済みの質問だけを送り、"
+            tr("タグクレンジングの「🤖 AIタグ補完」で使うLLMの設定です。AIには既存タグ・入力文・回答済みの質問だけを送り、"
             "画像は［📷 画像を添付］をオンにして送信したときだけ縮小して送ります。"
-            "Danbooruタグ辞書は「オートコンプリート辞書」のCSVを使います。"
+            "Danbooruタグ辞書は「オートコンプリート辞書」のCSVを使います。")
         )
         intro.setWordWrap(True)
         set_label_role(intro, LABEL_HINT)
@@ -37,9 +38,9 @@ class AIAssistSettingsWidget(QScrollArea):
 
         form = QFormLayout()
         self.provider = QComboBox()
-        self.provider.addItem("Gemini（無料枠）", "gemini")
-        self.provider.addItem("OpenAI互換（OpenAI / OpenRouter / LM Studio / Ollama / vLLM 等）", "openai")
-        form.addRow("プロバイダ", self.provider)
+        self.provider.addItem(tr("Gemini（無料枠）"), "gemini")
+        self.provider.addItem(tr("OpenAI互換（OpenAI / OpenRouter / LM Studio / Ollama / vLLM 等）"), "openai")
+        form.addRow(tr("プロバイダ"), self.provider)
         layout.addLayout(form)
 
         gemini = QGroupBox("Gemini")
@@ -49,43 +50,43 @@ class AIAssistSettingsWidget(QScrollArea):
         self.gemini_thinking.addItems(["minimal", "low", "medium", "high", ""])
         self.gemini_key = QLineEdit()
         self.gemini_key.setEchoMode(QLineEdit.EchoMode.Password)
-        self.gemini_key.setPlaceholderText("Google AI Studio のAPIキー（環境変数 GEMINI_API_KEY でも可）")
-        gemini_form.addRow("モデル", self.gemini_model)
-        gemini_form.addRow("思考レベル（空=指定しない）", self.gemini_thinking)
-        gemini_form.addRow("APIキー", self.gemini_key)
+        self.gemini_key.setPlaceholderText(tr("Google AI Studio のAPIキー（環境変数 GEMINI_API_KEY でも可）"))
+        gemini_form.addRow(tr("モデル"), self.gemini_model)
+        gemini_form.addRow(tr("思考レベル（空=指定しない）"), self.gemini_thinking)
+        gemini_form.addRow(tr("APIキー"), self.gemini_key)
         layout.addWidget(gemini)
 
-        openai = QGroupBox("OpenAI互換")
+        openai = QGroupBox(tr("OpenAI互換"))
         openai_form = QFormLayout(openai)
         self.openai_url = QLineEdit()
-        self.openai_url.setPlaceholderText("例: http://localhost:11434/v1 または https://api.openai.com/v1")
+        self.openai_url.setPlaceholderText(tr("例: http://localhost:11434/v1 または https://api.openai.com/v1"))
         self.openai_model = QLineEdit()
         self.openai_key = QLineEdit()
         self.openai_key.setEchoMode(QLineEdit.EchoMode.Password)
-        self.openai_key.setPlaceholderText("ローカルLLMは空欄でOK（環境変数 OPENAI_API_KEY でも可）")
-        self.openai_json = QCheckBox("JSONモードを指定（非対応サーバーは自動で無効化）")
-        self.openai_vision = QCheckBox("画像入力に対応したモデル")
+        self.openai_key.setPlaceholderText(tr("ローカルLLMは空欄でOK（環境変数 OPENAI_API_KEY でも可）"))
+        self.openai_json = QCheckBox(tr("JSONモードを指定（非対応サーバーは自動で無効化）"))
+        self.openai_vision = QCheckBox(tr("画像入力に対応したモデル"))
         openai_form.addRow("Base URL（…/v1）", self.openai_url)
-        openai_form.addRow("モデル", self.openai_model)
-        openai_form.addRow("APIキー", self.openai_key)
+        openai_form.addRow(tr("モデル"), self.openai_model)
+        openai_form.addRow(tr("APIキー"), self.openai_key)
         openai_form.addRow(self.openai_json)
         openai_form.addRow(self.openai_vision)
         # 接続先は自由に設定できるため、APIキーの送り先になることを明記する（レビュー #13 L4）
         self.openai_url_note = QLabel(
-            "※ APIキーは、上の Base URL の接続先にそのまま送られます。"
-            "信頼できる接続先（OpenAI の公式 URL や自分の PC で動かしているサーバーなど）だけを設定してください。"
+            tr("※ APIキーは、上の Base URL の接続先にそのまま送られます。"
+            "信頼できる接続先（OpenAI の公式 URL や自分の PC で動かしているサーバーなど）だけを設定してください。")
         )
         self.openai_url_note.setWordWrap(True)
         set_label_role(self.openai_url_note, LABEL_HINT)
         openai_form.addRow(self.openai_url_note)
         layout.addWidget(openai)
 
-        key_note = QLabel("APIキーは設定ファイルには保存せず、Windowsの資格情報マネージャーに保存します。")
+        key_note = QLabel(tr("APIキーは設定ファイルには保存せず、Windowsの資格情報マネージャーに保存します。"))
         key_note.setWordWrap(True)
         set_label_role(key_note, LABEL_HINT)
         layout.addWidget(key_note)
 
-        limits = QGroupBox("上限・トークン節約")
+        limits = QGroupBox(tr("上限・トークン節約"))
         limits_form = QFormLayout(limits)
         self.temperature = QDoubleSpinBox()
         self.temperature.setRange(0, 2)
@@ -96,8 +97,8 @@ class AIAssistSettingsWidget(QScrollArea):
         self.max_out = _spin(AISettings().max_output_tokens, 100, 65536)
         self.retry_max_out = _spin(AISettings().retry_max_output_tokens, 0, 65536)
         self.retry_max_out.setToolTip(
-            "Gemini で、出力上限に達して応答が空だったときに、この上限で1回だけ再試行します。\n"
-            "0、または最大出力トークン以下にすると再試行しません。再試行も1分・1日の回数に数えます。"
+            tr("Gemini で、出力上限に達して応答が空だったときに、この上限で1回だけ再試行します。\n"
+            "0、または最大出力トークン以下にすると再試行しません。再試行も1分・1日の回数に数えます。")
         )
         self.max_existing = _spin(60, 0, 500)
         self.max_hints = _spin(15, 0, 100)
@@ -105,25 +106,25 @@ class AIAssistSettingsWidget(QScrollArea):
         self.max_p = _spin(8, 0, 30)
         self.max_q = _spin(2, 0, 5)
         self.image_side = _spin(512, 128, 2048)
-        self.cache = QCheckBox("同じ内容の送信は前回の応答を再利用（APIを呼ばない）")
+        self.cache = QCheckBox(tr("同じ内容の送信は前回の応答を再利用（APIを呼ばない）"))
         limits_form.addRow("temperature", self.temperature)
-        limits_form.addRow("応答待ちの上限（秒）", self.timeout)
-        limits_form.addRow("1分あたりの上限（0=無制限）", self.rpm)
-        limits_form.addRow("1日あたりの上限（0=無制限）", self.rpd)
-        quota_note = QLabel("※ 無料枠の実際の上限は Google AI Studio のレート制限ページで確認してください")
+        limits_form.addRow(tr("応答待ちの上限（秒）"), self.timeout)
+        limits_form.addRow(tr("1分あたりの上限（0=無制限）"), self.rpm)
+        limits_form.addRow(tr("1日あたりの上限（0=無制限）"), self.rpd)
+        quota_note = QLabel(tr("※ 無料枠の実際の上限は Google AI Studio のレート制限ページで確認してください"))
         set_label_role(quota_note, LABEL_HINT)
         limits_form.addRow(quota_note)
-        limits_form.addRow("最大出力トークン", self.max_out)
-        limits_form.addRow("再試行時の最大出力トークン（0=再試行しない）", self.retry_max_out)
-        token_note = QLabel("※ Gemini では、思考に使うトークンも最大出力トークンに含まれます")
+        limits_form.addRow(tr("最大出力トークン"), self.max_out)
+        limits_form.addRow(tr("再試行時の最大出力トークン（0=再試行しない）"), self.retry_max_out)
+        token_note = QLabel(tr("※ Gemini では、思考に使うトークンも最大出力トークンに含まれます"))
         set_label_role(token_note, LABEL_HINT)
         limits_form.addRow(token_note)
-        limits_form.addRow("送信する既存タグ数の上限", self.max_existing)
-        limits_form.addRow("辞書ヒント数", self.max_hints)
-        limits_form.addRow("確定候補の最大数", self.max_s)
-        limits_form.addRow("推測候補の最大数", self.max_p)
-        limits_form.addRow("質問の最大数", self.max_q)
-        limits_form.addRow("送信画像の長辺(px)", self.image_side)
+        limits_form.addRow(tr("送信する既存タグ数の上限"), self.max_existing)
+        limits_form.addRow(tr("辞書ヒント数"), self.max_hints)
+        limits_form.addRow(tr("確定候補の最大数"), self.max_s)
+        limits_form.addRow(tr("推測候補の最大数"), self.max_p)
+        limits_form.addRow(tr("質問の最大数"), self.max_q)
+        limits_form.addRow(tr("送信画像の長辺(px)"), self.image_side)
         limits_form.addRow(self.cache)
         layout.addWidget(limits)
         layout.addStretch(1)
@@ -187,8 +188,7 @@ class AIAssistSettingsWidget(QScrollArea):
                 if edit.text().strip() != get_api_key(provider):
                     set_api_key(provider, edit.text().strip())
         except Exception as error:  # noqa: BLE001
-            return (f"APIキーを保存できませんでした: {error}\n"
-                    "環境変数 GEMINI_API_KEY / OPENAI_API_KEY でも指定できます。")
+            return (tr("APIキーを保存できませんでした: {error}\n環境変数 GEMINI_API_KEY / OPENAI_API_KEY でも指定できます。", error=error))
         return ""
 
 

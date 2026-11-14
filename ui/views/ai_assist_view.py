@@ -28,6 +28,7 @@ from ui.views.ai_assist_panels import (
     ROLE_PATH, ROLE_TAG, ChatPanel, ImageListPanel, TagsPanel, status_text, summarize,
 )
 from ui.workers import FunctionWorker, finished_thread_is_current, start_worker
+from core.i18n import tr
 
 
 def _request_assistant(report_progress, assistant, request):
@@ -287,19 +288,19 @@ class AITagAssistView(QWidget):
         targets = self.targets()
         batch = len(targets) > 1
         if not targets:
-            self.target_label.setText("画像を選択してください（データセットを読み込むと一覧に表示されます）")
+            self.target_label.setText(tr("画像を選択してください（データセットを読み込むと一覧に表示されます）"))
             self.preview.set_image(None)
         elif batch:
             names = ", ".join(item.filename for item in targets[:6]) + (" …" if len(targets) > 6 else "")
-            self.target_label.setText(f"【まとめて追加】{len(targets)}枚選択中: {names}")
+            self.target_label.setText(tr("【まとめて追加】{targets_count}枚選択中: {names}", targets_count=len(targets), names=names))
             self.preview.set_image(targets[0].image_path)
         else:
             self.target_label.setText(targets[0].filename)
             self.preview.set_image(targets[0].image_path)
-        self.add_btn.setText(f"チェックしたタグを選択中の{len(targets)}枚に追加 (Ctrl+Enter)" if batch
-                             else "チェックしたタグを追加 (Ctrl+Enter)")
-        self.focus_group.setTitle("対象カテゴリ（複数選択時・保存されます）" if batch
-                                  else "対象カテゴリ（1枚ずつ・保存されます）")
+        self.add_btn.setText(tr("チェックしたタグを選択中の{targets_count}枚に追加 (Ctrl+Enter)", targets_count=len(targets)) if batch
+                             else tr("チェックしたタグを追加 (Ctrl+Enter)"))
+        self.focus_group.setTitle(tr("対象カテゴリ（複数選択時・保存されます）") if batch
+                                  else tr("対象カテゴリ（1枚ずつ・保存されます）"))
         can_image = len(targets) == 1 and self.service.settings.supports_image
         self.image_toggle.setEnabled(can_image)
         if not can_image:
@@ -326,8 +327,8 @@ class AITagAssistView(QWidget):
     def _render_tags(self) -> None:
         targets = self.targets()
         original = [to_caption(key, self._style) for key in self.common_original()]
-        prefix = "（全員に共通）" if len(targets) > 1 else ""
-        self.existing_label.setText(prefix + (", ".join(original) if original else "（なし）"))
+        prefix = tr("（全員に共通）") if len(targets) > 1 else ""
+        self.existing_label.setText(prefix + (", ".join(original) if original else tr("（なし）")))
         self.added_list.clear()
         dictionary = self.service.dictionary
         for key in self.common_added():
@@ -336,7 +337,7 @@ class AITagAssistView(QWidget):
             entry.setData(ROLE_TAG, key)
             self.added_list.addItem(entry)
         total = self.dataset.total_modified
-        self.save_btn.setText(f"💾 txtに保存（バックアップ後）　未保存の変更: {total}枚")
+        self.save_btn.setText(tr("💾 txtに保存（バックアップ後）　未保存の変更: {total}枚", total=total))
         self.save_btn.setEnabled(total > 0)
 
     def _update_status(self) -> None:
@@ -385,7 +386,7 @@ class AITagAssistView(QWidget):
             try:
                 image = prepare_image(targets[0].image_path, self.service.settings.image_max_side)
             except Exception as error:  # noqa: BLE001
-                session.log.append(ChatEntry(role="info", text=f"⚠ 画像を読み込めませんでした: {error}"))
+                session.log.append(ChatEntry(role="info", text=tr("⚠ 画像を読み込めませんでした: {error}", error=error)))
                 self._render_log()
                 return
         self.image_toggle.setChecked(False)  # 送信ごとに必ずオフへ戻す
@@ -401,7 +402,7 @@ class AITagAssistView(QWidget):
         )
         self._request_context = (self.target_key(), session, text)
         session.inputs.append(text)
-        session.log.append(ChatEntry(role="user", text=text + ("　📷画像添付" if image else "")))
+        session.log.append(ChatEntry(role="user", text=text + (tr("　📷画像添付") if image else "")))
         self.input.clear()
         self._set_busy(True)
         self._render_log()
@@ -418,7 +419,7 @@ class AITagAssistView(QWidget):
         if error or result is None:
             if session.inputs and session.inputs[-1] == text:
                 session.inputs.pop()
-            session.log.append(ChatEntry(role="info", text=f"⚠ {error or '応答がありません'}"))
+            session.log.append(ChatEntry(role="info", text=f"⚠ {error or tr('応答がありません')}"))
             if key == self.target_key() and not self.input.text():
                 self.input.setText(text)  # 再送しやすいよう入力を戻す
         else:
@@ -442,7 +443,7 @@ class AITagAssistView(QWidget):
 
     def _set_busy(self, busy: bool) -> None:
         self.busy = busy
-        self.send_btn.setText("問い合わせ中…" if busy else "送信")
+        self.send_btn.setText(tr("問い合わせ中…") if busy else tr("送信"))
         self._update_status()
 
     # ================================================================ タグの追加・削除
@@ -467,7 +468,7 @@ class AITagAssistView(QWidget):
         count = self._append_tags(checked)
         result.suggested_tags = []
         result.possible_tags = []
-        session.log.append(ChatEntry(role="info", text=f"追加: {', '.join(checked) or '（なし）'}（{count}件）"))
+        session.log.append(ChatEntry(role="info", text=tr("追加: {checked}（{count}件）", checked=', '.join(checked) or tr('（なし）'), count=count)))
         self._after_edit(count)
         self.input.setFocus()
 
@@ -476,14 +477,14 @@ class AITagAssistView(QWidget):
         result = self.results.get(self.target_key())
         if session is None:
             return
-        label = {"yes": "はい", "no": "いいえ", "skip": "不明"}[answer]
+        label = {"yes": tr("はい"), "no": tr("いいえ"), "skip": tr("不明")}[answer]
         tags = question.yes_tags if answer == "yes" else question.no_tags if answer == "no" else []
         count = self._append_tags(tags)
         session.answered.append(Answer(question=question.question, answer=label))
         if result:
             result.questions = [q for q in result.questions if q.id != question.id]
         session.log.append(ChatEntry(role="info", text=f"Q. {question.question} → {label}"
-                                     + (f"（追加: {', '.join(tags)}）" if count else "")))
+                                     + (tr("（追加: {tags}）", tags=', '.join(tags)) if count else "")))
         self._after_edit(count)
 
     def remove_added(self) -> None:
@@ -499,7 +500,7 @@ class AITagAssistView(QWidget):
             return
         for key in keys:
             session.add_rejected(key)
-        session.log.append(ChatEntry(role="info", text=f"外した: {', '.join(sorted(keys))}"))
+        session.log.append(ChatEntry(role="info", text=tr("外した: {keys}", keys=', '.join(sorted(keys)))))
         self._after_edit(len(changed_items))
 
     def _after_edit(self, changed: int) -> None:

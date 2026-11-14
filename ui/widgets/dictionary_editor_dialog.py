@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 
 from core.dictionary_io import backup_dictionary_file, save_dictionary_atomic
 from core.tag_dictionary import build_custom_tag_dict, load_tag_dictionary, normalize_tag
+from core.i18n import tr
 
 
 class DictionaryEditorDialog(QDialog):
@@ -23,12 +24,12 @@ class DictionaryEditorDialog(QDialog):
         self.dictionary = load_tag_dictionary(self.dictionary_path)
         self.categories: Dict[str, dict] = self.dictionary.get("categories", {})
         self.tag_rows: List[str] = []
-        self.setWindowTitle("選択画像のタグ分類を編集")
+        self.setWindowTitle(tr("選択画像のタグ分類を編集"))
         self.resize(620, 520)
 
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(
-            "選択画像のタグごとに正しい大分類を選び、保存してください。"
+            tr("選択画像のタグごとに正しい大分類を選び、保存してください。")
         ))
 
         custom_dict = build_custom_tag_dict(self.dictionary)
@@ -44,9 +45,9 @@ class DictionaryEditorDialog(QDialog):
         }
 
         filter_row = QHBoxLayout()
-        filter_row.addWidget(QLabel("現在の分類で絞り込み:"))
+        filter_row.addWidget(QLabel(tr("現在の分類で絞り込み:")))
         self.category_filter = QComboBox()
-        self.category_filter.addItem("すべてのカテゴリ", None)
+        self.category_filter.addItem(tr("すべてのカテゴリ"), None)
         for category in self.category_ids:
             self.category_filter.addItem(
                 self.category_labels.get(category, category), category
@@ -56,7 +57,7 @@ class DictionaryEditorDialog(QDialog):
         layout.addLayout(filter_row)
 
         self.table = QTableWidget(0, 2)
-        self.table.setHorizontalHeaderLabels(["タグ", "分類先"])
+        self.table.setHorizontalHeaderLabels([tr("タグ"), tr("分類先")])
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setColumnWidth(0, 320)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
@@ -65,7 +66,7 @@ class DictionaryEditorDialog(QDialog):
         self.table.setAutoScroll(False)
         layout.addWidget(self.table)
 
-        self.save_progress_label = QLabel("辞書を保存しています…")
+        self.save_progress_label = QLabel(tr("辞書を保存しています…"))
         self.save_progress_label.setStyleSheet("color: #8ab4f8; font-weight: bold;")
         self.save_progress_label.hide()
         layout.addWidget(self.save_progress_label)

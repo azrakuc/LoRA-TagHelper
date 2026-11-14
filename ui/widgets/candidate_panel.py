@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QTreeWidget, QTreeWidgetItem
 
 from core.ai_assist.categories import UNCATEGORIZED
 from core.ai_assist.models import TagCandidate
+from core.i18n import tr
 
 CONF_LABEL = {"high": "High", "medium": "Med", "low": "Low"}
 CONF_COLOR = {"high": "#34d399", "medium": "#fbbf24", "low": "#a1a1aa"}
@@ -16,7 +17,7 @@ ROLE_TAG = Qt.ItemDataRole.UserRole
 class CandidatePanel(QTreeWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setHeaderLabels(["タグ", "訳語", "信頼度", "備考"])
+        self.setHeaderLabels([tr("タグ"), tr("訳語"), tr("信頼度"), tr("備考")])
         self.setColumnWidth(0, 190)
         self.setColumnWidth(1, 120)
         self.setColumnWidth(2, 50)
@@ -35,7 +36,7 @@ class CandidatePanel(QTreeWidget):
             item.setCheckState(0, Qt.CheckState.Checked if c.confidence == "high" else Qt.CheckState.Unchecked)
             item.setForeground(2, QBrush(QColor(CONF_COLOR[c.confidence])))
             item.setData(0, ROLE_TAG, c.tag)
-            item.setToolTip(0, f"{c.tag}\nカテゴリ: {', '.join(c.categories)}\n{c.note}".strip())
+            item.setToolTip(0, tr("{tag}\nカテゴリ: {categories}\n{note}", tag=c.tag, categories=', '.join(c.categories), note=c.note).strip())
             if group_by_category:
                 category = c.categories[0] if c.categories else UNCATEGORIZED
                 if category not in groups:

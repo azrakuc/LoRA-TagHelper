@@ -19,6 +19,7 @@ from core.tag_dictionary import build_category_labels, build_group_order, normal
 from core.tag_sorter import TagSorter
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
 from ui.style import LABEL_HINT, LABEL_SUBTITLE, set_label_role
+from core.i18n import tr
 
 
 class PreviewView(QWidget):
@@ -60,19 +61,19 @@ class PreviewView(QWidget):
         summary_layout.setContentsMargins(10, 6, 10, 6)
         summary_layout.setSpacing(8)
 
-        self.lbl_summary = QLabel("変更対象画像数: 0 枚 | 削除タグ数: 0 個")
+        self.lbl_summary = QLabel(tr("変更対象画像数: 0 枚 | 削除タグ数: 0 個"))
         self.lbl_summary.setStyleSheet("font-size: 13px; font-weight: bold; color: #93c5fd;")
         summary_layout.addWidget(self.lbl_summary)
         summary_layout.addStretch(1)
 
-        self.btn_save = QPushButton("💾 確定して保存 (txtを更新)")
+        self.btn_save = QPushButton(tr("💾 確定して保存 (txtを更新)"))
         self.btn_save.setObjectName("successBtn")
         self.btn_save.setStyleSheet("font-size: 12px; padding: 5px 12px;")
-        self.btn_save.setToolTip("現在の差分をバックアップ後、txtファイルへ保存します")
+        self.btn_save.setToolTip(tr("現在の差分をバックアップ後、txtファイルへ保存します"))
         self.btn_save.clicked.connect(self._on_save_clicked)
         summary_layout.addWidget(self.btn_save)
 
-        lbl_fixed = QLabel("先頭固定")
+        lbl_fixed = QLabel(tr("先頭固定"))
         lbl_fixed.setStyleSheet("color: #d4d4d8; font-size: 12px;")
         summary_layout.addWidget(lbl_fixed)
 
@@ -81,20 +82,20 @@ class PreviewView(QWidget):
         default_fixed = self.config_mgr.fixed_tag_count if self.config_mgr else 1
         self.spin_fixed.setValue(default_fixed)
         self.spin_fixed.setFixedWidth(54)
-        self.spin_fixed.setToolTip("この数だけ先頭のタグを並べ替えずに残します")
+        self.spin_fixed.setToolTip(tr("この数だけ先頭のタグを並べ替えずに残します"))
         summary_layout.addWidget(self.spin_fixed)
 
-        self.btn_auto_sort = QPushButton("↕ タグを整列")
+        self.btn_auto_sort = QPushButton(tr("↕ タグを整列"))
         self.btn_auto_sort.setObjectName("primaryBtn")
         self.btn_auto_sort.setStyleSheet("font-size: 12px; padding: 5px 12px;")
-        self.btn_auto_sort.setToolTip("設定中の辞書カテゴリ順でタグを並べ替えます")
+        self.btn_auto_sort.setToolTip(tr("設定中の辞書カテゴリ順でタグを並べ替えます"))
         self.btn_auto_sort.clicked.connect(self._on_auto_sort_clicked)
         summary_layout.addWidget(self.btn_auto_sort)
 
         main_layout.addWidget(summary_frame)
 
         category_order_row = QHBoxLayout()
-        category_order_label = QLabel("カテゴリ順")
+        category_order_label = QLabel(tr("カテゴリ順"))
         category_order_label.setStyleSheet("font-weight: bold; color: #d4d4d8;")
         category_order_row.addWidget(category_order_label)
 
@@ -103,22 +104,22 @@ class PreviewView(QWidget):
         self.list_category_order.setWrapping(False)
         self.list_category_order.setFixedHeight(46)
         self.list_category_order.setSelectionMode(QListWidget.SingleSelection)
-        self.list_category_order.setToolTip("カテゴリを選択し、矢印ボタンでソート順を変更します")
+        self.list_category_order.setToolTip(tr("カテゴリを選択し、矢印ボタンでソート順を変更します"))
         self.list_category_order.itemSelectionChanged.connect(self._refresh_current_diff)
         category_order_row.addWidget(self.list_category_order, stretch=1)
 
         self.btn_category_up = QPushButton("↑")
-        self.btn_category_up.setToolTip("選択カテゴリを前へ移動")
+        self.btn_category_up.setToolTip(tr("選択カテゴリを前へ移動"))
         self.btn_category_up.clicked.connect(lambda: self._move_category_order(-1))
         category_order_row.addWidget(self.btn_category_up)
 
         self.btn_category_down = QPushButton("↓")
-        self.btn_category_down.setToolTip("選択カテゴリを後ろへ移動")
+        self.btn_category_down.setToolTip(tr("選択カテゴリを後ろへ移動"))
         self.btn_category_down.clicked.connect(lambda: self._move_category_order(1))
         category_order_row.addWidget(self.btn_category_down)
 
-        self.btn_category_reset = QPushButton("初期順")
-        self.btn_category_reset.setToolTip("選択中の辞書に定義された初期順へ戻します")
+        self.btn_category_reset = QPushButton(tr("初期順"))
+        self.btn_category_reset.setToolTip(tr("選択中の辞書に定義された初期順へ戻します"))
         self.btn_category_reset.clicked.connect(self._reset_category_order)
         category_order_row.addWidget(self.btn_category_reset)
 
@@ -137,13 +138,13 @@ class PreviewView(QWidget):
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(6)
 
-        lbl_files = QLabel("データセットファイル一覧")
+        lbl_files = QLabel(tr("データセットファイル一覧"))
         set_label_role(lbl_files, LABEL_SUBTITLE)
         left_layout.addWidget(lbl_files)
 
         self.table_files = QTableWidget()
         self.table_files.setColumnCount(4)
-        self.table_files.setHorizontalHeaderLabels(["ファイル名", "元タグ数", "現在", "状態"])
+        self.table_files.setHorizontalHeaderLabels([tr("ファイル名"), tr("元タグ数"), tr("現在"), tr("状態")])
         self.table_files.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.table_files.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
         self.table_files.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
@@ -162,20 +163,20 @@ class PreviewView(QWidget):
         right_layout.setSpacing(6)
 
         diff_title_row = QHBoxLayout()
-        lbl_diff_title = QLabel("キャプション差分 (Diff)")
+        lbl_diff_title = QLabel(tr("キャプション差分 (Diff)"))
         set_label_role(lbl_diff_title, LABEL_SUBTITLE)
         diff_title_row.addWidget(lbl_diff_title)
-        self.lbl_highlight_hint = QLabel("カテゴリ順を選択すると該当タグを黄色枠で表示")
+        self.lbl_highlight_hint = QLabel(tr("カテゴリ順を選択すると該当タグを黄色枠で表示"))
         set_label_role(self.lbl_highlight_hint, LABEL_HINT)
         diff_title_row.addWidget(self.lbl_highlight_hint)
         diff_title_row.addStretch(1)
-        self.btn_edit_dictionary = QPushButton("✏ 辞書を編集")
+        self.btn_edit_dictionary = QPushButton(tr("✏ 辞書を編集"))
         self.btn_edit_dictionary.setObjectName("primaryBtn")
         self.btn_edit_dictionary.clicked.connect(self._open_dictionary_editor)
         diff_title_row.addWidget(self.btn_edit_dictionary)
         right_layout.addLayout(diff_title_row)
 
-        self.lbl_image_preview = QLabel("画像を選択してください")
+        self.lbl_image_preview = QLabel(tr("画像を選択してください"))
         self.lbl_image_preview.setAlignment(Qt.AlignCenter)
         self.lbl_image_preview.setFixedSize(180, 130)
         self.lbl_image_preview.setStyleSheet(
@@ -203,7 +204,7 @@ class PreviewView(QWidget):
         self.list_category_order.blockSignals(True)
         self._populate_category_list(order)
         self.list_category_order.blockSignals(False)
-        self.lbl_category_order_status.setText(f"{len(order)}カテゴリ")
+        self.lbl_category_order_status.setText(tr("{order_count}カテゴリ", order_count=len(order)))
 
     def _category_labels(self) -> dict:
         return self.config_mgr.get_category_labels() if self.config_mgr else build_category_labels()
@@ -243,7 +244,7 @@ class PreviewView(QWidget):
             entry.setToolTip(category)
 
         self._save_category_order()
-        self.lbl_category_order_status.setText("順序を保存しました。『タグを整列』で適用できます")
+        self.lbl_category_order_status.setText(tr("順序を保存しました。『タグを整列』で適用できます"))
 
     def _save_category_order(self):
         if not self.config_mgr:
@@ -268,7 +269,7 @@ class PreviewView(QWidget):
                 self.config_mgr.save()
 
         self._populate_category_list(order)
-        self.lbl_category_order_status.setText("初期順へ戻しました")
+        self.lbl_category_order_status.setText(tr("初期順へ戻しました"))
 
     def refresh_preview(self):
         """Show every dataset file while keeping the save list limited to changes."""
@@ -292,7 +293,7 @@ class PreviewView(QWidget):
         )
 
         self.lbl_summary.setText(
-            f"変更対象画像数: {len(self.modified_items)} 枚 | 削除タグ総数: {total_deleted_tags} 個"
+            tr("変更対象画像数: {modified_items_count} 枚 | 削除タグ総数: {total_deleted_tags} 個", modified_items_count=len(self.modified_items), total_deleted_tags=total_deleted_tags)
         )
         self.btn_save.setEnabled(len(self.modified_items) > 0)
 
@@ -323,7 +324,7 @@ class PreviewView(QWidget):
             item_orig.setTextAlignment(Qt.AlignCenter)
             item_current.setText(str(len(item.current_tags)))
             item_current.setTextAlignment(Qt.AlignCenter)
-            item_state.setText("変更あり" if item.is_modified else "未変更")
+            item_state.setText(tr("変更あり") if item.is_modified else tr("未変更"))
             item_state.setTextAlignment(Qt.AlignCenter)
             item_state.setForeground(Qt.green if item.is_modified else Qt.gray)
 
@@ -341,7 +342,7 @@ class PreviewView(QWidget):
         else:
             self._current_diff_item = None
             self._show_image_preview(None)
-            self.browser_diff.setHtml("<p style='color: #a1a1aa;'>画像フォルダーを読み込んでください。</p>")
+            self.browser_diff.setHtml(f"<p style='color: #a1a1aa;'>{tr('画像フォルダーを読み込んでください。')}</p>")
 
     def apply_dataset_change(self, change):
         """データセットの変更を表示に反映する（ui.dataset_events から呼ばれる）。"""
@@ -389,11 +390,11 @@ class PreviewView(QWidget):
             selected_item = self.list_category_order.currentItem()
             category_label = selected_item.text().split(". ", 1)[-1] if selected_item else selected_category
             self.lbl_highlight_hint.setText(
-                f"{escape(category_label)}: {len(matching_tags)} タグを黄色で強調"
-                if matching_tags else f"{escape(category_label)}: 該当タグなし"
+                tr("{category_label}: {matching_tags_count} タグを黄色で強調", category_label=escape(category_label), matching_tags_count=len(matching_tags))
+                if matching_tags else tr("{category_label}: 該当タグなし", category_label=escape(category_label))
             )
         else:
-            self.lbl_highlight_hint.setText("カテゴリ順を選択すると該当タグを黄色で強調")
+            self.lbl_highlight_hint.setText(tr("カテゴリ順を選択すると該当タグを黄色で強調"))
 
         def render_tag(tag: str, change: str = "") -> str:
             safe_tag = escape(tag)
@@ -413,11 +414,12 @@ class PreviewView(QWidget):
         # 追加されたタグ
         added = [t for t in item.current_tags if t not in orig_tags_set]
 
+        # 見出しの語だけを訳す（HTML は翻訳ファイルに入れない）
         html = f"""
         <div style="padding: 10px; line-height: 1.6;">
-            <h3 style="color: #60a5fa; margin-bottom: 8px;">ファイル: {escape(item.filename)}</h3>
-            
-            <p><b style="color: #ef4444;">【変更前】</b><br/>
+            <h3 style="color: #60a5fa; margin-bottom: 8px;">{escape(tr("ファイル: {filename}", filename=item.filename))}</h3>
+
+            <p><b style="color: #ef4444;">{tr("【変更前】")}</b><br/>
             <span style="color: #d4d4d8; background-color: #27272a; padding: 4px 8px; border-radius: 4px; display: block;">
         """
 
@@ -428,7 +430,7 @@ class PreviewView(QWidget):
         html += f"""
             </span></p>
 
-            <p style="margin-top: 14px;"><b style="color: #10b981;">【変更後】</b><br/>
+            <p style="margin-top: 14px;"><b style="color: #10b981;">{tr("【変更後】")}</b><br/>
             <span style="color: #d4d4d8; background-color: #27272a; padding: 4px 8px; border-radius: 4px; display: block;">
         """
 
@@ -440,8 +442,8 @@ class PreviewView(QWidget):
             </span></p>
 
             <div style="margin-top: 16px; font-size: 11px; color: #a1a1aa;">
-                <b>削除タグ:</b> {escape(", ".join(deleted) if deleted else "なし")}<br/>
-                <b>追加タグ:</b> {escape(", ".join(added) if added else "なし")}
+                <b>{tr("削除タグ:")}</b> {escape(", ".join(deleted) if deleted else tr("なし"))}<br/>
+                <b>{tr("追加タグ:")}</b> {escape(", ".join(added) if added else tr("なし"))}
             </div>
         </div>
         """
@@ -475,12 +477,12 @@ class PreviewView(QWidget):
     def _open_dictionary_editor(self):
         if not self.config_mgr or not self.config_mgr.tag_dictionary_available:
             QMessageBox.information(
-                self, "JSON辞書が利用できません",
-                "設定画面でJSON辞書を作成または選択してから編集してください。",
+                self, tr("JSON辞書が利用できません"),
+                tr("設定画面でJSON辞書を作成または選択してから編集してください。"),
             )
             return
         if self._current_diff_item is None:
-            QMessageBox.information(self, "画像が未選択です", "一覧から画像を選択してください。")
+            QMessageBox.information(self, tr("画像が未選択です"), tr("一覧から画像を選択してください。"))
             return
 
         dialog = DictionaryEditorDialog(
@@ -505,7 +507,7 @@ class PreviewView(QWidget):
     def _show_image_preview(self, item: Optional[ImageItem]):
         if item is None:
             self.lbl_image_preview.setPixmap(QPixmap())
-            self.lbl_image_preview.setText("画像を選択してください")
+            self.lbl_image_preview.setText(tr("画像を選択してください"))
             self.lbl_image_preview.setToolTip("")
             return
 
@@ -513,7 +515,7 @@ class PreviewView(QWidget):
         self.lbl_image_preview.setToolTip(str(item.image_path))
         if pixmap.isNull():
             self.lbl_image_preview.setPixmap(QPixmap())
-            self.lbl_image_preview.setText("画像を表示できません")
+            self.lbl_image_preview.setText(tr("画像を表示できません"))
             return
 
         self.lbl_image_preview.setText("")
@@ -532,7 +534,7 @@ class PreviewView(QWidget):
     def _on_auto_sort_clicked(self):
         """指定されたルールでデータセット内の全画像のタグを自動整列 (オートソート)"""
         if not self.dataset.items:
-            QMessageBox.information(self, "情報", "画像データセットが読み込まれていません。")
+            QMessageBox.information(self, tr("情報"), tr("画像データセットが読み込まれていません。"))
             return
 
         fixed_count = self.spin_fixed.value()
@@ -584,16 +586,13 @@ class PreviewView(QWidget):
             self.data_changed.emit()
             QMessageBox.information(
                 self,
-                "オートソート完了",
-                f"{modified_count} 枚の画像のタグをルールに従って整列しました。\n"
-                f"(先頭 {fixed_count} 個は固定、以降をグループ順に並べ替え)\n\n"
-                "※ 差分プレビューで並び順を確認し、「確定して保存」で反映できます。\n"
-                "※ Ctrl+Z で直前の状態に戻すことも可能です。"
+                tr("オートソート完了"),
+                tr("{modified_count} 枚の画像のタグをルールに従って整列しました。\n(先頭 {fixed_count} 個は固定、以降をグループ順に並べ替え)\n\n※ 差分プレビューで並び順を確認し、「確定して保存」で反映できます。\n※ Ctrl+Z で直前の状態に戻すことも可能です。", modified_count=modified_count, fixed_count=fixed_count)
             )
         else:
             QMessageBox.information(
                 self,
-                "ソート完了",
-                "すべての画像が既に指定ルール通りに整列されていたため、順序の変更はありませんでした。"
+                tr("ソート完了"),
+                tr("すべての画像が既に指定ルール通りに整列されていたため、順序の変更はありませんでした。")
             )
 

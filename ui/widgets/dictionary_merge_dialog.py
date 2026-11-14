@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.dictionary_merger import find_dictionary_conflicts
+from core.i18n import tr
 
 
 class DictionaryMergeDialog(QDialog):
@@ -16,17 +17,16 @@ class DictionaryMergeDialog(QDialog):
         self.incoming = incoming
         self.conflicts = find_dictionary_conflicts(existing, incoming)
         self.choice_widgets = {}
-        self.setWindowTitle("JSON辞書の更新をマージ")
+        self.setWindowTitle(tr("JSON辞書の更新をマージ"))
         self.resize(940, 600)
 
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(
-            f"競合するタグ分類・別名: {len(self.conflicts)} 件。"
-            "初期値はすべて取り込み側です。各行で採用する情報を選べます。"
+            tr("競合するタグ分類・別名: {conflicts_count} 件。初期値はすべて取り込み側です。各行で採用する情報を選べます。", conflicts_count=len(self.conflicts))
         ))
         shortcuts = QHBoxLayout()
-        self.btn_prefer_incoming = QPushButton("すべて取り込み側を優先")
-        self.btn_prefer_existing = QPushButton("すべて現在の辞書を優先")
+        self.btn_prefer_incoming = QPushButton(tr("すべて取り込み側を優先"))
+        self.btn_prefer_existing = QPushButton(tr("すべて現在の辞書を優先"))
         self.btn_prefer_incoming.clicked.connect(lambda: self._set_all("incoming"))
         self.btn_prefer_existing.clicked.connect(lambda: self._set_all("existing"))
         shortcuts.addWidget(self.btn_prefer_incoming)
@@ -35,7 +35,7 @@ class DictionaryMergeDialog(QDialog):
         layout.addLayout(shortcuts)
 
         self.table = QTableWidget(len(self.conflicts), 5)
-        self.table.setHorizontalHeaderLabels(["種類", "タグ / 別名", "現在の辞書", "取り込み側", "採用"])
+        self.table.setHorizontalHeaderLabels([tr("種類"), tr("タグ / 別名"), tr("現在の辞書"), tr("取り込み側"), tr("採用")])
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         # ドラッグ選択中に端へ近づくと Qt が勝手にスクロールするため止める。
@@ -47,7 +47,7 @@ class DictionaryMergeDialog(QDialog):
         self.table.setColumnWidth(2, 190)
         self.table.setColumnWidth(3, 190)
         for row, conflict in enumerate(self.conflicts):
-            kind = "タグ分類" if conflict["kind"] == "tag" else "別名"
+            kind = tr("タグ分類") if conflict["kind"] == "tag" else tr("別名")
             if conflict["kind"] == "tag":
                 current_text = self._tag_location_label(self.existing, conflict["current"])
                 incoming_text = self._tag_location_label(self.incoming, conflict["incoming"])
@@ -59,16 +59,16 @@ class DictionaryMergeDialog(QDialog):
                 cell.setFlags(cell.flags() & ~Qt.ItemIsEditable)
                 self.table.setItem(row, column, cell)
             selector = QComboBox()
-            selector.addItem("取り込み側", "incoming")
-            selector.addItem("現在の辞書", "existing")
-            selector.setToolTip("競合した情報のどちらをマージ結果に残すか選択します")
+            selector.addItem(tr("取り込み側"), "incoming")
+            selector.addItem(tr("現在の辞書"), "existing")
+            selector.setToolTip(tr("競合した情報のどちらをマージ結果に残すか選択します"))
             self.table.setCellWidget(row, 4, selector)
             self.choice_widgets[(conflict["kind"], conflict["key"])] = selector
             self.table.setRowHeight(row, 30)
         layout.addWidget(self.table, 1)
 
         buttons = QDialogButtonBox()
-        self.merge_button = buttons.addButton("マージを実行", QDialogButtonBox.AcceptRole)
+        self.merge_button = buttons.addButton(tr("マージを実行"), QDialogButtonBox.AcceptRole)
         self.merge_button.clicked.connect(self.accept)
         buttons.addButton(QDialogButtonBox.Cancel)
         buttons.rejected.connect(self.reject)

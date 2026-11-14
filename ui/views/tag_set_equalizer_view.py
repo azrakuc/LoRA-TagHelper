@@ -22,6 +22,7 @@ from core.tag_sorter import TagSorter
 from ui.thumbnails import ThumbnailIconCache
 from ui.widgets.tag_autocomplete_text_edit import TagAutocompleteTextEdit
 from ui.style import LABEL_MUTED, set_label_role
+from core.i18n import tr
 
 
 class TagSetEqualizerView(QWidget):
@@ -52,34 +53,34 @@ class TagSetEqualizerView(QWidget):
         layout.setSpacing(4)
 
         intro = QLabel(
-            "コピー元1枚から選んだカテゴリのタグを複数画像に追加します。"
+            tr("コピー元1枚から選んだカテゴリのタグを複数画像に追加します。"
             "コピー前に対象タグを編集できます。適用先の既存タグは残り、重複タグは追加されません。\n"
-            "緑色の行と ✓ は今回タグを追加した画像です。txt保存後に表示が解除されます。"
+            "緑色の行と ✓ は今回タグを追加した画像です。txt保存後に表示が解除されます。")
         )
         intro.setWordWrap(True)
         set_label_role(intro, LABEL_MUTED)
         layout.addWidget(intro)
 
         external_controls = QHBoxLayout()
-        self.btn_open_external_editor = QPushButton("外部エディタでフォルダを開く")
+        self.btn_open_external_editor = QPushButton(tr("外部エディタでフォルダを開く"))
         self.btn_open_external_editor.clicked.connect(self.external_editor_requested.emit)
         external_controls.addWidget(self.btn_open_external_editor)
-        self.btn_reload_from_disk = QPushButton("ディスクから再読み込み")
+        self.btn_reload_from_disk = QPushButton(tr("ディスクから再読み込み"))
         self.btn_reload_from_disk.setToolTip(
-            "外部エディタで保存したキャプションをアプリに読み込みます。"
+            tr("外部エディタで保存したキャプションをアプリに読み込みます。")
         )
         self.btn_reload_from_disk.clicked.connect(self.reload_requested.emit)
         external_controls.addWidget(self.btn_reload_from_disk)
-        self.btn_save_txt = QPushButton("💾 変更をtxtへ保存")
+        self.btn_save_txt = QPushButton(tr("💾 変更をtxtへ保存"))
         self.btn_save_txt.setObjectName("successBtn")
-        self.btn_save_txt.setToolTip("3と同じ手順でバックアップ後、変更をtxtへ保存します")
+        self.btn_save_txt.setToolTip(tr("3と同じ手順でバックアップ後、変更をtxtへ保存します"))
         self.btn_save_txt.clicked.connect(self.save_requested.emit)
         external_controls.addWidget(self.btn_save_txt)
         external_controls.addStretch(1)
         layout.addLayout(external_controls)
 
         columns = QHBoxLayout()
-        source_box = QGroupBox("コピー元 (1枚)")
+        source_box = QGroupBox(tr("コピー元 (1枚)"))
         source_layout = QVBoxLayout(source_box)
         self.table_source = QTableWidget(0, 2)
         self._configure_image_table(self.table_source)
@@ -87,45 +88,45 @@ class TagSetEqualizerView(QWidget):
         self.table_source.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table_source.itemSelectionChanged.connect(self._on_source_selected)
         source_layout.addWidget(self.table_source, stretch=2)
-        source_layout.addWidget(QLabel("コピーするカテゴリ (カテゴリ内のタグ数):"))
+        source_layout.addWidget(QLabel(tr("コピーするカテゴリ (カテゴリ内のタグ数):")))
         self.list_categories = QListWidget()
         self.list_categories.setMaximumHeight(150)
         self.list_categories.itemChanged.connect(self._update_copy_preview)
         source_layout.addWidget(self.list_categories)
         category_buttons = QHBoxLayout()
-        self.btn_select_all_categories = QPushButton("すべて選択")
+        self.btn_select_all_categories = QPushButton(tr("すべて選択"))
         self.btn_select_all_categories.clicked.connect(lambda: self._set_all_categories(True))
         category_buttons.addWidget(self.btn_select_all_categories)
-        self.btn_clear_categories = QPushButton("すべて解除")
+        self.btn_clear_categories = QPushButton(tr("すべて解除"))
         self.btn_clear_categories.clicked.connect(lambda: self._set_all_categories(False))
         category_buttons.addWidget(self.btn_clear_categories)
         source_layout.addLayout(category_buttons)
-        source_layout.addWidget(QLabel("コピー対象タグ（カンマ区切り、追加・削除できます）:"))
+        source_layout.addWidget(QLabel(tr("コピー対象タグ（カンマ区切り、追加・削除できます）:")))
         self.txt_copy_preview = TagAutocompleteTextEdit()
         self.txt_copy_preview.setMaximumHeight(90)
         self.txt_copy_preview.textChanged.connect(self._on_copy_preview_edited)
         source_layout.addWidget(self.txt_copy_preview)
-        self.btn_copy = QPushButton("編集したタグをコピー")
+        self.btn_copy = QPushButton(tr("編集したタグをコピー"))
         self.btn_copy.setObjectName("primaryBtn")
         self.btn_copy.clicked.connect(self._copy_source_tags)
         source_layout.addWidget(self.btn_copy)
         columns.addWidget(source_box, 1)
 
-        target_box = QGroupBox("適用先 (複数選択)")
+        target_box = QGroupBox(tr("適用先 (複数選択)"))
         target_layout = QVBoxLayout(target_box)
         self.table_targets = QTableWidget(0, 2)
         self._configure_image_table(self.table_targets)
         self.table_targets.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table_targets.setSelectionMode(QAbstractItemView.ExtendedSelection)
         target_layout.addWidget(self.table_targets)
-        self.btn_paste = QPushButton("選択画像へタグを追加")
+        self.btn_paste = QPushButton(tr("選択画像へタグを追加"))
         self.btn_paste.setObjectName("successBtn")
         self.btn_paste.clicked.connect(self._paste_to_targets)
         target_layout.addWidget(self.btn_paste)
         columns.addWidget(target_box, 1)
         layout.addLayout(columns, stretch=1)
 
-        self.lbl_status = QLabel("データセットを読み込んでください。")
+        self.lbl_status = QLabel(tr("データセットを読み込んでください。"))
         set_label_role(self.lbl_status, LABEL_MUTED)
         layout.addWidget(self.lbl_status)
         self.refresh_items()
@@ -137,7 +138,7 @@ class TagSetEqualizerView(QWidget):
             self._pasted_target_paths.clear()
             self._copied_tags = None
             self._copied_from_path = None
-            self.lbl_status.setText("コピー元を選び、タグセットをコピーしてください。")
+            self.lbl_status.setText(tr("コピー元を選び、タグセットをコピーしてください。"))
             self.list_categories.clear()
             self.txt_copy_preview.clear()
             self.table_source.clearSelection()
@@ -162,7 +163,7 @@ class TagSetEqualizerView(QWidget):
                 name = table.item(row, 1)
                 tag_count = table.item(row, 2)
                 if name:
-                    suffix = " (txtなし)" if not image.has_txt else ""
+                    suffix = tr(" (txtなし)") if not image.has_txt else ""
                     name.setData(Qt.UserRole + 1, image.filename + suffix)
                     name.setData(Qt.UserRole, str(image.image_path))
                     name.setForeground(Qt.gray if not image.has_txt else Qt.white)
@@ -177,7 +178,7 @@ class TagSetEqualizerView(QWidget):
         table.clearContents()
         table.setRowCount(len(self.dataset.items))
         for row, image in enumerate(self.dataset.items):
-            suffix = " (txtなし)" if not image.has_txt else ""
+            suffix = tr(" (txtなし)") if not image.has_txt else ""
             name = QTableWidgetItem(image.filename + suffix)
             name.setData(Qt.UserRole, str(image.image_path))
             name.setData(Qt.UserRole + 1, image.filename + suffix)
@@ -212,7 +213,7 @@ class TagSetEqualizerView(QWidget):
                 base_name = name.data(Qt.UserRole + 1) or name.text()
                 name.setText(("✓ " if marked else "") + base_name)
                 name.setToolTip(
-                    "タグ追加済み。txt保存後にこの表示は解除されます。"
+                    tr("タグ追加済み。txt保存後にこの表示は解除されます。")
                     if marked else str(path or "")
                 )
 
@@ -236,7 +237,7 @@ class TagSetEqualizerView(QWidget):
     @staticmethod
     def _configure_image_table(table: QTableWidget):
         table.setColumnCount(3)
-        table.setHorizontalHeaderLabels(["画像", "ファイル名", "タグ数"])
+        table.setHorizontalHeaderLabels([tr("画像"), tr("ファイル名"), tr("タグ数")])
         table.setIconSize(QSize(64, 64))
         table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
@@ -364,7 +365,7 @@ class TagSetEqualizerView(QWidget):
         selected_categories = self._selected_categories()
         self._copied_tags = self._copy_preview_tags()
         if not self._copied_tags:
-            self.lbl_status.setText("コピーするタグを入力してください。")
+            self.lbl_status.setText(tr("コピーするタグを入力してください。"))
             return
         self._copied_from_path = str(source.image_path)
         copied_category_names = [
@@ -372,8 +373,7 @@ class TagSetEqualizerView(QWidget):
             if category_id in selected_categories
         ]
         self.lbl_status.setText(
-            f"{source.filename} から {', '.join(copied_category_names)} の "
-            f"{len(self._copied_tags)} タグをコピーしました。適用先を選んでください。"
+            tr("{filename} から {copied_category_names} の {_copied_tags_count} タグをコピーしました。適用先を選んでください。", filename=source.filename, copied_category_names=', '.join(copied_category_names), _copied_tags_count=len(self._copied_tags))
         )
         self.btn_paste.setEnabled(bool(self._copied_tags))
 
@@ -382,7 +382,7 @@ class TagSetEqualizerView(QWidget):
             return
         selected_rows = self.table_targets.selectionModel().selectedRows()
         if not selected_rows:
-            self.lbl_status.setText("適用先の画像を1枚以上選択してください。")
+            self.lbl_status.setText(tr("適用先の画像を1枚以上選択してください。"))
             return
 
         targets = [
@@ -409,8 +409,7 @@ class TagSetEqualizerView(QWidget):
         self._populate_table(self.table_source)
         self._populate_table(self.table_targets)
         self.lbl_status.setText(
-            f"追加した画像: {changed} 枚 / 適用先選択: {len(targets)} 枚"
-            f" / txtなし: {skipped_no_caption} 枚 / コピー元除外: {skipped_source} 枚"
+            tr("追加した画像: {changed} 枚 / 適用先選択: {targets_count} 枚 / txtなし: {skipped_no_caption} 枚 / コピー元除外: {skipped_source} 枚", changed=changed, targets_count=len(targets), skipped_no_caption=skipped_no_caption, skipped_source=skipped_source)
         )
         self.data_changed.emit(changed, skipped_no_caption)
 
