@@ -175,8 +175,8 @@ Here you clean up, while looking at the images, the elements you do not want tra
 
 | Button | Behavior |
 |---|---|
-| "Delete from all matching images" (全該当画像から削除) | Removes the tag from every image that has it. If unconfirmed images remain, you are asked to confirm |
-| "Delete from confirmed images only" (確認済画像だけ削除) | Removes the tag only from images marked "Confirmed". Unconfirmed images keep it |
+| "Delete from all images" (全該当画像から削除) | Removes the tag from every image that has it. If unconfirmed images remain, you are asked to confirm |
+| "Delete from confirmed" (確認済画像だけ削除) | Removes the tag only from images marked "Confirmed". Unconfirmed images keep it |
 | "Keep (do not delete)" (保留) | Does nothing |
 
 - Only tags whose name matches exactly are removed. Removing `hat` leaves `red hat` in place.
@@ -487,7 +487,7 @@ Use "▲ Up" and "▼ Down" to change the order of the top-level categories. The
 ### 11.3 🔤 Autocomplete dictionary and external editor (オートコンプリート辞書・外部編集エディタ)
 
 - **Autocomplete dictionary:** see [section 10](#10-tag-input-assistance-autocomplete). The CSV chosen here is also used by statistics & checks and by AI tag completion.
-- **Display language** (表示言語): choose "Automatic (match the OS language)", 日本語 or English. It takes effect the next time the app starts. For now the menus, tab names, status bar and Help switch language; the contents of each tab are being translated step by step.
+- **Display language** (表示言語): choose "Automatic (match the OS language)", 日本語 or English. It takes effect the next time the app starts. Every screen switches language. Category names from your JSON dictionary are shown as written in the dictionary.
 - **External editor:** use "Browse..." to choose the executable (`.exe`) launched from tab 4, such as BooruDatasetTagManager, a text editor or VS Code. The dataset folder is passed to it at launch.
 
 ### 11.4 🤖 AI tag completion
