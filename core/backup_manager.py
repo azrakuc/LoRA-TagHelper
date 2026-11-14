@@ -123,7 +123,9 @@ class BackupManager:
         """
         要件15: 確定後にtxtを更新
         - 画像ファイルは変更しない
-        - txtが存在しない画像にはtxtを勝手に生成しない
+        - 書き込むのは変更のある画像（is_modified）だけ。変更のない画像の txt には触れない
+        - txt がない画像でも、タグを追加するなどして変更があれば txt を新しく作る
+          （空の txt をまとめて作るのは読み込み時の create_missing_txt で、ここではない）
         - 保存直前にバックアップ作成
         - 保存失敗時はエラー、処理済み件数と失敗件数を集計
         """
@@ -137,32 +139,26 @@ class BackupManager:
         save_items = [item for item in dataset.items if item.is_modified]
         total = len(save_items)
         for index, item in enumerate(save_items, start=1):
-            # txtが存在せず、タグ編集も行われていない画像はスキップ
-            if not item.has_txt and not item.is_modified:
-                continue
-
-            # 変更がある場合のみ書き込み
-            if item.is_modified:
+            try:
+                # UTF-8 で保存。一時ファイルに書いてから置き換える
+                # （アトミック保存。辞書・AI会話状態と同じ方式）
+                tmp_path = item.txt_path.with_name(
+                    f".{item.txt_path.name}.{uuid.uuid4().hex[:8]}.tmp"
+                )
                 try:
-                    # UTF-8 で保存。一時ファイルに書いてから置き換える
-                    # （アトミック保存。辞書・AI会話状態と同じ方式）
-                    tmp_path = item.txt_path.with_name(
-                        f".{item.txt_path.name}.{uuid.uuid4().hex[:8]}.tmp"
-                    )
-                    try:
-                        tmp_path.write_text(item.current_caption, encoding="utf-8")
-                        os.replace(tmp_path, item.txt_path)
-                    except Exception:
-                        tmp_path.unlink(missing_ok=True)
-                        raise
-                    # 元のキャプションを更新
-                    item.original_caption = item.current_caption
-                    item.original_tags = list(item.current_tags)
-                    item.has_txt = True
-                    result.success_count += 1
-                except Exception as e:
-                    result.fail_count += 1
-                    result.failed_files.append((item.filename, str(e)))
+                    tmp_path.write_text(item.current_caption, encoding="utf-8")
+                    os.replace(tmp_path, item.txt_path)
+                except Exception:
+                    tmp_path.unlink(missing_ok=True)
+                    raise
+                # 元のキャプションを更新
+                item.original_caption = item.current_caption
+                item.original_tags = list(item.current_tags)
+                item.has_txt = True
+                result.success_count += 1
+            except Exception as e:
+                result.fail_count += 1
+                result.failed_files.append((item.filename, str(e)))
             if progress_callback:
                 progress_callback(PHASE_SAVE_TXT, index, total)
 

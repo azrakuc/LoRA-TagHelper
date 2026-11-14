@@ -70,6 +70,14 @@ class AIAssistSettingsWidget(QScrollArea):
         openai_form.addRow("APIキー", self.openai_key)
         openai_form.addRow(self.openai_json)
         openai_form.addRow(self.openai_vision)
+        # 接続先は自由に設定できるため、APIキーの送り先になることを明記する（レビュー #13 L4）
+        self.openai_url_note = QLabel(
+            "※ APIキーは、上の Base URL の接続先にそのまま送られます。"
+            "信頼できる接続先（OpenAI の公式 URL や自分の PC で動かしているサーバーなど）だけを設定してください。"
+        )
+        self.openai_url_note.setWordWrap(True)
+        set_label_role(self.openai_url_note, LABEL_HINT)
+        openai_form.addRow(self.openai_url_note)
         layout.addWidget(openai)
 
         key_note = QLabel("APIキーは設定ファイルには保存せず、Windowsの資格情報マネージャーに保存します。")
