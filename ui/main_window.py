@@ -22,6 +22,7 @@ from ui.dialogs import confirm_with_unsaved_changes, inform_dataset_not_loaded
 from ui.restore_controller import RestoreController
 from ui.save_controller import SaveController
 from ui.widgets.about_dialog import AboutDialog, APP_NAME
+from core.i18n import tr
 from core.ai_assist import AIAssistService, migrate_legacy_settings
 
 from ui.views import (
@@ -34,14 +35,14 @@ from ui.views import (
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, config_mgr: ConfigManager = None):
         super().__init__()
-        self.setWindowTitle("LoRA-TagHelper - LoRAタグ整理・削除支援ツール")
+        self.setWindowTitle(tr("LoRA-TagHelper - LoRAタグ整理・削除支援ツール"))
         self.resize(1200, 850)
         self.setMinimumSize(950, 650)
 
-        # コアマネージャーの初期化
-        self.config_mgr = ConfigManager()
+        # コアマネージャーの初期化（起動処理は、表示言語を読むために先に作って渡す）
+        self.config_mgr = config_mgr or ConfigManager()
         # 廃止した「AIチェック」の設定（平文のAPIキーなど）を AIタグ補完へ移す
         self._ai_migration_messages = migrate_legacy_settings(self.config_mgr.config)
         if self._ai_migration_messages:
@@ -125,13 +126,13 @@ class MainWindow(QMainWindow):
         self.settings_view.dictionary_updated.connect(self._on_settings_dictionary_updated)
 
         # タブへの登録
-        self.tabs.addTab(self.dataset_view, "📂 1. データセット選択")
-        self.tabs.addTab(self.tag_check_view, "🏷️ 2. タグ整理・削除前確認")
-        self.tabs.addTab(self.preview_view, "📋 3. タグソート・保存")
-        self.tabs.addTab(self.tag_set_equalizer_view, "🔁 4. タグコピペ・保存")
-        self.tabs.addTab(self.history_view, "📜 5. 削除履歴")
-        self.tabs.addTab(self.tag_cleansing_view, "🧹 6. タグクレンジング")
-        self.tabs.addTab(self.settings_view, "⚙️ 7. 設定")
+        self.tabs.addTab(self.dataset_view, tr("📂 1. データセット選択"))
+        self.tabs.addTab(self.tag_check_view, tr("🏷️ 2. タグ整理・削除前確認"))
+        self.tabs.addTab(self.preview_view, tr("📋 3. タグソート・保存"))
+        self.tabs.addTab(self.tag_set_equalizer_view, tr("🔁 4. タグコピペ・保存"))
+        self.tabs.addTab(self.history_view, tr("📜 5. 削除履歴"))
+        self.tabs.addTab(self.tag_cleansing_view, tr("🧹 6. タグクレンジング"))
+        self.tabs.addTab(self.settings_view, tr("⚙️ 7. 設定"))
 
         # データセットの変更通知（Issue #3）。表示中のタブはすぐ、それ以外は表示されたときに更新する
         self.events = DatasetEvents(is_active=lambda view: self.tabs.currentWidget() is view, parent=self)
@@ -158,63 +159,63 @@ class MainWindow(QMainWindow):
         menubar = self.menuBar()
 
         # ファイルメニュー
-        file_menu = menubar.addMenu("ファイル (&F)")
+        file_menu = menubar.addMenu(tr("ファイル (&F)"))
 
-        act_open = QAction("📂 フォルダを開く...", self)
+        act_open = QAction(tr("📂 フォルダを開く..."), self)
         act_open.setShortcut(QKeySequence.Open)
         act_open.triggered.connect(self._open_folder_dialog)
         file_menu.addAction(act_open)
 
-        act_save = QAction("💾 タグソート・保存...", self)
+        act_save = QAction(tr("💾 タグソート・保存..."), self)
         act_save.setShortcut(QKeySequence.Save)
         act_save.triggered.connect(lambda: self.tabs.setCurrentWidget(self.preview_view))
         file_menu.addAction(act_save)
 
         file_menu.addSeparator()
 
-        act_exit = QAction("終了 (&X)", self)
+        act_exit = QAction(tr("終了 (&X)"), self)
         act_exit.setShortcut(QKeySequence.Quit)
         act_exit.triggered.connect(self.close)
         file_menu.addAction(act_exit)
 
         # 編集メニュー (Undo, 重複排除)
-        edit_menu = menubar.addMenu("編集 (&E)")
+        edit_menu = menubar.addMenu(tr("編集 (&E)"))
 
-        self.act_undo = QAction("↩️ 直前の変更を元に戻す (Undo)", self)
+        self.act_undo = QAction(tr("↩️ 直前の変更を元に戻す (Undo)"), self)
         self.act_undo.setShortcut(QKeySequence.Undo)
         self.act_undo.triggered.connect(self._undo)
         edit_menu.addAction(self.act_undo)
 
         edit_menu.addSeparator()
 
-        act_dedup_all = QAction("🔄 全画像の重複タグを整理", self)
+        act_dedup_all = QAction(tr("🔄 全画像の重複タグを整理"), self)
         act_dedup_all.triggered.connect(self._deduplicate_all)
         edit_menu.addAction(act_dedup_all)
 
         # ツールメニュー (バックアップ復元)
-        tools_menu = menubar.addMenu("ツール (&T)")
+        tools_menu = menubar.addMenu(tr("ツール (&T)"))
 
-        act_restore = QAction("⏪ バックアップから元の状態を復元...", self)
+        act_restore = QAction(tr("⏪ バックアップから元の状態を復元..."), self)
         act_restore.triggered.connect(self._restore_backup_dialog)
         tools_menu.addAction(act_restore)
 
         # ヘルプメニュー（著作権表示・ライセンス）
-        help_menu = menubar.addMenu("ヘルプ (&H)")
+        help_menu = menubar.addMenu(tr("ヘルプ (&H)"))
 
-        self.act_about = QAction(f"{APP_NAME} について...", self)
+        self.act_about = QAction(tr("{app} について...", app=APP_NAME), self)
         self.act_about.triggered.connect(self._show_about)
         help_menu.addAction(self.act_about)
 
         # PySide6（Qt）は LGPL のため、Qt の情報とライセンスも見られるようにする
-        self.act_about_qt = QAction("Qt について...", self)
-        self.act_about_qt.triggered.connect(lambda: QMessageBox.aboutQt(self, "Qt について"))
+        self.act_about_qt = QAction(tr("Qt について..."), self)
+        self.act_about_qt.triggered.connect(lambda: QMessageBox.aboutQt(self, tr("Qt について")))
         help_menu.addAction(self.act_about_qt)
 
     def _show_about(self):
         AboutDialog(self).exec()
 
     def _open_folder_dialog(self):
-        folder = QFileDialog.getExistingDirectory(self, "LoRA学習用画像フォルダを選択")
+        folder = QFileDialog.getExistingDirectory(self, tr("LoRA学習用画像フォルダを選択"))
         if folder:
             self.dataset_view.load_folder(folder)
 
@@ -244,8 +245,8 @@ class MainWindow(QMainWindow):
         self.events.notify(Change.LOADED, clear_copy=True)
         if self.dataset_view.last_empty_txt_backup_path:
             self.status_bar.showMessage(
-                f"空txt作成前のバックアップを作成しました: "
-                f"{self.dataset_view.last_empty_txt_backup_path}",
+                tr("空txt作成前のバックアップを作成しました: {path}",
+                   path=self.dataset_view.last_empty_txt_backup_path),
                 8000,
             )
         if self.config_mgr.ui_settings.get("auto_clean_on_load", True):
@@ -254,7 +255,7 @@ class MainWindow(QMainWindow):
     def run_auto_clean(self):
         """要件6: 自動整理処理の実行"""
         if not self.dataset.folder_path or self.dataset.total_images == 0:
-            QMessageBox.information(self, "情報", "画像フォルダを読み込んでください。")
+            QMessageBox.information(self, tr("情報"), tr("画像フォルダを読み込んでください。"))
             return
 
         # 自動整理実行（問答無用タグ削除 & 要チェックタグ集計）。タグが変わったときだけ Undo に積む
@@ -268,9 +269,11 @@ class MainWindow(QMainWindow):
         self.events.notify(Change.TAGS)
         self.tabs.setCurrentWidget(self.tag_check_view)
 
-        msg = f"自動整理が完了しました。\n・問答無用削除タグ: 計 {self.cleaner.always_removed_count} 件削除\n"
-        msg += f"・要チェックタグ: {len(self.cleaner.tag_summaries)} 種類を検出"
-        self.status_bar.showMessage(msg.replace("\n", " "), 6000)
+        msg = tr(
+            "自動整理が完了しました。 問答無用削除タグ: 計 {removed} 件削除 / 要チェックタグ: {found} 種類を検出",
+            removed=self.cleaner.always_removed_count, found=len(self.cleaner.tag_summaries),
+        )
+        self.status_bar.showMessage(msg, 6000)
 
     def _on_tag_check_data_changed(self):
         self.events.notify(Change.TAGS, source=self.tag_check_view)
@@ -316,15 +319,15 @@ class MainWindow(QMainWindow):
         editor_path = Path(self.config_mgr.external_editor_path)
         if not editor_path.is_file():
             QMessageBox.warning(
-                self, "エディタが見つかりません",
-                "設定画面で外部編集エディタの実行ファイルを指定してください。",
+                self, tr("エディタが見つかりません"),
+                tr("設定画面で外部編集エディタの実行ファイルを指定してください。"),
             )
             return
 
         dirty_count = self.dataset.total_modified
         if dirty_count and not confirm_with_unsaved_changes(
-            self, "未保存の変更があります", dirty_count,
-            "外部エディタにはディスク上のファイルが読み込まれます。起動しますか？",
+            self, tr("未保存の変更があります"), dirty_count,
+            tr("外部エディタにはディスク上のファイルが読み込まれます。起動しますか？"),
         ):
             return
 
@@ -335,8 +338,8 @@ class MainWindow(QMainWindow):
         )
         if not started:
             QMessageBox.critical(
-                self, "起動エラー",
-                f"外部エディタを起動できませんでした。\n{editor_path}",
+                self, tr("起動エラー"),
+                tr("外部エディタを起動できませんでした。\n{path}", path=editor_path),
             )
 
     def _on_settings_saved(self):
@@ -355,7 +358,7 @@ class MainWindow(QMainWindow):
         # 辞書変更の通知で、各タブ（AIタグ補完を含む）が作り直す
         self.ai_service.reload_settings()
         self.events.notify(Change.DICTIONARY, source=self.settings_view)
-        self.status_bar.showMessage("設定を保存しました。", 3000)
+        self.status_bar.showMessage(tr("設定を保存しました。"), 3000)
 
     def _on_settings_dictionary_updated(self, dictionary_path: str):
         configured_path = self.config_mgr.tag_dictionary_path
@@ -367,15 +370,15 @@ class MainWindow(QMainWindow):
         except OSError:
             return
         self.events.notify(Change.DICTIONARY, source=self.settings_view)
-        self.status_bar.showMessage("タグ辞書を更新しました。", 4000)
+        self.status_bar.showMessage(tr("タグ辞書を更新しました。"), 4000)
 
     def _on_tag_check_dictionary_saved(self):
         self.events.notify(Change.DICTIONARY, source=self.tag_check_view)
-        self.status_bar.showMessage("タグ辞書を更新しました。", 4000)
+        self.status_bar.showMessage(tr("タグ辞書を更新しました。"), 4000)
 
     def _on_cleansing_dictionary_saved(self):
         self.events.notify(Change.DICTIONARY, source=self.tag_cleansing_view)
-        self.status_bar.showMessage("タグ辞書を更新しました。", 4000)
+        self.status_bar.showMessage(tr("タグ辞書を更新しました。"), 4000)
 
     def _on_tab_changed(self, index: int):
         # 表示されたタブに、表示していない間の変更をまとめて反映する
@@ -385,14 +388,14 @@ class MainWindow(QMainWindow):
     def _undo(self):
         """直前の一括変更を元に戻す (要件17)"""
         if not self.undo_stack.can_undo:
-            QMessageBox.information(self, "Undo", "元に戻せる変更履歴がありません。")
+            QMessageBox.information(self, tr("Undo"), tr("元に戻せる変更履歴がありません。"))
             return
 
         success = self.undo_stack.undo(self.dataset)
         if success:
             self._rebuild_check_summaries()
             self.events.notify(Change.TAGS, clear_copy=True)
-            self.status_bar.showMessage("直前の変更を元に戻しました (Undo)。", 4000)
+            self.status_bar.showMessage(tr("直前の変更を元に戻しました (Undo)。"), 4000)
 
     def _deduplicate_all(self):
         """全画像の重複タグを整理"""
@@ -403,15 +406,20 @@ class MainWindow(QMainWindow):
             count = self.cleaner.deduplicate_dataset_tags()
         # タグコピペタブはタグ数表示を更新する（コピー中のタグセットは保持）
         self.events.notify(Change.TAGS)
-        QMessageBox.information(self, "重複タグ整理", f"全画像から合計 {count} 個の重複タグを整理しました。")
+        QMessageBox.information(
+            self, tr("重複タグ整理"), tr("全画像から合計 {count} 個の重複タグを整理しました。", count=count)
+        )
 
     def _update_status_bar(self):
         total = self.dataset.total_images
         with_txt = self.dataset.total_with_txt
         modified = self.dataset.total_modified
-        undo_available = "可" if self.undo_stack.can_undo else "なし"
+        undo_available = tr("可") if self.undo_stack.can_undo else tr("なし")
 
-        status = f"画像数: {total} | txtあり: {with_txt} | 未保存変更: {modified} 件 | Undo履歴: {undo_available}"
+        status = tr(
+            "画像数: {total} | txtあり: {with_txt} | 未保存変更: {modified} 件 | Undo履歴: {undo}",
+            total=total, with_txt=with_txt, modified=modified, undo=undo_available,
+        )
         if self.dataset.folder_path:
             status = f"[{self.dataset.folder_path.name}] " + status
         self.status_bar.showMessage(status)
@@ -428,7 +436,7 @@ class MainWindow(QMainWindow):
         # 実行中のスレッドを残したまま終了すると異常終了し、txt の保存が途中で止まる恐れもある。
         # スレッドの終了通知は GUI スレッドで処理されるため、イベントを処理しながら待つ。
         if self._background_work_running():
-            self.status_bar.showMessage("実行中の処理（保存・読み込み・AIの応答）の完了を待っています…")
+            self.status_bar.showMessage(tr("実行中の処理（保存・読み込み・AIの応答）の完了を待っています…"))
             QApplication.setOverrideCursor(Qt.WaitCursor)
             try:
                 while self._background_work_running():

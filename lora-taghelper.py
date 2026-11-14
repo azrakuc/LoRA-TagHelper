@@ -17,6 +17,8 @@ if str(ROOT_DIR) not in sys.path:
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
+from core.config_manager import ConfigManager
+from ui.i18n_setup import install_translations
 from ui.main_window import MainWindow
 from ui.style import DARK_STYLE
 
@@ -38,7 +40,11 @@ def main():
     app.setStyle("Fusion")
     app.setStyleSheet(DARK_STYLE)
 
-    window = MainWindow()
+    # 表示言語は、画面を作る前に決める（設定の変更は次回の起動から反映）
+    config_mgr = ConfigManager()
+    install_translations(app, config_mgr.language)
+
+    window = MainWindow(config_mgr)
 
     # コマンドライン引数にフォルダが渡された場合は自動読込
     if len(sys.argv) > 1:

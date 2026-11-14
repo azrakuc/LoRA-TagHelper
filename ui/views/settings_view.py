@@ -3,10 +3,11 @@ from pathlib import Path
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit, QFileDialog,
-    QMessageBox, QGroupBox, QSplitter, QFrame, QTabWidget, QScrollArea,
+    QMessageBox, QGroupBox, QSplitter, QFrame, QTabWidget, QScrollArea, QComboBox,
 )
 
 from core.config_manager import ConfigManager
+from core.i18n import AUTO, available_languages, language_name, tr
 from ui.views.ai_assist_settings import AIAssistSettingsWidget
 from ui.views.sort_settings_view import TagSortSettingsWidget
 from ui.widgets.tag_list_editor import TagListEditor
@@ -132,6 +133,18 @@ class SettingsView(QWidget):
         editor_layout.addWidget(self.btn_browse_external_editor)
         main_layout.addWidget(editor_box)
 
+        # 表示言語（Issue #15）。言語の名前は、その言語自身での呼び方で表示する（翻訳しない）
+        language_box = QGroupBox(tr("表示言語"))
+        language_layout = QHBoxLayout(language_box)
+        self.language_combo = QComboBox()
+        self.language_combo.addItem(tr("自動（OS の言語に合わせる）"), AUTO)
+        for language in available_languages():
+            self.language_combo.addItem(language_name(language), language)
+        language_layout.addWidget(self.language_combo)
+        language_layout.addWidget(QLabel(tr("次回の起動から反映されます。")))
+        language_layout.addStretch(1)
+        main_layout.addWidget(language_box)
+
         # 下部ボタングループ
         bottom_layout = QHBoxLayout()
         bottom_layout.addStretch()
@@ -148,6 +161,8 @@ class SettingsView(QWidget):
         self.editor_check.set_tags(self.config_mgr.check_before_delete_tags)
         self.autocomplete_csv_path_edit.setText(self.config_mgr.autocomplete_csv_path)
         self.external_editor_path_edit.setText(self.config_mgr.external_editor_path)
+        index = self.language_combo.findData(self.config_mgr.language)
+        self.language_combo.setCurrentIndex(index if index >= 0 else 0)
         if self.ai_settings_tab:
             self.ai_settings_tab.load(self.ai_service.settings)
         self.sort_settings_tab.load_data()
@@ -241,6 +256,8 @@ class SettingsView(QWidget):
             self.config_mgr.custom_tag_groups = self.sort_settings_tab.custom_groups_data
         self.config_mgr.sort_strict_mode = self.sort_settings_tab.chk_strict_mode.isChecked()
         self.config_mgr.external_editor_path = self.external_editor_path_edit.text()
+        language_changed = self.language_combo.currentData() != self.config_mgr.language
+        self.config_mgr.language = self.language_combo.currentData()
         key_error = ""
         if self.ai_settings_tab:
             self.ai_settings_tab.settings().to_config(self.config_mgr.config)
@@ -250,5 +267,8 @@ class SettingsView(QWidget):
 
         if key_error:
             QMessageBox.warning(self, "APIキー", key_error)
-        QMessageBox.information(self, "保存完了", "設定とタグリストを保存しました。")
+        message = "設定とタグリストを保存しました。"
+        if language_changed:
+            message += "\n" + tr("表示言語は次回の起動から反映されます。")
+        QMessageBox.information(self, "保存完了", message)
         self.settings_saved.emit()

@@ -5,11 +5,13 @@ from typing import List, Tuple
 
 from PySide6.QtWidgets import QMessageBox, QWidget
 
+from core.i18n import tr
+
 FAILURE_PREVIEW_LIMIT = 5
 
 
 def inform_dataset_not_loaded(parent: QWidget) -> None:
-    QMessageBox.information(parent, "情報", "先にデータセットフォルダを読み込んでください。")
+    QMessageBox.information(parent, tr("情報"), tr("先にデータセットフォルダを読み込んでください。"))
 
 
 def confirm_with_unsaved_changes(parent: QWidget, title: str, unsaved_count: int, detail: str) -> bool:
@@ -17,7 +19,7 @@ def confirm_with_unsaved_changes(parent: QWidget, title: str, unsaved_count: int
     answer = QMessageBox.question(
         parent,
         title,
-        f"アプリ内に未保存の変更が {unsaved_count} 枚あります。\n{detail}",
+        tr("アプリ内に未保存の変更が {count} 枚あります。", count=unsaved_count) + f"\n{detail}",
         QMessageBox.Yes | QMessageBox.No,
         QMessageBox.No,
     )
@@ -31,8 +33,8 @@ def warn_failed_txt_creations(parent: QWidget, failures: List[Tuple[Path, str]],
     )
     QMessageBox.warning(
         parent,
-        "空txtを作成できませんでした",
-        f"{len(failures)} 件のtxtを作成できませんでした。\n"
+        tr("空txtを作成できませんでした"),
+        tr("{count} 件のtxtを作成できませんでした。", count=len(failures)) + "\n"
         + (f"{note}\n" if note else "")
         + f"\n{details}",
     )
