@@ -539,7 +539,7 @@ ui/                      PySide6 screens
     settings_view.py           Tab 7 (settings) as a whole
     sort_settings_view.py      Tab 7 "Tag sorting & dictionary"
     ai_assist_settings.py      Tab 7 "AI tag completion"
-  widgets/               Thumbnail grid, dictionary editor, candidate panel, autocomplete fields, tag list editor (tag_list_editor.py)
+  widgets/               Thumbnail grid, dictionary editor, candidate panel, autocomplete fields, tag list editor (tag_list_editor.py), copyright and license (about_dialog.py)
   workers.py             Shared background-task helpers (FunctionWorker / start_worker / finished_thread_is_current)
   thumbnails.py          Thumbnail loading (scaled while decoding with QImageReader) and shared caches
   style.py               Theme and label styles (check box marks are the SVGs in icons/)
@@ -586,7 +586,7 @@ python -m unittest discover -s tests -t .
 - UI tests are skipped when PySide6 is not installed.
 - AI tests are skipped when pydantic or rapidfuzz is not installed.
 - To run without a display, set `QT_QPA_PLATFORM=offscreen`.
-- With all dependencies installed, 304 tests pass.
+- With all dependencies installed, 308 tests pass.
 - The AI tests use a fake LLM. They never connect to a real API.
 
 ---
