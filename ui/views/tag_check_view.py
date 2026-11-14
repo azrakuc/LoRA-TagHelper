@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QTableWidget, QTableWidgetItem, QHeaderView, QSplitter,
-    QMessageBox, QGroupBox, QTextEdit, QFrame
+    QMessageBox, QGroupBox, QTextEdit, QFrame, QTabWidget
 )
 
 from core.dataset import DatasetModel, ImageItem
@@ -17,6 +17,7 @@ from core.history_manager import HistoryManager
 from ui.widgets.thumbnail_grid import ThumbnailGrid
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from ui.views.image_detail_view import ImageDetailDialog
+from ui.views.tag_check_remove import RemoveTagsTab
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
 from ui.style import LABEL_SECTION_TITLE, set_label_role
 from core.i18n import tr
@@ -25,6 +26,9 @@ from core.i18n import tr
 class TagCheckView(QWidget):
     data_changed = Signal()  # データやステータスが変更されたときのシグナル
     dictionary_saved = Signal()  # 辞書エディタで分類を保存した
+    # サブタブ「不要タグ削除」でタグを消した（要チェックタグの集計を作り直してもらう）
+    tags_removed = Signal()
+    always_delete_requested = Signal(list)  # 不要タグ削除の「次回からも自動で消す」
 
     def __init__(
         self,
@@ -231,7 +235,23 @@ class TagCheckView(QWidget):
         splitter.setStretchFactor(0, 2)
         splitter.setStretchFactor(1, 3)
 
-        main_layout.addWidget(splitter)
+        # 要チェックタグの画面と「不要タグ削除」をサブタブで切り替える
+        check_page = QWidget()
+        check_layout = QVBoxLayout(check_page)
+        check_layout.setContentsMargins(0, 0, 0, 0)
+        check_layout.addWidget(splitter)
+        self.remove_tab = RemoveTagsTab(self.dataset, self.undo_stack, self.config_mgr,
+                                        history_mgr=self.history_mgr)
+        self.remove_tab.data_changed.connect(self.tags_removed.emit)
+        self.remove_tab.always_delete_requested.connect(self.always_delete_requested.emit)
+        self.subtabs = QTabWidget()
+        self.subtabs.addTab(check_page, tr("🏷️ 要チェックタグ"))
+        self.subtabs.addTab(self.remove_tab, tr("🧽 不要タグ削除"))
+        main_layout.addWidget(self.subtabs)
+
+    def set_suggester(self, suggester):
+        self.txt_add_tag.set_suggester(suggester)
+        self.remove_tab.set_suggester(suggester)
 
     def apply_dataset_change(self, change):
         """データセットの変更を表示に反映する（ui.dataset_events から呼ばれる）。"""
@@ -284,6 +304,7 @@ class TagCheckView(QWidget):
             self.lbl_selected_tag_info.setText(tr("要チェックタグはありません"))
         self._sync_caption_editor()
         self._update_other_count()
+        self.remove_tab.refresh()
 
     # ---------------- その他のカテゴリ分け ----------------
 
