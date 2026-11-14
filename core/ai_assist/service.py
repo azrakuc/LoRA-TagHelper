@@ -12,6 +12,7 @@ from .categories import CategoryMap
 from .llm import create_provider
 from .llm.usage import ResponseCache, UsageTracker
 from .settings import AISettings
+from core.i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -47,14 +48,13 @@ class AIAssistService:
         path = self.dictionary_path()
         if not path.is_file():
             raise FileNotFoundError(
-                f"Danbooruタグ辞書CSVが見つかりません: {path}\n"
-                "設定画面の「オートコンプリート辞書」で danbooru-machine-jp.csv などを指定してください。"
+                tr("Danbooruタグ辞書CSVが見つかりません: {path}\n設定画面の「オートコンプリート辞書」で danbooru-machine-jp.csv などを指定してください。", path=path)
             )
         if report_progress:
-            report_progress("タグ辞書を読み込み中", 0, 2)
+            report_progress(tr("タグ辞書を読み込み中"), 0, 2)
         dictionary = TagDictionary.load(DictConfig(path=str(path)))
         if report_progress:
-            report_progress("逆引き索引を作成中", 1, 2)
+            report_progress(tr("逆引き索引を作成中"), 1, 2)
         dictionary.prepare_search()
         # 読み込みが終わってから差し替える（途中の状態を他から見せない）
         self.dictionary = dictionary
@@ -93,7 +93,7 @@ class AIAssistService:
     def assistant(self) -> Assistant:
         """LLM への問い合わせ役。辞書未読み込み・APIキー未設定なら例外."""
         if self.dictionary is None:
-            raise RuntimeError("タグ辞書を読み込み中、または読み込めていません（設定のオートコンプリート辞書を確認）")
+            raise RuntimeError(tr("タグ辞書を読み込み中、または読み込めていません（設定のオートコンプリート辞書を確認）"))
         if self._assistant is None:
             provider = create_provider(self.settings)
             self._assistant = Assistant(

@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import List, Dict, Any, Optional
+from core.i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +109,7 @@ class HistoryManager:
                             if isinstance(project, dict) and project.get("path")
                         }
                     else:
-                        raise ValueError("履歴JSONの形式が不正です")
+                        raise ValueError(tr("履歴JSONの形式が不正です"))
             except Exception as e:
                 backup_path = _backup_corrupt_file(self.history_file)
                 if backup_path is not None:

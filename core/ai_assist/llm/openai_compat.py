@@ -9,6 +9,7 @@ from openai import OpenAI
 from ..settings import AISettings
 from ..models import Usage
 from .base import EmptyResponseError, LLMError, LLMProvider, LLMResult, RateLimitError
+from core.i18n import tr
 
 
 class OpenAICompatProvider(LLMProvider):
@@ -38,7 +39,7 @@ class OpenAICompatProvider(LLMProvider):
             resp = self._call(messages)
         except openai.BadRequestError:
             if not self._json_mode:
-                raise LLMError("リクエストが拒否されました（モデル名・画像対応を確認してください）")
+                raise LLMError(tr("リクエストが拒否されました（モデル名・画像対応を確認してください）"))
             self._json_mode = False  # JSONモード非対応サーバー: 以後は指定しない
             resp = self._call(messages)
         text = (resp.choices[0].message.content or "") if resp.choices else ""
@@ -54,17 +55,15 @@ class OpenAICompatProvider(LLMProvider):
 
     def _explain_empty(self, resp, usage: Usage) -> str:
         """本文が空だった理由（Issue #11）。終了理由と使ったトークン数を示す."""
-        tokens = f"[入力 {usage.input_tokens}・出力 {usage.output_tokens} トークン]"
+        tokens = tr("[入力 {input_tokens}・出力 {output_tokens} トークン]", input_tokens=usage.input_tokens, output_tokens=usage.output_tokens)
         if not resp.choices:
-            return f"応答が空でした（候補が含まれていません）。{tokens}"
-        reason = resp.choices[0].finish_reason or "不明"
+            return tr("応答が空でした（候補が含まれていません）。{tokens}", tokens=tokens)
+        reason = resp.choices[0].finish_reason or tr("不明")
         if reason == "length":
-            return (f"応答が空でした（出力上限 {self.config.max_output_tokens} トークンに達しました。"
-                    f"思考するモデルでは、思考で上限を使い切ることがあります。設定の「最大出力トークン」を"
-                    f"増やしてください）。{tokens}")
+            return (tr("応答が空でした（出力上限 {max_output_tokens} トークンに達しました。思考するモデルでは、思考で上限を使い切ることがあります。設定の「最大出力トークン」を増やしてください）。{tokens}", max_output_tokens=self.config.max_output_tokens, tokens=tokens))
         if reason == "content_filter":
-            return f"応答が空でした（コンテンツフィルタで止められました。入力文を言い換えてください）。{tokens}"
-        return f"応答が空でした（終了理由: {reason}）。{tokens}"
+            return tr("応答が空でした（コンテンツフィルタで止められました。入力文を言い換えてください）。{tokens}", tokens=tokens)
+        return tr("応答が空でした（終了理由: {reason}）。{tokens}", reason=reason, tokens=tokens)
 
     def _call(self, messages: list):
         kw: dict = dict(
@@ -78,10 +77,10 @@ class OpenAICompatProvider(LLMProvider):
         try:
             return self.client.chat.completions.create(**kw)
         except openai.RateLimitError as e:
-            raise RateLimitError("レート上限に達しました。しばらく待ってから再送してください") from e
+            raise RateLimitError(tr("レート上限に達しました。しばらく待ってから再送してください")) from e
         except openai.BadRequestError:
             raise
         except openai.APIConnectionError as e:
-            raise LLMError(f"接続できません: {self.config.openai_base_url}") from e
+            raise LLMError(tr("接続できません: {openai_base_url}", openai_base_url=self.config.openai_base_url)) from e
         except openai.APIError as e:
-            raise LLMError(f"APIエラー: {e}") from e
+            raise LLMError(tr("APIエラー: {error}", error=e)) from e

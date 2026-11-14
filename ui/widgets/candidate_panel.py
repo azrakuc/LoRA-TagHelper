@@ -38,7 +38,7 @@ class CandidatePanel(QTreeWidget):
             item.setData(0, ROLE_TAG, c.tag)
             item.setToolTip(0, tr("{tag}\nカテゴリ: {categories}\n{note}", tag=c.tag, categories=', '.join(c.categories), note=c.note).strip())
             if group_by_category:
-                category = c.categories[0] if c.categories else UNCATEGORIZED
+                category = c.categories[0] if c.categories else tr(UNCATEGORIZED)
                 if category not in groups:
                     head = QTreeWidgetItem([category])
                     head.setFlags(Qt.ItemFlag.ItemIsEnabled)

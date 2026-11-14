@@ -10,9 +10,10 @@ from typing import Callable, Iterable
 
 from ..tag_sorter import TagSorter
 from .booru_dictionary import normalize_tag as booru_normalize
+from ..i18n import N_, tr
 
 EXCLUDE = "_exclude"
-UNCATEGORIZED = "未分類"
+UNCATEGORIZED = N_("未分類")
 OTHER = "other"
 
 
@@ -42,7 +43,7 @@ class CategoryMap:
             custom, legacy, strict = config_mgr.get_custom_tag_dict(), None, False
             from ..default_tag_dict import DEFAULT_GROUP_ORDER, DEFAULT_TAG_GROUPS
             order = list(DEFAULT_GROUP_ORDER)
-            labels = {gid: label for gid, label, _ in DEFAULT_TAG_GROUPS}
+            labels = {gid: tr(label) for gid, label, _ in DEFAULT_TAG_GROUPS}
         classify = TagSorter.build_group_classifier(custom, legacy, strict)
         return cls(classify, order, labels, config_mgr.always_delete_tags)
 
@@ -63,7 +64,7 @@ class CategoryMap:
         return self._labels.get(category, category)
 
     def display_categories(self, tag: str) -> list[str]:
-        return [self.label(c) for c in self.categories(tag)] or [UNCATEGORIZED]
+        return [self.label(c) for c in self.categories(tag)] or [tr(UNCATEGORIZED)]
 
     def all_categories(self) -> list[str]:
         return list(self._order)

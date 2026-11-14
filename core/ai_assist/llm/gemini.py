@@ -11,6 +11,7 @@ from ..models import Usage
 from .base import (
     COMPACT_SCHEMA, EmptyResponseError, LLMError, LLMProvider, LLMResult, RateLimitError, ServerBusyError,
 )
+from core.i18n import N_, tr
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +22,7 @@ _FILTER_FINISH_REASONS = {
 }
 # Google の利用ポリシーによる拒否（安全フィルタの設定では緩められない）
 _POLICY_REASONS = {"PROHIBITED_CONTENT", "IMAGE_PROHIBITED_CONTENT"}
-_POLICY_HINT = (
+_POLICY_HINT = N_(
     "この拒否は Google の利用ポリシーによるもので、アプリの設定では解除できません。"
     "画像を添付していた場合は画像を外す、入力文を変える、"
     "または接続先を「OpenAI互換」（ローカルのモデルなど）に切り替えて試してください。"
@@ -69,43 +70,35 @@ def explain_empty_response(resp, max_output_tokens: int) -> tuple[str, bool]:
     使ったトークン数（思考を含む）を、利用者と開発者が原因を判別できる形で並べる。
     """
     usage, thoughts = _usage(resp)
-    tokens = (f"入力 {usage.input_tokens}・出力 {usage.output_tokens - thoughts}・"
-              f"思考 {thoughts} トークン")
+    tokens = (tr("入力 {input_tokens}・出力 {output_tokens}・思考 {thoughts} トークン", input_tokens=usage.input_tokens, output_tokens=usage.output_tokens - thoughts, thoughts=thoughts))
     feedback = getattr(resp, "prompt_feedback", None)
     block = _name(getattr(feedback, "block_reason", None)) if feedback else ""
     if block and block != "BLOCKED_REASON_UNSPECIFIED":
         detail = getattr(feedback, "block_reason_message", None) or ""
         if block in _POLICY_REASONS:
-            return (f"Google の利用ポリシーにより、入力が受け付けられませんでした"
-                    f"（理由: {block}{'、' + detail if detail else ''}）。{_POLICY_HINT}[{tokens}]"), False
-        return (f"入力がブロックされました（理由: {block}{'、' + detail if detail else ''}）。"
-                f"入力文や画像を変えて試してください。[{tokens}]"), False
+            return (tr("Google の利用ポリシーにより、入力が受け付けられませんでした（理由: {block}{detail}）。{hint}[{tokens}]", block=block, detail=tr('、') + detail if detail else '', hint=tr(_POLICY_HINT), tokens=tokens)), False
+        return (tr("入力がブロックされました（理由: {block}{detail}）。入力文や画像を変えて試してください。[{tokens}]", block=block, detail=tr('、') + detail if detail else '', tokens=tokens)), False
 
     candidates = getattr(resp, "candidates", None) or []
     if not candidates:
-        return f"応答に候補が含まれていませんでした。[{tokens}]", False
+        return tr("応答に候補が含まれていませんでした。[{tokens}]", tokens=tokens), False
     candidate = candidates[0]
-    reason = _name(getattr(candidate, "finish_reason", None)) or "不明"
+    reason = _name(getattr(candidate, "finish_reason", None)) or tr("不明")
     if reason == "MAX_TOKENS":
-        hint = "思考で上限を使い切った可能性があります。" if thoughts else ""
-        return (f"出力上限（{max_output_tokens} トークン）に達し、本文が空でした。{hint}"
-                f"設定の「最大出力トークン」「再試行時の最大出力トークン」を増やすか、"
-                f"思考レベルを下げてください。[{tokens}]"), True
+        hint = tr("思考で上限を使い切った可能性があります。") if thoughts else ""
+        return (tr("出力上限（{max_output_tokens} トークン）に達し、本文が空でした。{hint}設定の「最大出力トークン」「再試行時の最大出力トークン」を増やすか、思考レベルを下げてください。[{tokens}]", max_output_tokens=max_output_tokens, hint=hint, tokens=tokens)), True
     if reason in _POLICY_REASONS:
-        return (f"Google の利用ポリシーにより、出力が止められました（終了理由: {reason}）。"
-                f"{_POLICY_HINT}[{tokens}]"), False
+        return (tr("Google の利用ポリシーにより、出力が止められました（終了理由: {reason}）。{hint}[{tokens}]", reason=reason, hint=tr(_POLICY_HINT), tokens=tokens)), False
     if reason in _FILTER_FINISH_REASONS:
         flagged = [
             f"{_name(r.category)}={_name(r.probability)}"
             for r in (getattr(candidate, "safety_ratings", None) or [])
             if getattr(r, "blocked", False) or _name(getattr(r, "probability", None)) in ("MEDIUM", "HIGH")
         ]
-        detail = f"、判定: {', '.join(flagged)}" if flagged else ""
-        return (f"安全フィルタなどで出力が止められました（終了理由: {reason}{detail}）。"
-                f"入力文を言い換えて試してください。[{tokens}]"), False
+        detail = tr("、判定: {flagged}", flagged=', '.join(flagged)) if flagged else ""
+        return (tr("安全フィルタなどで出力が止められました（終了理由: {reason}{detail}）。入力文を言い換えて試してください。[{tokens}]", reason=reason, detail=detail, tokens=tokens)), False
     message = getattr(candidate, "finish_message", None) or ""
-    return (f"応答が空でした（終了理由: {reason}{'、' + message if message else ''}）。"
-            f"[{tokens}]"), False
+    return (tr("応答が空でした（終了理由: {reason}{detail}）。[{tokens}]", reason=reason, detail=tr('、') + message if message else '', tokens=tokens)), False
 
 
 class GeminiProvider(LLMProvider):
@@ -155,7 +148,7 @@ class GeminiProvider(LLMProvider):
                 self._use_schema = False
                 resp = self._call(system, contents, has_image)
         except errors.ClientError as e:
-            raise LLMError(f"Gemini APIエラー（モデル名・APIキー・設定を確認）: {e}") from e
+            raise LLMError(tr("Gemini APIエラー（モデル名・APIキー・設定を確認）: {error}", error=e)) from e
 
         usage, _ = _usage(resp)
         requests = self._requests
@@ -168,12 +161,12 @@ class GeminiProvider(LLMProvider):
             # （Gemini では思考のトークンも出力上限に含まれる）。設定が0か最大出力トークン以下なら再試行しない
             retry_limit = self.config.retry_max_output_tokens
             if not hit_limit or retry_limit <= limit:
-                raise EmptyResponseError(f"Geminiの応答が空でした。{explanation}", usage=usage, requests=requests)
+                raise EmptyResponseError(tr("Geminiの応答が空でした。{explanation}", explanation=explanation), usage=usage, requests=requests)
             limit = retry_limit
             try:
                 resp = self._call(system, contents, has_image, max_output_tokens=limit)
             except errors.ClientError as e:
-                raise LLMError(f"Gemini APIエラー（モデル名・APIキー・設定を確認）: {e}") from e
+                raise LLMError(tr("Gemini APIエラー（モデル名・APIキー・設定を確認）: {error}", error=e)) from e
             except ServerBusyError as e:
                 e.usage = usage  # 1回目の応答で使った分も使用量に数える
                 raise
@@ -185,7 +178,7 @@ class GeminiProvider(LLMProvider):
                 explanation, _ = explain_empty_response(resp, limit)
                 logger.warning("Geminiの応答が空でした（上限 %d で再試行後）: %s", limit, explanation)
                 raise EmptyResponseError(
-                    f"Geminiの応答が空でした（出力上限を {limit} トークンに広げて再試行しても空）。{explanation}",
+                    tr("Geminiの応答が空でした（出力上限を {limit} トークンに広げて再試行しても空）。{explanation}", limit=limit, explanation=explanation),
                     usage=usage, requests=requests,
                 )
             logger.info("出力上限を %d トークンに広げて再試行し、応答を得ました", limit)
@@ -201,19 +194,18 @@ class GeminiProvider(LLMProvider):
                 return self.client.models.generate_content(model=self.model, contents=contents, config=config)
             except errors.ClientError as e:
                 if getattr(e, "code", None) == 429:
-                    raise RateLimitError("Geminiのレート上限に達しました。しばらく待ってから再送してください") from e
+                    raise RateLimitError(tr("Geminiのレート上限に達しました。しばらく待ってから再送してください")) from e
                 if getattr(e, "code", None) == 400:
                     raise
-                raise LLMError(f"Gemini APIエラー: {e}") from e
+                raise LLMError(tr("Gemini APIエラー: {error}", error=e)) from e
             except errors.ServerError as e:
                 code = getattr(e, "code", None)
                 if code not in _SERVER_BUSY_CODES:
-                    raise LLMError(f"Gemini APIエラー: {e}") from e
+                    raise LLMError(tr("Gemini APIエラー: {error}", error=e)) from e
                 if attempt == attempts:
                     logger.warning("Gemini のサーバーエラーが続きました（%d回送信）: %s", attempts, e)
                     raise ServerBusyError(
-                        f"Gemini のサーバーが混み合っていて応答できませんでした（エラー {code}、{attempts}回送信）。"
-                        "Google 側の一時的な混雑です。少し待ってから再送するか、設定で別のモデルを選んでください。",
+                        tr("Gemini のサーバーが混み合っていて応答できませんでした（エラー {code}、{attempts}回送信）。Google 側の一時的な混雑です。少し待ってから再送するか、設定で別のモデルを選んでください。", code=code, attempts=attempts),
                         requests=self._requests,
                     ) from e
                 delay = _SERVER_RETRY_DELAYS[attempt - 1]
@@ -221,4 +213,4 @@ class GeminiProvider(LLMProvider):
                                code, delay, attempt, attempts - 1)
                 _sleep(delay)
             except errors.APIError as e:
-                raise LLMError(f"Gemini APIエラー: {e}") from e
+                raise LLMError(tr("Gemini APIエラー: {error}", error=e)) from e
