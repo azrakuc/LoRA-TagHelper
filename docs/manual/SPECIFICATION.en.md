@@ -4,7 +4,7 @@ English | [日本語](SPECIFICATION.ja.md)
 
 This document brings together the README and the current behavior of the implementation, as of commit `ee92b53`. For step-by-step instructions, see the [user manual](USER_MANUAL.en.md). Development progress and working rules are in the [development status](../DEVELOPMENT_STATUS.md) page (Japanese).
 
-Labels in quotes, such as "Delete from all matching images", are translations of the Japanese UI labels. The app's UI is in Japanese.
+Labels in quotes, such as "Delete from all images", are the labels of the English UI. The app shows Japanese or English (Settings → Display language).
 
 ---
 
@@ -134,8 +134,8 @@ The seven tabs along the top are meant to be worked through from left to right.
 
   | Action | Behavior |
   |---|---|
-  | Delete from all matching images | Removes the tag, by exact match, from every image that has it |
-  | Delete from confirmed images only | Removes the tag only from images whose "Confirmed" box is checked |
+  | Delete from all images | Removes the tag, by exact match, from every image that has it |
+  | Delete from confirmed | Removes the tag only from images whose "Confirmed" box is checked |
   | Keep | Does nothing |
 
 - If unconfirmed images remain when you delete, the app shows a warning.
@@ -587,7 +587,7 @@ python -m unittest discover -s tests -t .
 - UI tests are skipped when PySide6 is not installed.
 - AI tests are skipped when pydantic or rapidfuzz is not installed.
 - To run without a display, set `QT_QPA_PLATFORM=offscreen`.
-- With all dependencies installed, 321 tests pass.
+- With all dependencies installed, 322 tests pass.
 - The AI tests use a fake LLM. They never connect to a real API.
 
 ---
