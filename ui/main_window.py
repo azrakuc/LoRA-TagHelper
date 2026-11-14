@@ -83,8 +83,10 @@ class MainWindow(QMainWindow):
             self.dataset, self.cleaner, self.undo_stack, self.history_mgr, parent=self,
             config_mgr=self.config_mgr,
         )
-        self.tag_check_view.txt_add_tag.set_suggester(self.tag_suggester)
+        self.tag_check_view.set_suggester(self.tag_suggester)
         self.tag_check_view.data_changed.connect(self._on_tag_check_data_changed)
+        self.tag_check_view.tags_removed.connect(self._on_tag_check_tags_removed)
+        self.tag_check_view.always_delete_requested.connect(self._add_always_delete_tags)
         self.tag_check_view.dictionary_saved.connect(self._on_tag_check_dictionary_saved)
 
         self.preview_view = PreviewView(self.dataset, self.undo_stack, self.config_mgr, parent=self)
@@ -278,6 +280,11 @@ class MainWindow(QMainWindow):
     def _on_tag_check_data_changed(self):
         self.events.notify(Change.TAGS, source=self.tag_check_view)
 
+    def _on_tag_check_tags_removed(self):
+        """タブ2「不要タグ削除」でタグを消した: 要チェックタグの集計を作り直し、タブ2も含めて表示を更新する。"""
+        self._rebuild_check_summaries()
+        self.events.notify(Change.TAGS)
+
     def _on_preview_data_changed(self):
         self.events.notify(Change.TAGS, source=self.preview_view)
 
@@ -311,6 +318,21 @@ class MainWindow(QMainWindow):
     def _on_cleansing_data_changed(self):
         self._rebuild_check_summaries()
         self.events.notify(Change.TAGS, source=self.tag_cleansing_view)
+
+    def _add_always_delete_tags(self, tags):
+        """タブ2「不要タグ削除」から、問答無用の削除タグにタグを登録する（設定ファイルにすぐ保存する）。
+
+        設定画面（タブ7）は表示中のリストを保存するので、そちらの編集中のリストにも足しておく
+        （足さないと、あとで設定を保存したときに登録が消える）。
+        """
+        def merged(current):
+            return list(current) + [tag for tag in tags if tag not in current]
+        self.config_mgr.always_delete_tags = merged(self.config_mgr.always_delete_tags)
+        self.config_mgr.save()
+        self.settings_view.editor_always.set_tags(merged(self.settings_view.editor_always.get_tags()))
+        self.settings_view._check_duplicates()
+        # AIタグ補完は問答無用の削除タグを候補から外すので、カテゴリを作り直す
+        self.ai_service.refresh_categories()
 
     def _launch_external_editor(self):
         if not self.dataset.folder_path or not self.dataset.folder_path.is_dir():
@@ -347,7 +369,7 @@ class MainWindow(QMainWindow):
             csv_path=self.config_mgr.autocomplete_csv_path or None,
             dictionary_path=self.config_mgr.tag_dictionary_path or None,
         )
-        self.tag_check_view.txt_add_tag.set_suggester(self.tag_suggester)
+        self.tag_check_view.set_suggester(self.tag_suggester)
         self.tag_set_equalizer_view.set_suggester(self.tag_suggester)
         self.tag_cleansing_view.set_suggester(self.tag_suggester)
         self.settings_view.set_suggester(self.tag_suggester)

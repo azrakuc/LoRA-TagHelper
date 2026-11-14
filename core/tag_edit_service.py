@@ -16,7 +16,8 @@
 表記に変換してから渡す）。
 """
 
-from typing import Callable, Iterable, List, Sequence, Set, Tuple, Union
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
 
 from .dataset import ImageItem
 from .tag_dictionary import normalize_tag
@@ -161,15 +162,97 @@ def tags_on_every_item(items: Sequence[ImageItem], tags: Iterable[str],
     return keys
 
 
+@dataclass
+class TagUsage:
+    """データセット内の1つのタグ（match で同じとみなす表記をまとめたもの）の使われ方。"""
+    key: str
+    variants: List[str]                  # 実際の表記（並べ替え済み）
+    category: str                        # 分類（classify に最初の表記を渡した結果）
+    items: List[ImageItem] = field(default_factory=list)  # このタグが付いている画像（データセットの順）
+
+    @property
+    def count(self) -> int:
+        return len(self.items)
+
+    @property
+    def label(self) -> str:
+        return " / ".join(self.variants)
+
+
+def tag_usage(items: Sequence[ImageItem], classify: Optional[Callable[[str], str]] = None,
+              match: Match = MATCH_NORMALIZED) -> List[TagUsage]:
+    """items 全体のタグを集計する（タブ2「不要タグ削除」の一覧）。
+
+    同じタグ（match で判定）の表記はまとめ、付いている画像の少ない順、同数ならキーの順に返す。
+    classify（タグ → カテゴリID）を渡すと category を埋める（渡さなければ空文字）。
+    """
+    key = tag_key_function(match)
+    usages: Dict[str, TagUsage] = {}
+    variants: Dict[str, Set[str]] = {}
+    for item in items:
+        seen: Set[str] = set()
+        for tag in item.current_tags:
+            text = tag.strip()
+            k = key(text) if text else ""
+            if not k:
+                continue
+            variants.setdefault(k, set()).add(text)
+            if k in seen:
+                continue
+            seen.add(k)
+            usage = usages.get(k)
+            if usage is None:
+                usage = usages[k] = TagUsage(k, [], "")
+            usage.items.append(item)
+    for k, usage in usages.items():
+        usage.variants = sorted(variants[k])
+        usage.category = classify(usage.variants[0]) if classify else ""
+    return sorted(usages.values(), key=lambda u: (u.count, u.key))
+
+
+def remove_tags_with_history(items: Sequence[ImageItem], tags: Iterable[str],
+                             match: Match = MATCH_NORMALIZED) -> List[Dict[str, Any]]:
+    """tags を items から取り除き、削除履歴（タブ5）に残すレコードを返す。
+
+    タブ2の削除（TagCleaner.apply_action_to_tag）と同じ形式で、消えた表記ごとに1件作る。
+    消した表記は画像の deleted_tags にも記録する（タブ3の変更確認で使う）。
+    """
+    key = tag_key_function(match)
+    targets = {key(tag) for tag in tags}
+    targets.discard("")
+    records: List[Dict[str, Any]] = []
+    for item in items:
+        removed = [tag for tag in item.current_tags if key(tag) in targets]
+        if not removed:
+            continue
+        before = item.current_caption
+        item.current_tags = [tag for tag in item.current_tags if key(tag) not in targets]
+        after = item.current_caption
+        for tag in unique_tags(removed, MATCH_EXACT):
+            if tag not in item.deleted_tags:
+                item.deleted_tags.append(tag)
+            records.append({
+                "filename": item.filename,
+                "deleted_tag": tag,
+                "before_caption": before,
+                "after_caption": after,
+                "is_checked": item.is_checked,
+            })
+    return records
+
+
 __all__ = [
     "MATCH_EXACT",
     "MATCH_NORMALIZED",
     "add_tags",
     "plan_additions",
     "remove_tags",
+    "remove_tags_with_history",
     "replace_tag",
     "set_tags",
+    "TagUsage",
     "tag_key_function",
+    "tag_usage",
     "tags_on_every_item",
     "unique_tags",
 ]
