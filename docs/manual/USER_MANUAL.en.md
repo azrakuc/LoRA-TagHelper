@@ -487,6 +487,7 @@ Use "▲ Up" and "▼ Down" to change the order of the top-level categories. The
 ### 11.3 🔤 Autocomplete dictionary and external editor (オートコンプリート辞書・外部編集エディタ)
 
 - **Autocomplete dictionary:** see [section 10](#10-tag-input-assistance-autocomplete). The CSV chosen here is also used by statistics & checks and by AI tag completion.
+- **Display language** (表示言語): choose "Automatic (match the OS language)", 日本語 or English. It takes effect the next time the app starts. For now the menus, tab names, status bar and Help switch language; the contents of each tab are being translated step by step.
 - **External editor:** use "Browse..." to choose the executable (`.exe`) launched from tab 4, such as BooruDatasetTagManager, a text editor or VS Code. The dataset folder is passed to it at launch.
 
 ### 11.4 🤖 AI tag completion

@@ -368,6 +368,7 @@ CSV がない場合は、組み込みの基本タグだけを候補にします�
 | `ui_settings.theme` | 文字列 | `dark` | 現在は使われていない（常にダークテーマ） |
 | `ui_settings.auto_clean_on_load` | 真偽値 | `true` | 読み込み時に自動整理するか（画面からは変更できない） |
 | `ui_settings.external_editor_path` | 文字列 | `""` | 外部エディタの実行ファイル |
+| `ui_settings.language` | 文字列 | `"auto"` | 表示言語（`auto`＝OS の言語に合わせる、`ja`、`en`）。次回の起動から反映 |
 | `fixed_tag_count` | 数値 | `1` | 先頭固定数 |
 | `tag_group_order` | 配列 | 組み込みのグループ順 | 組み込み分類でのカテゴリ順 |
 | `custom_tag_groups` | オブジェクト | `{}` | ユーザーカスタム辞書（タグ → グループ）。JSON 辞書の使用中は使わない |
@@ -506,6 +507,7 @@ core/                    Qt に依存しない処理
   tag_quality_checker.py 集計と問題の検出
   tag_suggester.py       オートコンプリートの候補
   config_manager.py      設定、辞書のキャッシュ
+  i18n.py                画面の文言の翻訳（tr / N_、言語の決定、locales/*.json の読み込み）
   backup_manager.py      保存、バックアップ、復元
   undo_stack.py          Undo（メモリ上の状態の記録と復元）
   history_manager.py     削除履歴
@@ -525,6 +527,7 @@ ui/                      PySide6 の画面
   save_controller.py     txt の保存（確認・進捗表示・結果の表示）
   restore_controller.py  バックアップからの復元、ディスクからの再読み込み
   dataset_events.py      データセットの変更を各タブに知らせる仕組み（DatasetEvents）
+  i18n_setup.py          起動時の表示言語の決定と、Qt 自体の翻訳（qtbase_*.qm）の読み込み
   views/                 各タブの画面
     tag_cleansing_view.py      タブ6の親（サブタブの切り替えと変更通知の振り分け）
     tag_cleansing_compare.py   タブ6「画像比較」（CompareTab）
@@ -539,7 +542,8 @@ ui/                      PySide6 の画面
   workers.py             バックグラウンド処理の共通部品（FunctionWorker / start_worker / finished_thread_is_current）
   thumbnails.py          サムネイルの読み込み（QImageReader で縮小しながら読む）と共有キャッシュ
   style.py               テーマとラベルの見た目（チェックボックスの印は icons/ の SVG）
-tools/                   辞書を作るためのスクリプト（Danbooru からの取得、辞書の生成）
+tools/                   辞書を作るためのスクリプト（Danbooru からの取得、辞書の生成）、翻訳ファイルの更新（update_locales.py）
+locales/                 翻訳ファイル（ja.json＝元の文の一覧、en.json＝英訳）
 tests/                   unittest
 ```
 
@@ -582,7 +586,7 @@ python -m unittest discover -s tests -t .
 - 画面のテストは、PySide6 がない環境では飛ばします。
 - AI のテストは、pydantic と rapidfuzz がない環境では飛ばします。
 - 画面のない環境で動かすときは、`QT_QPA_PLATFORM=offscreen` を設定します。
-- すべての依存ライブラリがそろった環境では、308件のテストが通ります。
+- すべての依存ライブラリがそろった環境では、321件のテストが通ります。
 - AI のテストは偽の LLM を使います。実際の API には接続しません。
 
 ---
