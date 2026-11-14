@@ -114,11 +114,12 @@ class MainWindow(QMainWindow):
 
         self.tag_cleansing_view = TagCleansingView(
             self.dataset, self.undo_stack, self.config_mgr, self.tag_suggester, parent=self,
-            ai_service=self.ai_service,
+            ai_service=self.ai_service, history_mgr=self.history_mgr,
         )
         self.tag_cleansing_view.data_changed.connect(self._on_cleansing_data_changed)
         self.tag_cleansing_view.save_requested.connect(self._request_save)
         self.tag_cleansing_view.dictionary_saved.connect(self._on_cleansing_dictionary_saved)
+        self.tag_cleansing_view.always_delete_requested.connect(self._add_always_delete_tags)
 
         self.settings_view = SettingsView(self.config_mgr, parent=self, ai_service=self.ai_service)
         self.settings_view.set_suggester(self.tag_suggester)
@@ -311,6 +312,21 @@ class MainWindow(QMainWindow):
     def _on_cleansing_data_changed(self):
         self._rebuild_check_summaries()
         self.events.notify(Change.TAGS, source=self.tag_cleansing_view)
+
+    def _add_always_delete_tags(self, tags):
+        """タブ6「不要タグ削除」から、問答無用の削除タグにタグを登録する（設定ファイルにすぐ保存する）。
+
+        設定画面（タブ7）は表示中のリストを保存するので、そちらの編集中のリストにも足しておく
+        （足さないと、あとで設定を保存したときに登録が消える）。
+        """
+        def merged(current):
+            return list(current) + [tag for tag in tags if tag not in current]
+        self.config_mgr.always_delete_tags = merged(self.config_mgr.always_delete_tags)
+        self.config_mgr.save()
+        self.settings_view.editor_always.set_tags(merged(self.settings_view.editor_always.get_tags()))
+        self.settings_view._check_duplicates()
+        # AIタグ補完は問答無用の削除タグを候補から外すので、カテゴリを作り直す
+        self.ai_service.refresh_categories()
 
     def _launch_external_editor(self):
         if not self.dataset.folder_path or not self.dataset.folder_path.is_dir():
