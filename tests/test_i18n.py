@@ -208,7 +208,8 @@ class EnglishMainWindowTest(unittest.TestCase):
 
         # カテゴリ名を並べる部品は、組み込み辞書のカテゴリ名を出す（段階 4 で訳す）
         category_widgets = {("TagSortSettingsWidget", "combo"), ("TagSortSettingsWidget", "list"),
-                            ("PreviewView", "list"), ("CompareTab", "combo"), ("ChatPanel", "button")}
+                            ("PreviewView", "list"), ("CompareTab", "combo"), ("RemoveTagsTab", "combo"),
+                            ("ChatPanel", "button")}
         allowed_texts = {"日本語"}  # 言語の名前は、その言語自身の呼び方で出す
 
         def owner(widget):
