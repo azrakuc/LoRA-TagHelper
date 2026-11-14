@@ -156,7 +156,9 @@ DEFAULT_CONFIG = {
         "thumbnail_size": 160,
         "theme": "dark",
         "auto_clean_on_load": True,
-        "external_editor_path": ""
+        "external_editor_path": "",
+        # 表示言語（auto / ja / en …）。次回の起動から反映（Issue #15）
+        "language": "auto",
     },
     "fixed_tag_count": 1,
     "tag_group_order": list(DEFAULT_GROUP_ORDER),
@@ -307,6 +309,17 @@ class ConfigManager:
     def external_editor_path(self, path: str) -> None:
         settings = dict(self.ui_settings)
         settings["external_editor_path"] = str(path or "").strip()
+        self.config["ui_settings"] = settings
+
+    @property
+    def language(self) -> str:
+        """表示言語の設定値（auto / ja / en …）。実際の言語は起動時に core.i18n で決める。"""
+        return str(self.ui_settings.get("language", "auto") or "auto")
+
+    @language.setter
+    def language(self, value: str) -> None:
+        settings = dict(self.ui_settings)
+        settings["language"] = str(value or "auto")
         self.config["ui_settings"] = settings
 
     @property
