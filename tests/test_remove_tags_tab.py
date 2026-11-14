@@ -1,4 +1,4 @@
-"""Tests for the 🧽 unwanted-tag removal sub-tab (tab 6). Skipped when PySide6 is unavailable."""
+"""Tests for the 🧽 unwanted-tag removal sub-tab (tab 2). Skipped when PySide6 is unavailable."""
 
 import os
 import unittest
@@ -20,7 +20,7 @@ if HAS_QT:
     APP = QApplication.instance() or QApplication([])
     from core.dataset import DatasetModel
     from core.undo_stack import UndoStack
-    from ui.views.tag_cleansing_remove import RemoveTagsTab
+    from ui.views.tag_check_remove import RemoveTagsTab
 
 
 class _History:
@@ -136,28 +136,64 @@ if __name__ == "__main__":
 
 
 @unittest.skipUnless(HAS_QT, "PySide6 is not installed")
-class AlwaysDeleteRegistrationTest(TempDirTestCase):
-    """「次回からも自動で消す」: 設定ファイルにすぐ保存し、設定画面の編集中のリストにも足す。"""
+class TagCheckIntegrationTest(TempDirTestCase):
+    """タブ2に組み込んだときの動き（サブタブ、要チェックタグの集計、問答無用タグへの登録）。"""
+
+    def _window(self, config):
+        from ui.main_window import MainWindow
+        patcher = mock.patch("core.history_manager.DEFAULT_HISTORY_FILE", self.tmp / "history.json")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        window = MainWindow(config)
+        self.addCleanup(window.deleteLater)
+        return window
+
+    def test_subtabs_in_tab2_and_not_in_tab6(self):
+        from core.config_manager import ConfigManager
+        window = self._window(ConfigManager(self.tmp / "config.json"))
+        view = window.tag_check_view
+        self.assertEqual(view.subtabs.count(), 2)
+        self.assertIs(view.subtabs.widget(1), view.remove_tab)
+        cleansing = window.tag_cleansing_view.subtabs
+        self.assertNotIn(view.remove_tab, [cleansing.widget(i) for i in range(cleansing.count())])
+
+    def test_removing_a_check_tag_updates_the_check_summary(self):
+        from core.config_manager import ConfigManager
+        data = self.tmp / "data"
+        data.mkdir()
+        for name, caption in {"a": "1girl, zxzx, hat", "b": "1girl, hat"}.items():
+            (data / f"{name}.png").write_bytes(DUMMY_IMAGE_BYTES)
+            (data / f"{name}.txt").write_text(caption, encoding="utf-8")
+        config = ConfigManager(self.tmp / "config.json")
+        config.always_delete_tags = []
+        config.check_before_delete_tags = ["hat"]
+        window = self._window(config)
+        window.dataset.load(str(data))
+        window._rebuild_check_summaries()
+        window.tabs.setCurrentWidget(window.tag_check_view)  # 実際の操作と同じく、タブ2を表示して使う
+        window.tag_check_view.refresh_views()
+        self.assertIn("hat", window.cleaner.tag_summaries)
+        remove_tab = window.tag_check_view.remove_tab
+        remove_tab.direct_input.setText("hat, zxzx")
+        remove_tab._add_direct_input()
+        with mock.patch.object(QMessageBox, "exec", lambda box: QMessageBox.Yes),                 mock.patch.object(QMessageBox, "information", lambda *a, **k: None):
+            remove_tab._delete_targets()
+        self.assertEqual([i.current_tags for i in window.dataset.items], [["1girl"], ["1girl"]])
+        self.assertNotIn("hat", window.cleaner.tag_summaries)  # 要チェックの集計も作り直された
+        self.assertEqual(window.tag_check_view.table_tags.rowCount(), 0)
+        self.assertEqual(remove_tab._targets, [])
 
     def test_registration_saves_config_and_updates_settings_view(self):
-        from pathlib import Path
         from core.config_manager import ConfigManager
-        from ui.main_window import MainWindow
-
-        with mock.patch("core.history_manager.DEFAULT_HISTORY_FILE", self.tmp / "history.json"):
-            config = ConfigManager(self.tmp / "config.json")
-            config.always_delete_tags = ["masterpiece"]
-            window = MainWindow(config)
-            self.addCleanup(window.deleteLater)
-            # 設定画面で未保存の編集中（タブ7で足しただけのタグ）
-            window.settings_view.editor_always.set_tags(["masterpiece", "watermark"])
-            window.tag_cleansing_view.always_delete_requested.emit(["ZXZX", "zxzx", "masterpiece"])
-
+        config = ConfigManager(self.tmp / "config.json")
+        config.always_delete_tags = ["masterpiece"]
+        window = self._window(config)
+        # 設定画面で未保存の編集中（タブ7で足しただけのタグ）
+        window.settings_view.editor_always.set_tags(["masterpiece", "watermark"])
+        window.tag_check_view.always_delete_requested.emit(["ZXZX", "zxzx", "masterpiece"])
         self.assertEqual(config.always_delete_tags, ["masterpiece", "ZXZX", "zxzx"])
-        self.assertEqual(ConfigManager(Path(self.tmp / "config.json")).always_delete_tags,
+        self.assertEqual(ConfigManager(self.tmp / "config.json").always_delete_tags,
                          ["masterpiece", "ZXZX", "zxzx"])
         # 編集中のリストは残したまま、登録分を足す（設定を保存しても登録が消えない）
         self.assertEqual(window.settings_view.editor_always.get_tags(),
                          ["masterpiece", "watermark", "ZXZX", "zxzx"])
-        # タブ6の先頭が不要タグ削除
-        self.assertIs(window.tag_cleansing_view.subtabs.widget(0), window.tag_cleansing_view.remove_tab)

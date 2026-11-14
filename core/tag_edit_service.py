@@ -181,7 +181,7 @@ class TagUsage:
 
 def tag_usage(items: Sequence[ImageItem], classify: Optional[Callable[[str], str]] = None,
               match: Match = MATCH_NORMALIZED) -> List[TagUsage]:
-    """items 全体のタグを集計する（タブ6「不要タグ削除」の一覧）。
+    """items 全体のタグを集計する（タブ2「不要タグ削除」の一覧）。
 
     同じタグ（match で判定）の表記はまとめ、付いている画像の少ない順、同数ならキーの順に返す。
     classify（タグ → カテゴリID）を渡すと category を埋める（渡さなければ空文字）。

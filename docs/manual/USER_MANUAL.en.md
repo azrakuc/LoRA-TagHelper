@@ -158,6 +158,8 @@ Here you clean up, while looking at the images, the elements you do not want tra
 
 ### Layout
 
+The sub-tabs at the top switch between "🏷️ Check tags" (要チェックタグ) and "🧽 Remove unwanted tags" (below). The "🏷️ Check tags" screen looks like this:
+
 | Area | Contents |
 |---|---|
 | Left | The list of check-before-delete tags: tag name, matching images, confirmed, unconfirmed, status |
@@ -196,6 +198,27 @@ Here you clean up, while looking at the images, the elements you do not want tra
 2. Type tags into "➕ Add tags" and press "Add to selected images" (選択した画像に追加).
    - Separate several tags with commas to add them at once.
    - Tags an image already has are not added again. Tags that differ only in case or in `_` versus spaces (for example `Smile` and `smile`, or `long_hair` and `long hair`) count as the same tag.
+
+### Removing unwanted tags at once (🧽 不要タグ削除)
+
+Remove unwanted tags from the whole dataset at once — for example, a work-note tag such as `zxzx` that you added yourself and forgot to delete. Switch to the "🧽 Remove unwanted tags" sub-tab at the top of the screen. It lets you clear out tags the dictionary does not know ("Other") in the same pass as reviewing check tags.
+
+- The list on the left shows the dataset's tags, fewest images first.
+  - At first only the "Other" category (tags the dictionary does not classify) is shown. Tags you made up usually land here.
+  - "Category" switches to all categories or another category. The categories are the same top-level categories as tab 3.
+  - "Filter by tag" narrows the list.
+- **Tick** a tag to put it on the "To remove" list on the right.
+  - For a tag that is not shown (one from another category, for example), type it in the field below and press "Add to removal list". Separate several tags with commas.
+  - The images that have the listed tags are shown at the bottom right (up to 120). Double-click one to open its details.
+- Press "🗑 Remove the listed tags from all images" and confirm to remove them from every image.
+  - Case and underscores/spaces are ignored (`zxzx` and `ZXZX` are both removed).
+  - **Tags on every image can be removed too.** The confirmation then warns "Are they trigger words?" and "No" is the default.
+  - Removed tags are recorded in "📜 5. Deletion history". One `Ctrl+Z` undoes the whole removal.
+  - If a removed tag was a check tag, it also disappears from the "🏷️ Check tags" list.
+- Tick **"Also remove automatically from now on"** before removing to add the tags to the always-delete tags ([11.1](#111-️-auto-delete--check-tags)). They are then removed automatically whenever a folder is loaded.
+  - The always-delete list matches exactly, so every spelling found (such as `zxzx` and `ZXZX`) is added.
+  - The setting is saved right away. You can take the tags off the list in tab 7.
+- To classify a tag in the dictionary instead, use "🗂 Classify Other tags" (below). Use this sub-tab for tags you want gone.
 
 ### Classifying tags the dictionary does not know (Classify Other tags)
 
@@ -298,30 +321,11 @@ You can do the same from the menu: Tools → "⏪ Restore from a backup...".
 
 ## 9. Tab 6: Tag cleansing
 
-This tab is for reviewing the tags of the whole dataset. It has four sub-tabs.
+This tab is for reviewing the tags of the whole dataset. It has three sub-tabs.
 
 Every change made here is unsaved, and `Ctrl+Z` undoes it. To write to the files, save from tab 3 or tab 4. The AI tag completion view also has its own save button.
 
-### 9.1 🧽 Remove unwanted tags (不要タグ削除)
-
-Remove unwanted tags from the whole dataset at once — for example, a work-note tag such as `zxzx` that you added yourself and forgot to delete. It is the first sub-tab so you can use it before comparing images.
-
-- The list on the left shows the dataset's tags, fewest images first.
-  - At first only the "Other" category (tags the dictionary does not classify) is shown. Tags you made up usually land here.
-  - "Category" switches to all categories or another category. The categories are the same top-level categories as tab 3.
-  - "Filter by tag" narrows the list.
-- **Tick** a tag to put it on the "To remove" list on the right.
-  - For a tag that is not shown (one from another category, for example), type it in the field below and press "Add to removal list". Separate several tags with commas.
-  - The images that have the listed tags are shown at the bottom right (up to 120). Double-click one to open its details.
-- Press "🗑 Remove the listed tags from all images" and confirm to remove them from every image.
-  - Case and underscores/spaces are ignored (`zxzx` and `ZXZX` are both removed).
-  - **Tags on every image can be removed too.** The confirmation then warns "Are they trigger words?" and "No" is the default.
-  - Removed tags are recorded in "📜 5. Deletion history". One `Ctrl+Z` undoes the whole removal.
-- Tick **"Also remove automatically from now on"** before removing to add the tags to the always-delete tags ([11.1](#111-️-auto-delete--check-tags)). They are then removed automatically whenever a folder is loaded.
-  - The always-delete list matches exactly, so every spelling found (such as `zxzx` and `ZXZX`) is added.
-  - The setting is saved right away. You can take the tags off the list in tab 7.
-
-### 9.2 🖼️ Image comparison (画像比較)
+### 9.1 🖼️ Image comparison (画像比較)
 
 Compare the tags of several images side by side, and add or remove tags in bulk.
 
@@ -338,7 +342,7 @@ Compare the tags of several images side by side, and add or remove tags in bulk.
   - With no row selected, all shown tags are included.
 - Double-click a thumbnail to open the same detail view as tab 2.
 
-### 9.3 📊 Statistics & checks (集計・確認)
+### 9.2 📊 Statistics & checks (集計・確認)
 
 Problems across the whole dataset are gathered into one list.
 
@@ -369,7 +373,7 @@ Selecting an entry shows the matching images, the reason and suggested fixes. Yo
 - "Categorize in dictionary editor"
 - "Open selected image"
 
-### 9.4 🤖 AI tag completion (AIタグ補完)
+### 9.3 🤖 AI tag completion (AIタグ補完)
 
 Describe the scene in words, and the AI suggests the Danbooru tags that are missing.
 
