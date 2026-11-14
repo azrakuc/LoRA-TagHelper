@@ -140,6 +140,7 @@ python -m venv .venv
   - すでにあるタグは追加しません（大文字・小文字や `_` と空白の違いも同じタグとみなします。[5章](#5-タグの扱い解析一致判定表記)）。入力の中で同じタグを2回書いても、1つだけ追加します。
   - 追加後にタグの並び替えは行いません（末尾に追加）。
 - 画像をダブルクリックすると拡大表示します。前後の画像をめくりながら、キャプションを直接編集できます。
+- **その他のカテゴリ分け:** 読み込んだ全画像のタグのうち、タブ3の整列で「その他」に入るもの（`ConfigManager.get_sort_category_classifier` が `other` を返すもの）を、使われている画像が多い順に辞書エディタ（タブ3の［✏ 辞書を編集］と同じ）で開きます。JSON辞書が必要です。保存すると辞書変更として各タブに通知します。
 
 ### 4.3 タグソート・保存（タブ3）
 
@@ -360,8 +361,8 @@ CSV がない場合は、組み込みの基本タグだけを候補にします�
 
 | キー | 型 | 既定値 | 説明 |
 |---|---|---|---|
-| `always_delete_tags` | 配列 | `masterpiece`, `best quality`, `high quality`, `ultra-detailed`, `absurdres` | 問答無用の削除タグ |
-| `check_before_delete_tags` | 配列 | `1girl`, `solo`, `looking at viewer`, `smile`, `standing`, `sitting`, `simple background`, `white background` | 削除前要チェックタグ |
+| `always_delete_tags` | 配列 | `bow`, `bowtie`, `dress` など 45 件（一覧は `core/config_manager.py` の `DEFAULT_CONFIG`） | 問答無用の削除タグ |
+| `check_before_delete_tags` | 配列 | `apron`, `bikini`, `buruma` など 76 件（同上） | 削除前要チェックタグ |
 | `recent_folders` | 配列 | `[]` | 最近開いたフォルダ |
 | `ui_settings.thumbnail_size` | 数値 | `160` | 現在は使われていない |
 | `ui_settings.theme` | 文字列 | `dark` | 現在は使われていない（常にダークテーマ） |
@@ -581,7 +582,7 @@ python -m unittest discover -s tests -t .
 - 画面のテストは、PySide6 がない環境では飛ばします。
 - AI のテストは、pydantic と rapidfuzz がない環境では飛ばします。
 - 画面のない環境で動かすときは、`QT_QPA_PLATFORM=offscreen` を設定します。
-- すべての依存ライブラリがそろった環境では、294件のテストが通ります。
+- すべての依存ライブラリがそろった環境では、303件のテストが通ります。
 - AI のテストは偽の LLM を使います。実際の API には接続しません。
 
 ---

@@ -159,7 +159,7 @@ Here you clean up, while looking at the images, the elements you do not want tra
 | Area | Contents |
 |---|---|
 | Left | The list of check-before-delete tags: tag name, matching images, confirmed, unconfirmed, status |
-| Lower left | Action buttons for the selected tag |
+| Lower left | Action buttons for the selected tag, and "🗂 Classify Other tags" (その他のカテゴリ分け) |
 | Upper right | Thumbnails of the images that have the tag |
 | Middle right | The ➕ "Add tags" (追加タグ) field |
 | Lower right | Caption editor for the selected image |
@@ -194,6 +194,17 @@ Here you clean up, while looking at the images, the elements you do not want tra
 2. Type tags into "➕ Add tags" and press "Add to selected images" (選択した画像に追加).
    - Separate several tags with commas to add them at once.
    - Tags an image already has are not added again. Tags that differ only in case or in `_` versus spaces (for example `Smile` and `smile`, or `long_hair` and `long hair`) count as the same tag.
+
+### Classifying tags the dictionary does not know (Classify Other tags)
+
+Tags that tab 3 would sort into "Other" (tags with no category in the dictionary) can be registered in the dictionary without leaving tab 2.
+
+1. Press "🗂 Classify Other tags" (その他のカテゴリ分け) at the lower left. The number next to it is how many such tags there are now.
+2. The dictionary editor opens with the "Other" tags from all loaded images, the most widely used first.
+3. Choose a category for each tag and press "Save". The editor is the same one as "✏ Edit dictionary" in tab 3.
+
+- This needs a JSON dictionary. Create or select one on the settings tab.
+- After saving, the other tabs switch to the new categories right away.
 
 ---
 

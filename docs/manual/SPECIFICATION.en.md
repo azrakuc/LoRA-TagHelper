@@ -144,6 +144,7 @@ The seven tabs along the top are meant to be worked through from left to right.
   - Tags already present are not added again (case and `_`/space differences count as the same tag; see [section 5](#5-tag-handling-parsing-matching-notation)). A tag typed twice in the input is added once.
   - New tags go at the end; nothing is re-sorted.
 - Double-clicking an image opens a large preview. You can page through the images and edit each caption directly.
+- **Classify Other tags:** Collects the tags of all loaded images that tab 3 would sort into "Other" (those for which `ConfigManager.get_sort_category_classifier` returns `other`), most widely used first, and opens them in the dictionary editor (the same one as "✏ Edit dictionary" in tab 3). Requires a JSON dictionary. Saving notifies every tab of a dictionary change.
 
 ### 4.3 Sort & save (tab 3)
 
@@ -364,8 +365,8 @@ At startup the file is merged over the defaults. `ui_settings` is merged one lev
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `always_delete_tags` | array | `masterpiece`, `best quality`, `high quality`, `ultra-detailed`, `absurdres` | Always-delete tags |
-| `check_before_delete_tags` | array | `1girl`, `solo`, `looking at viewer`, `smile`, `standing`, `sitting`, `simple background`, `white background` | Check-before-delete tags |
+| `always_delete_tags` | array | `bow`, `bowtie`, `dress`, and 42 more (full list: `DEFAULT_CONFIG` in `core/config_manager.py`) | Always-delete tags |
+| `check_before_delete_tags` | array | `apron`, `bikini`, `buruma`, and 73 more (same place) | Check-before-delete tags |
 | `recent_folders` | array | `[]` | Recently opened folders |
 | `ui_settings.thumbnail_size` | number | `160` | Not used at present |
 | `ui_settings.theme` | string | `dark` | Not used at present (the theme is always dark) |
@@ -585,7 +586,7 @@ python -m unittest discover -s tests -t .
 - UI tests are skipped when PySide6 is not installed.
 - AI tests are skipped when pydantic or rapidfuzz is not installed.
 - To run without a display, set `QT_QPA_PLATFORM=offscreen`.
-- With all dependencies installed, 294 tests pass.
+- With all dependencies installed, 303 tests pass.
 - The AI tests use a fake LLM. They never connect to a real API.
 
 ---
