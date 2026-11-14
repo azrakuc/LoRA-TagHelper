@@ -21,3 +21,56 @@ tiles
 untied
 wet clothes
 cardigan
+thighhighs
+hat
+choker
+sweater
+necktie
+collar
+gloves
+kimono
+turtleneck
+vest
+coat
+neckerchief
+hood
+capelet
+belt
+headband
+sash
+scarf
+hoodie
+see-through
+cape
+hakama
+shorts
+halterneck
+strapless
+camisole
+ascot
+leotard
+gem
+wristband
+armband
+bracelet
+headdress
+corset
+t-shirt
+sundress
+veil
+bloomers
+raincoat
+bodysuit
+sailor collar
+puffy sleeves
+sweater vest
+one-piece swimsuit
+animal hood
+animal ears
+animal
+twintails
+ponytail
+weapon
+fruit
+buckle
+suspenders
