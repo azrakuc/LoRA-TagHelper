@@ -26,25 +26,26 @@ from ui.thumbnails import ThumbnailIconCache, is_grayscale16
 from ui.views.tag_cleansing_common import category_classifier, category_labels, make_table, open_image_detail
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
+from core.i18n import N_, tr
 
 
 # --- 確認項目（findings）の理由ラベル -------------------------------------------
 # core の TagIssue.issue（ISSUE_*）に加え、この画面で付与する理由
-REASON_ISOLATED = "孤立タグ（1〜2枚）"
-REASON_OUTSIDE_DICTIONARY_CSV_KNOWN = "辞書外タグ（CSV既知）"
-REASON_OUTSIDE_DICTIONARY_CSV_UNKNOWN = "辞書外タグ（CSV未知）"
-REASON_NO_CAPTION = "キャプションなし"
-REASON_NO_TAGS = "タグなし画像"
-REASON_FEW_TAGS = "タグ数が少ない画像"
-REASON_FREQUENCY_ONLY = "タグ頻度"
-REASON_GRAYSCALE16 = "16ビットのグレースケール画像"
+REASON_ISOLATED = N_("孤立タグ（1〜2枚）")
+REASON_OUTSIDE_DICTIONARY_CSV_KNOWN = N_("辞書外タグ（CSV既知）")
+REASON_OUTSIDE_DICTIONARY_CSV_UNKNOWN = N_("辞書外タグ（CSV未知）")
+REASON_NO_CAPTION = N_("キャプションなし")
+REASON_NO_TAGS = N_("タグなし画像")
+REASON_FEW_TAGS = N_("タグ数が少ない画像")
+REASON_FREQUENCY_ONLY = N_("タグ頻度")
+REASON_GRAYSCALE16 = N_("16ビットのグレースケール画像")
 
 # 画像の確認項目のうち「タグ数が少ない画像」に入る理由
 REASONS_SPARSE_IMAGE = frozenset({REASON_NO_CAPTION, REASON_NO_TAGS, REASON_FEW_TAGS})
 # 詳細欄に出す補足
 REASON_ADVICE = {
-    REASON_GRAYSCALE16: ("Pillow で読み込む学習スクリプトやAIへの送信では、ほぼ真っ白な画像になることがあります。"
-                         "8ビット（通常のグレースケールやRGB）に変換しておくと安全です。"),
+    REASON_GRAYSCALE16: N_("Pillow で読み込む学習スクリプトやAIへの送信では、ほぼ真っ白な画像になることがあります。"
+                           "8ビット（通常のグレースケールやRGB）に変換しておくと安全です。"),
 }
 
 REASONS_OUTSIDE_DICTIONARY = frozenset({
@@ -53,17 +54,17 @@ REASONS_OUTSIDE_DICTIONARY = frozenset({
 
 # 一覧の「種別」列に出す短縮名
 REASON_SHORT_LABELS = {
-    ISSUE_SPACING_VARIANT: "表記ゆれ",
-    ISSUE_CONTRADICTION: "矛盾",
-    ISSUE_CSV_UNKNOWN: "CSV未登録",
-    REASON_OUTSIDE_DICTIONARY_CSV_KNOWN: "辞書外・CSV既知",
-    REASON_OUTSIDE_DICTIONARY_CSV_UNKNOWN: "辞書外・CSV未知",
-    REASON_ISOLATED: "孤立タグ",
-    REASON_NO_CAPTION: "txtなし",
-    REASON_NO_TAGS: "タグなし",
-    REASON_FEW_TAGS: "タグ数少",
-    REASON_FREQUENCY_ONLY: "頻度",
-    REASON_GRAYSCALE16: "16bitグレー",
+    ISSUE_SPACING_VARIANT: N_("表記ゆれ"),
+    ISSUE_CONTRADICTION: N_("矛盾"),
+    ISSUE_CSV_UNKNOWN: N_("CSV未登録"),
+    REASON_OUTSIDE_DICTIONARY_CSV_KNOWN: N_("辞書外・CSV既知"),
+    REASON_OUTSIDE_DICTIONARY_CSV_UNKNOWN: N_("辞書外・CSV未知"),
+    REASON_ISOLATED: N_("孤立タグ"),
+    REASON_NO_CAPTION: N_("txtなし"),
+    REASON_NO_TAGS: N_("タグなし"),
+    REASON_FEW_TAGS: N_("タグ数少"),
+    REASON_FREQUENCY_ONLY: N_("頻度"),
+    REASON_GRAYSCALE16: N_("16bitグレー"),
 }
 
 # 一覧の並び順（小さいほど上）。項目内で最も優先度の高い理由で並べる
@@ -83,15 +84,15 @@ REASON_SORT_PRIORITY = {
 
 # 「確認項目」コンボボックス（キー, 表示名）。表示順はこの並び
 FINDING_FILTERS = (
-    ("needs_review", "確認が必要な項目"),
-    ("all_tags", "すべてのタグ"),
-    ("isolated", "孤立タグ"),
-    ("sparse_images", "タグ数が少ない画像"),
-    ("image_format", "画像形式の注意"),
-    ("spacing_variant", "表記ゆれ"),
-    ("contradiction", "矛盾タグ"),
-    ("csv_unknown", "CSV未登録タグ"),
-    ("outside_dictionary", "辞書外タグ"),
+    ("needs_review", N_("確認が必要な項目")),
+    ("all_tags", N_("すべてのタグ")),
+    ("isolated", N_("孤立タグ")),
+    ("sparse_images", N_("タグ数が少ない画像")),
+    ("image_format", N_("画像形式の注意")),
+    ("spacing_variant", N_("表記ゆれ")),
+    ("contradiction", N_("矛盾タグ")),
+    ("csv_unknown", N_("CSV未登録タグ")),
+    ("outside_dictionary", N_("辞書外タグ")),
 )
 
 _FILTER_REQUIRED_REASONS = {
@@ -163,18 +164,18 @@ class FindingsTab(QWidget):
         top_widget.setFixedHeight(30)
         top = QHBoxLayout(top_widget)
         top.setContentsMargins(0, 0, 0, 0)
-        self.stats_summary = QLabel("データセットを読み込んでください")
+        self.stats_summary = QLabel(tr("データセットを読み込んでください"))
         top.addWidget(self.stats_summary, 1)
-        refresh = QPushButton("更新"); refresh.clicked.connect(self.refresh_requested.emit); top.addWidget(refresh)
+        refresh = QPushButton(tr("更新")); refresh.clicked.connect(self.refresh_requested.emit); top.addWidget(refresh)
         layout.addWidget(top_widget)
         filter_widget = QWidget()
         filter_widget.setFixedHeight(30)
         filter_row = QHBoxLayout(filter_widget)
         filter_row.setContentsMargins(0, 0, 0, 0)
-        filter_row.addWidget(QLabel("確認項目:"))
+        filter_row.addWidget(QLabel(tr("確認項目:")))
         self.finding_filter = QComboBox()
         for key, label in FINDING_FILTERS:
-            self.finding_filter.addItem(label, key)
+            self.finding_filter.addItem(tr(label), key)
         self.finding_filter.currentIndexChanged.connect(self.refresh_findings)
         filter_row.addWidget(self.finding_filter, 1)
         self.finding_count = QLabel()
@@ -182,7 +183,7 @@ class FindingsTab(QWidget):
         layout.addWidget(filter_widget)
         split = QSplitter(Qt.Horizontal)
         left = QWidget(); left_layout = QVBoxLayout(left)
-        self.findings_table = make_table(["種別", "タグ / 画像", "カテゴリ", "枚数", "候補・内容"])
+        self.findings_table = make_table([tr("種別"), tr("タグ / 画像"), tr("カテゴリ"), tr("枚数"), tr("候補・内容")])
         self.findings_table.setWordWrap(False)
         header = self.findings_table.horizontalHeader()
         for column, width in ((0, 105), (1, 150), (2, 78), (3, 48)):
@@ -192,23 +193,23 @@ class FindingsTab(QWidget):
         self.findings_table.itemSelectionChanged.connect(self._show_finding_details)
         left_layout.addWidget(self.findings_table)
         right = QWidget(); right_layout = QVBoxLayout(right)
-        self.finding_detail = QLabel("一覧から確認項目を選択してください")
+        self.finding_detail = QLabel(tr("一覧から確認項目を選択してください"))
         self.finding_detail.setWordWrap(True); right_layout.addWidget(self.finding_detail)
         self.finding_images = QListWidget(); self.finding_images.setIconSize(QSize(80, 80))
         self.finding_images.itemDoubleClicked.connect(self._open_finding_image)
         right_layout.addWidget(self.finding_images, 1)
-        self.finding_replacement = TagAutocompleteLineEdit(); self.finding_replacement.setPlaceholderText("置換先タグ")
+        self.finding_replacement = TagAutocompleteLineEdit(); self.finding_replacement.setPlaceholderText(tr("置換先タグ"))
         if self.suggester: self.finding_replacement.set_suggester(self.suggester)
         right_layout.addWidget(self.finding_replacement)
         actions = QHBoxLayout()
-        self.btn_finding_replace = QPushButton("タグを置換"); self.btn_finding_replace.clicked.connect(self._replace_finding_tag)
-        self.btn_finding_remove = QPushButton("タグを削除"); self.btn_finding_remove.clicked.connect(self._remove_finding_tag)
+        self.btn_finding_replace = QPushButton(tr("タグを置換")); self.btn_finding_replace.clicked.connect(self._replace_finding_tag)
+        self.btn_finding_remove = QPushButton(tr("タグを削除")); self.btn_finding_remove.clicked.connect(self._remove_finding_tag)
         actions.addWidget(self.btn_finding_replace); actions.addWidget(self.btn_finding_remove)
         right_layout.addLayout(actions)
         actions = QHBoxLayout()
-        self.btn_finding_dictionary = QPushButton("辞書エディタで分類")
+        self.btn_finding_dictionary = QPushButton(tr("辞書エディタで分類"))
         self.btn_finding_dictionary.clicked.connect(self._edit_finding_dictionary)
-        self.btn_finding_open_image = QPushButton("選択画像を開く")
+        self.btn_finding_open_image = QPushButton(tr("選択画像を開く"))
         self.btn_finding_open_image.clicked.connect(self._open_finding_image)
         actions.addWidget(self.btn_finding_dictionary); actions.addWidget(self.btn_finding_open_image)
         right_layout.addLayout(actions)
@@ -239,11 +240,9 @@ class FindingsTab(QWidget):
         isolated_count = sum(1 for paths in normalized_items.values() if len(paths) <= 2)
         grayscale16_items = [item for item in self.dataset.items if self._is_grayscale16(item)]
         self.stats_summary.setText(
-            f"画像 {stats.image_count} 枚　|　ユニークタグ {len(normalized_items)} 種　|　"
-            f"孤立タグ {isolated_count} 種　|　タグ数5以下 {len(stats.sparse_images)} 枚　|　"
-            f"タグなし {len(stats.empty_images)} 枚"
-            + (f"　|　16bitグレー {len(grayscale16_items)} 枚" if grayscale16_items else "")
-            + ("　|　JSON辞書なし（辞書外タグは未判定）"
+            tr("画像 {image_count} 枚　|　ユニークタグ {normalized_items_count} 種　|　孤立タグ {isolated_count} 種　|　タグ数5以下 {sparse_images_count} 枚　|　タグなし {empty_images_count} 枚", image_count=stats.image_count, normalized_items_count=len(normalized_items), isolated_count=isolated_count, sparse_images_count=len(stats.sparse_images), empty_images_count=len(stats.empty_images))
+            + (tr("　|　16bitグレー {grayscale16_items_count} 枚", grayscale16_items_count=len(grayscale16_items)) if grayscale16_items else "")
+            + (tr("　|　JSON辞書なし（辞書外タグは未判定）")
                if not (self.config_mgr and self.config_mgr.tag_dictionary_available) else "")
         )
         tag_findings = {}
@@ -297,7 +296,7 @@ class FindingsTab(QWidget):
         def image_entry(item):
             key = str(item.image_path)
             if key not in image_findings:
-                image_findings[key] = {"kind": "image", "image": item, "tag": item.filename, "category": "画像",
+                image_findings[key] = {"kind": "image", "image": item, "tag": item.filename, "category": tr("画像"),
                                        "count": 1, "tag_count": len(item.current_tags), "reasons": [],
                                        "candidates": []}
             return image_findings[key]
@@ -324,22 +323,22 @@ class FindingsTab(QWidget):
         for row, entry in enumerate(visible):
             candidate_text = ", ".join(entry["candidates"])
             if entry["kind"] == "image":
-                candidate_text = f"タグ数: {entry['tag_count']}"
+                candidate_text = tr("タグ数: {tag_count}", tag_count=entry['tag_count'])
             elif not candidate_text:
-                candidate_text = f"出現率 {entry['count'] / max(1, stats.image_count):.1%}"
-            category = entry.get("category", "その他")
-            values = [" / ".join(REASON_SHORT_LABELS.get(reason, reason) for reason in entry["reasons"]), entry.get("display_tag", entry["tag"]),
+                candidate_text = tr("出現率 {ratio:.1%}", ratio=entry['count'] / max(1, stats.image_count))
+            category = entry.get("category", tr("その他"))
+            values = [" / ".join(tr(REASON_SHORT_LABELS.get(reason, reason)) for reason in entry["reasons"]), entry.get("display_tag", entry["tag"]),
                       category, str(entry["count"]), candidate_text]
             for column, value in enumerate(values):
                 cell = QTableWidgetItem(value)
                 if column == 0:
                     cell.setData(Qt.UserRole, row)
-                    cell.setToolTip("\n".join(entry["reasons"]))
+                    cell.setToolTip("\n".join(tr(reason) for reason in entry["reasons"]))
                 elif column == 4:
                     cell.setToolTip(candidate_text)
                 self.findings_table.setItem(row, column, cell)
         self.findings_table.blockSignals(False)
-        self.finding_count.setText(f"{len(visible)} 件")
+        self.finding_count.setText(tr("{visible_count} 件", visible_count=len(visible)))
         self._clear_finding_details()
         self._findings_dirty = False
 
@@ -363,7 +362,7 @@ class FindingsTab(QWidget):
         return self._visible_findings[row] if 0 <= row < len(getattr(self, "_visible_findings", [])) else None
 
     def _clear_finding_details(self):
-        self.finding_detail.setText("一覧から確認項目を選択してください")
+        self.finding_detail.setText(tr("一覧から確認項目を選択してください"))
         self.finding_images.clear()
         self.finding_replacement.clear()
         for button in (self.btn_finding_replace, self.btn_finding_remove,
@@ -378,20 +377,18 @@ class FindingsTab(QWidget):
             self._clear_finding_details(); return
         if entry["kind"] == "image":
             items = [entry["image"]]
-            advice = [REASON_ADVICE[reason] for reason in entry["reasons"] if reason in REASON_ADVICE]
+            advice = [tr(REASON_ADVICE[reason]) for reason in entry["reasons"] if reason in REASON_ADVICE]
             self.finding_detail.setText(
-                f"{entry['tag']}\n{'、'.join(entry['reasons'])}\nタグ数: {entry['tag_count']}"
+                tr("{tag}\n{reasons}\nタグ数: {tag_count}", tag=entry['tag'], reasons=tr('、').join(tr(reason) for reason in entry['reasons']), tag_count=entry['tag_count'])
                 + "".join(f"\n{text}" for text in advice)
             )
             tag_action = False
         else:
             items = [item for item in self.dataset.items
                      if any(normalize_tag(tag) == entry["key"] for tag in item.current_tags)]
-            category = entry.get("category", "その他")
+            category = entry.get("category", tr("その他"))
             self.finding_detail.setText(
-                f"タグ: {entry.get('display_tag', entry['tag'])}\nカテゴリ: {category}\n"
-                f"問題: {'、'.join(entry['reasons'])}\n"
-                f"該当画像: {len(items)} 枚\n候補: {', '.join(entry['candidates']) or 'なし'}"
+                tr("タグ: {display_tag}\nカテゴリ: {category}\n問題: {reasons}\n該当画像: {items_count} 枚\n候補: {candidates}", display_tag=entry.get('display_tag', entry['tag']), category=category, reasons=tr('、').join(tr(reason) for reason in entry['reasons']), items_count=len(items), candidates=', '.join(entry['candidates']) or tr('なし'))
             )
             if entry["candidates"]:
                 self.finding_replacement.setText(entry["candidates"][0])
@@ -443,18 +440,18 @@ class FindingsTab(QWidget):
             changed_items = replace_tag(targets, entry["key"], replacement)
         if not changed_items:
             return
-        self._finish_finding_edit(len(changed_items), "タグを置換")
+        self._finish_finding_edit(len(changed_items), tr("タグを置換"))
 
     def _remove_finding_tag(self):
         entry, targets = self._finding_targets()
         if not entry or not targets:
             return
         if tags_on_every_item(self.dataset.items, [entry["key"]]):
-            QMessageBox.information(self, "全画像共通タグ", "全画像に付いているタグは、このタブから削除できません。")
+            QMessageBox.information(self, tr("全画像共通タグ"), tr("全画像に付いているタグは、このタブから削除できません。"))
             return
         with self.undo_stack.record(self.dataset):
             changed_items = remove_tags(targets, [entry["key"]])
-        self._finish_finding_edit(len(changed_items), "タグを削除")
+        self._finish_finding_edit(len(changed_items), tr("タグを削除"))
 
     def _edit_finding_dictionary(self):
         entry, _targets = self._finding_targets()
@@ -468,7 +465,7 @@ class FindingsTab(QWidget):
     def _finish_finding_edit(self, count, action):
         self.data_changed.emit()
         QMessageBox.information(
-            self, "処理完了", f"{action}しました。変更画像数: {count} 枚\nCtrl+Zで元に戻せます。"
+            self, tr("処理完了"), tr("{action}しました。変更画像数: {count} 枚\nCtrl+Zで元に戻せます。", action=action, count=count)
         )
 
 

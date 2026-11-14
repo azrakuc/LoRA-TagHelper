@@ -4,13 +4,14 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Optional
 
+from core.i18n import N_
 from core.tag_dictionary import normalize_tag, tag_sort_key
 
 
 # TagIssue.issue の値（画面側の絞り込み・並び順でも参照する）
-ISSUE_SPACING_VARIANT = "アンダースコア/スペース表記ゆれ"
-ISSUE_CONTRADICTION = "矛盾するタグの併存"
-ISSUE_CSV_UNKNOWN = "Danbooru CSV未登録"
+ISSUE_SPACING_VARIANT = N_("アンダースコア/スペース表記ゆれ")
+ISSUE_CONTRADICTION = N_("矛盾するタグの併存")
+ISSUE_CSV_UNKNOWN = N_("Danbooru CSV未登録")
 
 CONTRADICTION_GROUPS = (
     {"long hair", "short hair"},

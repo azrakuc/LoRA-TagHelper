@@ -17,6 +17,7 @@ from ui.views.tag_cleansing_common import category_classifier, category_labels, 
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from ui.widgets.thumbnail_grid import ThumbnailGrid
+from core.i18n import tr
 
 
 class CompareTab(QWidget):
@@ -42,24 +43,24 @@ class CompareTab(QWidget):
     def _build_ui(self):
         layout = QVBoxLayout(self)
         controls = QHBoxLayout()
-        self.compare_selection_label = QLabel("比較する画像を複数選択してください")
+        self.compare_selection_label = QLabel(tr("比較する画像を複数選択してください"))
         controls.addWidget(self.compare_selection_label)
-        controls.addWidget(QLabel("比較カテゴリ:"))
+        controls.addWidget(QLabel(tr("比較カテゴリ:")))
         self.compare_category = QComboBox()
         self.compare_category.currentIndexChanged.connect(self._update_comparison)
         controls.addWidget(self.compare_category)
-        self.compare_filter = QLineEdit(); self.compare_filter.setPlaceholderText("ファイル名で絞り込み")
+        self.compare_filter = QLineEdit(); self.compare_filter.setPlaceholderText(tr("ファイル名で絞り込み"))
         self.compare_filter.textChanged.connect(self._on_compare_filter_changed)
         controls.addWidget(self.compare_filter, 1)
-        select_all = QPushButton("表示中を全選択")
+        select_all = QPushButton(tr("表示中を全選択"))
         select_all.clicked.connect(lambda: self._set_all_compare_selection(True))
-        clear = QPushButton("選択をすべて解除")
+        clear = QPushButton(tr("選択をすべて解除"))
         clear.clicked.connect(lambda: self._set_all_compare_selection(False))
         controls.addWidget(select_all); controls.addWidget(clear)
         layout.addLayout(controls)
         splitter = QSplitter(Qt.Horizontal)
         left = QWidget(); left_layout = QVBoxLayout(left)
-        left_layout.addWidget(QLabel("画像一覧（チェックした画像同士のタグを比較）"))
+        left_layout.addWidget(QLabel(tr("画像一覧（チェックした画像同士のタグを比較）")))
         self.compare_grid = ThumbnailGrid(thumb_size=100, show_confirm=False)
         self.compare_grid.item_double_clicked.connect(self._open_image_detail)
         self._compare_update_timer = QTimer(self); self._compare_update_timer.setSingleShot(True)
@@ -67,15 +68,15 @@ class CompareTab(QWidget):
         self.compare_grid.action_selection_changed.connect(self._schedule_comparison)
         left_layout.addWidget(self.compare_grid)
         page_controls = QHBoxLayout()
-        self.compare_prev = QPushButton("← 前へ"); self.compare_prev.clicked.connect(lambda: self._change_compare_page(-1))
+        self.compare_prev = QPushButton(tr("← 前へ")); self.compare_prev.clicked.connect(lambda: self._change_compare_page(-1))
         self.compare_page_label = QLabel("0 / 0")
-        self.compare_next = QPushButton("次へ →"); self.compare_next.clicked.connect(lambda: self._change_compare_page(1))
+        self.compare_next = QPushButton(tr("次へ →")); self.compare_next.clicked.connect(lambda: self._change_compare_page(1))
         page_controls.addWidget(self.compare_prev); page_controls.addStretch(); page_controls.addWidget(self.compare_page_label); page_controls.addStretch(); page_controls.addWidget(self.compare_next)
         left_layout.addLayout(page_controls)
         right = QWidget(); right_layout = QVBoxLayout(right)
-        self.compare_hint = QLabel("複数画像を選ぶと、タグの共通・差分を表示します。")
+        self.compare_hint = QLabel(tr("複数画像を選ぶと、タグの共通・差分を表示します。"))
         self.compare_hint.setWordWrap(True); right_layout.addWidget(self.compare_hint)
-        self.compare_table = make_table(["タグ", "比較", "付与画像"])
+        self.compare_table = make_table([tr("タグ"), tr("比較"), tr("付与画像")])
         self.compare_table.setWordWrap(True)
         self.compare_table.setColumnWidth(0, 150)
         self.compare_table.setColumnWidth(1, 72)
@@ -86,18 +87,18 @@ class CompareTab(QWidget):
         right_layout.addWidget(self.compare_table)
         edit_row = QHBoxLayout()
         self.compare_add_tag = TagAutocompleteLineEdit()
-        self.compare_add_tag.setPlaceholderText("選択画像へ追加するタグ（カンマ区切り可）")
+        self.compare_add_tag.setPlaceholderText(tr("選択画像へ追加するタグ（カンマ区切り可）"))
         if self.suggester:
             self.compare_add_tag.set_suggester(self.suggester)
         self.compare_add_tag.returnPressed.connect(self._add_tags_to_compared_images)
-        self.compare_add_button = QPushButton("選択画像へ追加")
+        self.compare_add_button = QPushButton(tr("選択画像へ追加"))
         self.compare_add_button.clicked.connect(self._add_tags_to_compared_images)
         edit_row.addWidget(self.compare_add_tag, 1); edit_row.addWidget(self.compare_add_button)
         right_layout.addLayout(edit_row)
         compare_actions = QHBoxLayout()
-        self.compare_remove_button = QPushButton("選択タグを画像から削除")
+        self.compare_remove_button = QPushButton(tr("選択タグを画像から削除"))
         self.compare_remove_button.clicked.connect(self._remove_compared_tags)
-        self.compare_dictionary_button = QPushButton("表示タグを辞書編集")
+        self.compare_dictionary_button = QPushButton(tr("表示タグを辞書編集"))
         self.compare_dictionary_button.clicked.connect(self._edit_compared_tags_dictionary)
         compare_actions.addWidget(self.compare_remove_button)
         compare_actions.addWidget(self.compare_dictionary_button)
@@ -127,7 +128,7 @@ class CompareTab(QWidget):
         labels = category_labels(self.config_mgr)
         self.compare_category.blockSignals(True)
         self.compare_category.clear()
-        self.compare_category.addItem("全カテゴリ", "__all__")
+        self.compare_category.addItem(tr("全カテゴリ"), "__all__")
         try:
             order = self.config_mgr.get_tag_dictionary_group_order() if self.config_mgr else list(DEFAULT_GROUP_ORDER)
         except Exception:
@@ -154,7 +155,7 @@ class CompareTab(QWidget):
             card.chk_select.blockSignals(True)
             card.set_action_selected(str(card.item.image_path) in self._compare_selected_paths)
             card.chk_select.blockSignals(False)
-        self.compare_page_label.setText(f"{self._compare_page + 1 if page_count else 0} / {page_count}　({len(filtered)} 枚)")
+        self.compare_page_label.setText(tr("{page} / {page_count}　({filtered_count} 枚)", page=self._compare_page + 1 if page_count else 0, page_count=page_count, filtered_count=len(filtered)))
         self.compare_prev.setEnabled(self._compare_page > 0)
         self.compare_next.setEnabled(self._compare_page + 1 < page_count)
         self._update_comparison()
@@ -199,10 +200,10 @@ class CompareTab(QWidget):
         selected = [item for item in self.dataset.items if str(item.image_path) in self._compare_selected_paths]
         count = len(selected)
         self.compare_selection_label.setText(
-            f"選択中: {count} 枚　|　" + ("選択画像のタグ一覧" if count == 1 else "タグ差分を画像間で比較")
+            tr("選択中: {count} 枚　|　", count=count) + (tr("選択画像のタグ一覧") if count == 1 else tr("タグ差分を画像間で比較"))
         )
         if count == 0:
-            self.compare_hint.setText("画像を選択すると、その画像のタグを表示します。複数選択すると共通タグと差分を比較します。")
+            self.compare_hint.setText(tr("画像を選択すると、その画像のタグを表示します。複数選択すると共通タグと差分を比較します。"))
             self.compare_table.setRowCount(0)
             return
         per_image = []
@@ -229,11 +230,11 @@ class CompareTab(QWidget):
             present_count = frequencies[key]
             variants = sorted(names_by_tag[key], key=tag_sort_key)
             tag_label = " / ".join(variants)
-            status = "この画像" if count == 1 else ("共通" if present_count == count else "差分")
+            status = tr("この画像") if count == 1 else (tr("共通") if present_count == count else tr("差分"))
             attached_images = images_by_tag.get(key, [])
             visible_names = attached_images[:4]
             if len(attached_images) > len(visible_names):
-                visible_names.append(f"ほか {len(attached_images) - len(visible_names)} 枚")
+                visible_names.append(tr("ほか {count} 枚", count=len(attached_images) - len(visible_names)))
             image_names = "\n".join(visible_names)
             values = [tag_label, status, image_names]
             for col, value in enumerate(values):
@@ -251,14 +252,11 @@ class CompareTab(QWidget):
         diff = len(frequencies) - common
         if count == 1:
             self.compare_hint.setText(
-                f"{selected[0].filename} のタグ {len(frequencies)} 種\nカテゴリ: {self.compare_category.currentText()}\n"
-                "削除するタグ行を選んで下の削除ボタンを押してください。"
+                tr("{filename} のタグ {frequencies_count} 種\nカテゴリ: {category}\n削除するタグ行を選んで下の削除ボタンを押してください。", filename=selected[0].filename, frequencies_count=len(frequencies), category=self.compare_category.currentText())
             )
         else:
             self.compare_hint.setText(
-                f"選択した {count} 枚を比較中\n共通タグ: {common} 種　|　差分タグ: {diff} 種\n"
-                f"カテゴリ: {self.compare_category.currentText()}\n"
-                "表記ゆれ（空白/アンダースコア）は同一タグとして比較します。"
+                tr("選択した {count} 枚を比較中\n共通タグ: {common} 種　|　差分タグ: {diff} 種\nカテゴリ: {category}\n表記ゆれ（空白/アンダースコア）は同一タグとして比較します。", count=count, common=common, diff=diff, category=self.compare_category.currentText())
             )
 
     # ---------------------------------------------------------------- 編集
@@ -269,8 +267,8 @@ class CompareTab(QWidget):
     def _edit_compared_tags_dictionary(self):
         if not self.config_mgr or not self.config_mgr.tag_dictionary_available:
             QMessageBox.information(
-                self, "JSON辞書が利用できません",
-                "タブ3と同様に、設定画面でJSON辞書を作成または選択してから編集してください。",
+                self, tr("JSON辞書が利用できません"),
+                tr("タブ3と同様に、設定画面でJSON辞書を作成または選択してから編集してください。"),
             )
             return
         selected_rows = self.compare_table.selectionModel().selectedRows()
@@ -283,7 +281,7 @@ class CompareTab(QWidget):
             if cell:
                 tags.extend(cell.data(Qt.UserRole + 1) or [cell.text()])
         if not tags:
-            QMessageBox.information(self, "タグなし", "画像を選択して比較表にタグを表示してください。")
+            QMessageBox.information(self, tr("タグなし"), tr("画像を選択して比較表にタグを表示してください。"))
             return
         dialog = DictionaryEditorDialog(self.config_mgr.tag_dictionary_path, tags, self)
         # 表示の更新は、辞書変更の通知（apply_dataset_change）で各タブが行う
@@ -294,18 +292,18 @@ class CompareTab(QWidget):
         targets = self._selected_compare_images()
         tags = unique_tags(parse_tags(self.compare_add_tag.text()))
         if not targets:
-            QMessageBox.information(self, "画像未選択", "タグを追加する画像を選択してください。")
+            QMessageBox.information(self, tr("画像未選択"), tr("タグを追加する画像を選択してください。"))
             return
         if not tags:
-            QMessageBox.information(self, "タグ未入力", "追加するタグを入力してください。")
+            QMessageBox.information(self, tr("タグ未入力"), tr("追加するタグを入力してください。"))
             return
         with self.undo_stack.record(self.dataset):
             changed_items = add_tags(targets, tags)
         if not changed_items:
-            self.compare_hint.setText(f"選択した {len(targets)} 枚には入力したタグがすべて付いています。")
+            self.compare_hint.setText(tr("選択した {targets_count} 枚には入力したタグがすべて付いています。", targets_count=len(targets)))
             return
         self.compare_add_tag.clear()
-        self._after_compare_edit(len(changed_items), "選択画像へタグを追加")
+        self._after_compare_edit(len(changed_items), tr("選択画像へタグを追加"))
 
     def _remove_compared_tags(self):
         targets = self._selected_compare_images()
@@ -317,10 +315,10 @@ class CompareTab(QWidget):
         }
         keys.discard(None)
         if not targets:
-            QMessageBox.information(self, "画像未選択", "タグを削除する画像を選択してください。")
+            QMessageBox.information(self, tr("画像未選択"), tr("タグを削除する画像を選択してください。"))
             return
         if not keys:
-            QMessageBox.information(self, "タグ未選択", "比較表から削除するタグを1つ以上選択してください。")
+            QMessageBox.information(self, tr("タグ未選択"), tr("比較表から削除するタグを1つ以上選択してください。"))
             return
         all_paths = {str(item.image_path) for item in self.dataset.items}
         # 全画像を選んで、全画像に付いているタグ（トリガーワードなど）を消そうとした場合は止める
@@ -330,19 +328,19 @@ class CompareTab(QWidget):
         )
         if deleting_global_common:
             QMessageBox.information(
-                self, "全画像共通タグ", "データセット全体に付いている共通タグは、このタブから削除できません。"
+                self, tr("全画像共通タグ"), tr("データセット全体に付いている共通タグは、このタブから削除できません。")
             )
             return
         with self.undo_stack.record(self.dataset):
             changed_items = remove_tags(targets, keys)
         if not changed_items:
             return
-        self._after_compare_edit(len(changed_items), "選択画像から比較タグを削除")
+        self._after_compare_edit(len(changed_items), tr("選択画像から比較タグを削除"))
 
     def _after_compare_edit(self, image_count, action):
         self.data_changed.emit()
         QMessageBox.information(
-            self, "処理完了", f"{action}しました。変更画像数: {image_count} 枚\nCtrl+Zで元に戻せます。"
+            self, tr("処理完了"), tr("{action}しました。変更画像数: {image_count} 枚\nCtrl+Zで元に戻せます。", action=action, image_count=image_count)
         )
 
 

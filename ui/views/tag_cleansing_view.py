@@ -15,6 +15,7 @@ from ui.dataset_events import Change
 from ui.views.ai_assist_view import AITagAssistView
 from ui.views.tag_cleansing_compare import CompareTab
 from ui.views.tag_cleansing_findings import FindingsTab
+from core.i18n import tr
 
 
 class TagCleansingView(QWidget):
@@ -45,14 +46,14 @@ class TagCleansingView(QWidget):
             tab.data_changed.connect(self.data_changed.emit)
             tab.dictionary_saved.connect(self.dictionary_saved.emit)
         self.stats_tab.refresh_requested.connect(self.refresh)
-        self.subtabs.addTab(self.compare_tab, "🖼️ 画像比較")
-        self.subtabs.addTab(self.stats_tab, "📊 集計・確認")
+        self.subtabs.addTab(self.compare_tab, tr("🖼️ 画像比較"))
+        self.subtabs.addTab(self.stats_tab, tr("📊 集計・確認"))
         self.ai_view = None
         if self.ai_service is not None:
             self.ai_view = AITagAssistView(self.dataset, self.undo_stack, self.ai_service)
             self.ai_view.data_changed.connect(self.data_changed.emit)
             self.ai_view.save_requested.connect(self.save_requested.emit)
-            self.subtabs.addTab(self.ai_view, "🤖 AIタグ補完")
+            self.subtabs.addTab(self.ai_view, tr("🤖 AIタグ補完"))
         self.subtabs.currentChanged.connect(self._on_subtab_changed)
         layout.addWidget(self.subtabs)
         self.refresh()

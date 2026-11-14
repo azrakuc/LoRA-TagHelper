@@ -14,6 +14,7 @@ from core.history_manager import HistoryManager, HistoryRecord
 from core.dataset import DatasetModel
 from core.backup_manager import BACKUP_TIMESTAMP_FORMAT, BackupManager
 from ui.style import LABEL_HINT, LABEL_SECTION_TITLE, set_label_role
+from core.i18n import tr
 
 
 class HistoryView(QWidget):
@@ -43,7 +44,7 @@ class HistoryView(QWidget):
 
         root_splitter = QSplitter(Qt.Horizontal)
 
-        project_box = QGroupBox("プロジェクト")
+        project_box = QGroupBox(tr("プロジェクト"))
         project_layout = QVBoxLayout(project_box)
         self.list_projects = QListWidget()
         self.list_projects.itemSelectionChanged.connect(self._on_project_selected)
@@ -55,17 +56,17 @@ class HistoryView(QWidget):
         detail_layout.setContentsMargins(0, 0, 0, 0)
         detail_layout.setSpacing(8)
 
-        self.lbl_project_title = QLabel("プロジェクトを選択してください")
+        self.lbl_project_title = QLabel(tr("プロジェクトを選択してください"))
         set_label_role(self.lbl_project_title, LABEL_SECTION_TITLE)
         self.lbl_project_title.setTextInteractionFlags(Qt.TextSelectableByMouse)
         detail_layout.addWidget(self.lbl_project_title)
 
-        restore_box = QGroupBox("復元ポイント")
+        restore_box = QGroupBox(tr("復元ポイント"))
         restore_layout = QVBoxLayout(restore_box)
         restore_layout.setSpacing(6)
         self.table_restore_points = QTableWidget()
         self.table_restore_points.setColumnCount(2)
-        self.table_restore_points.setHorizontalHeaderLabels(["保存日時", "対象txt"])
+        self.table_restore_points.setHorizontalHeaderLabels([tr("保存日時"), tr("対象txt")])
         self.table_restore_points.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.table_restore_points.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
         self.table_restore_points.setSelectionBehavior(QTableWidget.SelectRows)
@@ -74,10 +75,10 @@ class HistoryView(QWidget):
         restore_layout.addWidget(self.table_restore_points)
 
         restore_action_row = QHBoxLayout()
-        self.lbl_restore_help = QLabel("プロジェクトの実行時点を選択して復元します")
+        self.lbl_restore_help = QLabel(tr("プロジェクトの実行時点を選択して復元します"))
         set_label_role(self.lbl_restore_help, LABEL_HINT)
         restore_action_row.addWidget(self.lbl_restore_help, stretch=1)
-        self.btn_restore_point = QPushButton("選択したポイントへ復元")
+        self.btn_restore_point = QPushButton(tr("選択したポイントへ復元"))
         self.btn_restore_point.setObjectName("warningBtn")
         self.btn_restore_point.setEnabled(False)
         self.btn_restore_point.clicked.connect(self._restore_selected_point)
@@ -87,20 +88,20 @@ class HistoryView(QWidget):
 
         # 履歴検索は選択中プロジェクト内に限定する。
         filter_layout = QHBoxLayout()
-        filter_layout.addWidget(QLabel("タグ:"))
+        filter_layout.addWidget(QLabel(tr("タグ:")))
         self.txt_search_tag = QLineEdit()
-        self.txt_search_tag.setPlaceholderText("削除タグを絞り込み")
+        self.txt_search_tag.setPlaceholderText(tr("削除タグを絞り込み"))
         self.txt_search_tag.textChanged.connect(self._refresh_project_details)
         filter_layout.addWidget(self.txt_search_tag)
-        filter_layout.addWidget(QLabel("ファイル:"))
+        filter_layout.addWidget(QLabel(tr("ファイル:")))
         self.txt_search_file = QLineEdit()
-        self.txt_search_file.setPlaceholderText("ファイル名を絞り込み")
+        self.txt_search_file.setPlaceholderText(tr("ファイル名を絞り込み"))
         self.txt_search_file.textChanged.connect(self._refresh_project_details)
         filter_layout.addWidget(self.txt_search_file)
-        btn_clear = QPushButton("クリア")
+        btn_clear = QPushButton(tr("クリア"))
         btn_clear.clicked.connect(self._clear_filters)
         filter_layout.addWidget(btn_clear)
-        btn_refresh = QPushButton("更新")
+        btn_refresh = QPushButton(tr("更新"))
         btn_refresh.clicked.connect(self.refresh_history)
         filter_layout.addWidget(btn_refresh)
         detail_layout.addLayout(filter_layout)
@@ -116,7 +117,7 @@ class HistoryView(QWidget):
 
         self.table_history = QTableWidget()
         self.table_history.setColumnCount(5)
-        self.table_history.setHorizontalHeaderLabels(["日時", "ファイル名", "削除タグ", "確認状態", "削除前キャプション"])
+        self.table_history.setHorizontalHeaderLabels([tr("日時"), tr("ファイル名"), tr("削除タグ"), tr("確認状態"), tr("削除前キャプション")])
         self.table_history.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.table_history.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
         self.table_history.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
@@ -136,7 +137,7 @@ class HistoryView(QWidget):
         splitter.setStretchFactor(1, 1)
 
         tab1_layout.addWidget(splitter)
-        self.tabs.addTab(tab1, "削除履歴")
+        self.tabs.addTab(tab1, tr("削除履歴"))
 
         # プロジェクト内の削除タグ別集計
         tab2 = QWidget()
@@ -144,14 +145,14 @@ class HistoryView(QWidget):
         tab2_layout.setContentsMargins(0, 4, 0, 0)
 
         self.tree_summary = QTreeWidget()
-        self.tree_summary.setHeaderLabels(["タグ名 / ファイル名", "確認状態", "削除日時", "削除前キャプション"])
+        self.tree_summary.setHeaderLabels([tr("タグ名 / ファイル名"), tr("確認状態"), tr("削除日時"), tr("削除前キャプション")])
         self.tree_summary.header().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.tree_summary.header().setSectionResizeMode(1, QHeaderView.ResizeToContents)
         self.tree_summary.header().setSectionResizeMode(2, QHeaderView.ResizeToContents)
         self.tree_summary.header().setSectionResizeMode(3, QHeaderView.Stretch)
         tab2_layout.addWidget(self.tree_summary)
 
-        self.tabs.addTab(tab2, "タグ別まとめ")
+        self.tabs.addTab(tab2, tr("タグ別まとめ"))
 
         detail_layout.addWidget(self.tabs, stretch=3)
         root_splitter.addWidget(detail_widget)
@@ -173,7 +174,7 @@ class HistoryView(QWidget):
         for path in ordered_paths:
             records = self.history_mgr.get_project_records(path)
             project_name = Path(path).name or path
-            item = QListWidgetItem(f"{project_name}  ({len(records)}件)")
+            item = QListWidgetItem(tr("{project_name}  ({records_count}件)", project_name=project_name, records_count=len(records)))
             item.setData(Qt.UserRole, path)
             item.setToolTip(path)
             self.list_projects.addItem(item)
@@ -206,14 +207,14 @@ class HistoryView(QWidget):
 
         all_records = self.history_mgr.get_project_records(folder_path)
         self.lbl_project_title.setText(
-            f"{folder_path}    |    削除記録 {len(all_records)}件"
+            tr("{folder_path}    |    削除記録 {all_records_count}件", folder_path=folder_path, all_records_count=len(all_records))
         )
         self._populate_history_table()
         self._populate_tag_summary(folder_path, tag_query, file_query)
         self._populate_restore_points(Path(folder_path))
 
     def _clear_project_details(self):
-        self.lbl_project_title.setText("プロジェクトを選択してください")
+        self.lbl_project_title.setText(tr("プロジェクトを選択してください"))
         self.current_records = []
         self.table_history.setRowCount(0)
         self.tree_summary.clear()
@@ -221,7 +222,7 @@ class HistoryView(QWidget):
         self.table_restore_points.setRowCount(0)
         self.current_restore_points = []
         self.btn_restore_point.setEnabled(False)
-        self.lbl_restore_help.setText("このプロジェクトに復元ポイントはありません")
+        self.lbl_restore_help.setText(tr("このプロジェクトに復元ポイントはありません"))
 
     def _populate_history_table(self):
         self.table_history.blockSignals(True)
@@ -231,7 +232,7 @@ class HistoryView(QWidget):
             item_date = QTableWidgetItem(record.timestamp)
             item_file = QTableWidgetItem(record.filename)
             item_tag = QTableWidgetItem(record.deleted_tag)
-            item_status = QTableWidgetItem("確認済" if record.is_checked else "未確認")
+            item_status = QTableWidgetItem(tr("確認済") if record.is_checked else tr("未確認"))
             item_status.setForeground(Qt.green if record.is_checked else Qt.yellow)
             item_caption = QTableWidgetItem(record.before_caption)
             for column, item in enumerate((item_date, item_file, item_tag, item_status, item_caption)):
@@ -256,13 +257,13 @@ class HistoryView(QWidget):
             ]
             if not matching_records:
                 continue
-            tag_item = QTreeWidgetItem([f"{tag} ({len(matching_records)}件)", "", "", ""])
+            tag_item = QTreeWidgetItem([tr("{tag} ({matching_records_count}件)", tag=tag, matching_records_count=len(matching_records)), "", "", ""])
             tag_item.setExpanded(True)
             for record in matching_records:
                 child = QTreeWidgetItem(
                     [
                         record.filename,
-                        "確認済" if record.is_checked else "未確認",
+                        tr("確認済") if record.is_checked else tr("未確認"),
                         record.timestamp,
                         record.before_caption,
                     ]
@@ -286,16 +287,16 @@ class HistoryView(QWidget):
             time_item.setData(Qt.UserRole, str(backup_path))
             file_count = len(list(backup_path.glob("*.txt")))
             self.table_restore_points.setItem(row, 0, time_item)
-            self.table_restore_points.setItem(row, 1, QTableWidgetItem(f"{file_count}件"))
+            self.table_restore_points.setItem(row, 1, QTableWidgetItem(tr("{file_count}件", file_count=file_count)))
         self.table_restore_points.blockSignals(False)
 
         if self.current_restore_points:
             self.table_restore_points.selectRow(0)
             self.lbl_restore_help.setText(
-                f"{len(self.current_restore_points)}個の復元ポイント。復元前の状態も新しいポイントとして保存します。"
+                tr("{current_restore_points_count}個の復元ポイント。復元前の状態も新しいポイントとして保存します。", current_restore_points_count=len(self.current_restore_points))
             )
         else:
-            self.lbl_restore_help.setText("このプロジェクトに復元ポイントはありません")
+            self.lbl_restore_help.setText(tr("このプロジェクトに復元ポイントはありません"))
         self._update_restore_button()
 
     def _update_restore_button(self):
@@ -310,11 +311,8 @@ class HistoryView(QWidget):
         backup_path = self.current_restore_points[row]
         answer = QMessageBox.question(
             self,
-            "復元の確認",
-            f"プロジェクト内のtxtを選択した復元ポイントへ戻します。\n\n"
-            f"プロジェクト: {self.current_project_path}\n"
-            f"復元ポイント: {backup_path.name}\n\n"
-            "現在のtxt状態も別の復元ポイントとして保存します。続行しますか？",
+            tr("復元の確認"),
+            tr("プロジェクト内のtxtを選択した復元ポイントへ戻します。\n\nプロジェクト: {current_project_path}\n復元ポイント: {name}\n\n現在のtxt状態も別の復元ポイントとして保存します。続行しますか？", current_project_path=self.current_project_path, name=backup_path.name),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
@@ -345,12 +343,14 @@ class HistoryView(QWidget):
         row = selected_rows[0].row()
         record = self.current_records[row]
 
+        # 見出しの語だけを訳す（HTML は翻訳ファイルに入れない）
+        state = tr("確認済") if record.is_checked else tr("未確認")
         html = f"""
         <div style="line-height: 1.5;">
-            <b>日時:</b> {record.timestamp} &nbsp;|&nbsp; <b>ファイル:</b> {record.filename} &nbsp;|&nbsp; <b>削除タグ:</b> <span style="color: #ef4444; font-weight: bold;">{record.deleted_tag}</span> &nbsp;|&nbsp; <b>状態:</b> {"確認済" if record.is_checked else "未確認"}<br/>
-            <b>削除前キャプション:</b><br/>
+            <b>{tr("日時:")}</b> {record.timestamp} &nbsp;|&nbsp; <b>{tr("ファイル:")}</b> {record.filename} &nbsp;|&nbsp; <b>{tr("削除タグ:")}</b> <span style="color: #ef4444; font-weight: bold;">{record.deleted_tag}</span> &nbsp;|&nbsp; <b>{tr("状態:")}</b> {state}<br/>
+            <b>{tr("削除前キャプション:")}</b><br/>
             <span style="color: #d4d4d8; background-color: #27272a; padding: 2px 6px; border-radius: 4px;">{record.before_caption}</span><br/>
-            <b style="margin-top: 4px; display: inline-block;">削除後キャプション:</b><br/>
+            <b style="margin-top: 4px; display: inline-block;">{tr("削除後キャプション:")}</b><br/>
             <span style="color: #6ee7b7; background-color: #27272a; padding: 2px 6px; border-radius: 4px;">{record.after_caption}</span>
         </div>
         """

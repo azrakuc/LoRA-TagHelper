@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QInputDialog, QMessageBox
 from core.dataset import DatasetModel
 from ui.dataset_events import Change
 from ui.dialogs import confirm_with_unsaved_changes, inform_dataset_not_loaded, warn_failed_txt_creations
+from core.i18n import tr
 
 
 class RestoreController(QObject):
@@ -68,28 +69,28 @@ class RestoreController(QObject):
             self._rebuild_check_summaries(reset_removed_count=True)
             self.events.notify(Change.LOADED, clear_copy=True)
 
-        message = f"復元したtxt: {success_count}件"
+        message = tr("復元したtxt: {success_count}件", success_count=success_count)
         if fail_count:
-            message += f"\n失敗: {fail_count}件"
-        message += "\n復元直前の状態も新しい復元ポイントとして保存しました。"
-        QMessageBox.information(self.window, "復元完了", message)
+            message += tr("\n失敗: {fail_count}件", fail_count=fail_count)
+        message += tr("\n復元直前の状態も新しい復元ポイントとして保存しました。")
+        QMessageBox.information(self.window, tr("復元完了"), message)
 
     def restore_backup_dialog(self):
         """要件16: メニュー「バックアップから元の状態を復元...」"""
         if not self.dataset.folder_path:
-            QMessageBox.information(self.window, "情報", "まずデータセットフォルダを開いてください。")
+            QMessageBox.information(self.window, tr("情報"), tr("まずデータセットフォルダを開いてください。"))
             return
 
         backups = self.backup_mgr.list_backups(self.dataset.folder_path)
         if not backups:
-            QMessageBox.information(self.window, "バックアップなし", "このフォルダには保存されたバックアップ履歴がありません。")
+            QMessageBox.information(self.window, tr("バックアップなし"), tr("このフォルダには保存されたバックアップ履歴がありません。"))
             return
 
         items = [p.name for p in backups]
         choice, ok = QInputDialog.getItem(
             self.window,
-            "バックアップから復元",
-            "復元するタイムスタンプを選択してください:\n(選択したバックアップ時点のtxtファイルに復元されます)",
+            tr("バックアップから復元"),
+            tr("復元するタイムスタンプを選択してください:\n(選択したバックアップ時点のtxtファイルに復元されます)"),
             items,
             0,
             False
@@ -114,8 +115,8 @@ class RestoreController(QObject):
                 self.events.notify(Change.LOADED, clear_copy=True)
                 QMessageBox.information(
                     self.window,
-                    "復元完了",
-                    f"バックアップから復元しました。\n・復元成功: {succ} 件\n・失敗: {fail} 件"
+                    tr("復元完了"),
+                    tr("バックアップから復元しました。\n・復元成功: {success_count} 件\n・失敗: {fail_count} 件", success_count=succ, fail_count=fail)
                 )
 
     def reload_dataset_from_disk(self):
@@ -127,9 +128,9 @@ class RestoreController(QObject):
 
         dirty_count = self.dataset.total_modified
         if dirty_count and not confirm_with_unsaved_changes(
-            self.window, "未保存の変更を破棄しますか？", dirty_count,
-            "再読み込みすると、これらの変更を破棄してディスク上の最新ファイルを読み込みます。\n"
-            "続行しますか？",
+            self.window, tr("未保存の変更を破棄しますか？"), dirty_count,
+            tr("再読み込みすると、これらの変更を破棄してディスク上の最新ファイルを読み込みます。\n"
+            "続行しますか？"),
         ):
             return
 
@@ -149,11 +150,11 @@ class RestoreController(QObject):
         self.cleaner.tag_summaries.clear()
         self._rebuild_check_summaries(reset_removed_count=True)
         self.events.notify(Change.LOADED, clear_copy=True)
-        message = f"ディスクから最新のキャプションを {len(self.dataset.items)} 枚分読み込みました。"
+        message = tr("ディスクから最新のキャプションを {items_count} 枚分読み込みました。", items_count=len(self.dataset.items))
         if self.dataset.created_txt_count:
-            message += f" 空txtを {self.dataset.created_txt_count} 件作成しました。"
+            message += tr(" 空txtを {created_txt_count} 件作成しました。", created_txt_count=self.dataset.created_txt_count)
         if creation_backup:
-            message += f" 作成前バックアップ: {creation_backup.name}"
+            message += tr(" 作成前バックアップ: {name}", name=creation_backup.name)
         self._show_status(message, 5000)
         if self.dataset.failed_txt_creations:
             warn_failed_txt_creations(self.window, self.dataset.failed_txt_creations)

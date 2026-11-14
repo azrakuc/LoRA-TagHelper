@@ -18,6 +18,7 @@ from enum import Flag, auto
 from typing import Callable, Dict, Optional
 
 from PySide6.QtCore import QObject, Signal
+from core.i18n import tr
 
 
 class Change(Flag):
@@ -67,7 +68,7 @@ class DatasetEvents(QObject):
 
     def register(self, view) -> None:
         if not hasattr(view, "apply_dataset_change"):
-            raise TypeError(f"{type(view).__name__} に apply_dataset_change がありません")
+            raise TypeError(tr("{class_name} に apply_dataset_change がありません", class_name=type(view).__name__))
         self._views.append(view)
 
     def notify(self, kinds: Change, *, source=None, clear_copy: bool = False, all_saved: bool = True) -> None:

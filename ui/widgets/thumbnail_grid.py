@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 
 from core.dataset import ImageItem
 from ui.thumbnails import ThumbnailPixmapCache
+from core.i18n import tr
 
 # サムネイルカードの共有キャッシュ（表示サイズごと）。他のタブと同じ読み込み処理を使う
 _CARD_CACHE_LIMIT = 256
@@ -55,7 +56,7 @@ class ThumbnailCard(QFrame):
         top_layout = QHBoxLayout()
         top_layout.setContentsMargins(0, 0, 0, 0)
 
-        self.chk_select = QCheckBox("選択")
+        self.chk_select = QCheckBox(tr("選択"))
         self.chk_select.setChecked(False)  # デフォルトで選択なし
         self.chk_select.setStyleSheet("""
             QCheckBox { font-size: 11px; font-weight: bold; color: #60a5fa; }
@@ -68,7 +69,7 @@ class ThumbnailCard(QFrame):
 
         self.btn_zoom = QPushButton("🔍")
         self.btn_zoom.setFixedSize(22, 20)
-        self.btn_zoom.setToolTip("画像を拡大表示")
+        self.btn_zoom.setToolTip(tr("画像を拡大表示"))
         self.btn_zoom.setStyleSheet("padding: 0px; font-size: 11px;")
         self.btn_zoom.clicked.connect(lambda: self.zoom_requested.emit(self))
         top_layout.addWidget(self.btn_zoom)
@@ -93,7 +94,7 @@ class ThumbnailCard(QFrame):
         bottom_layout = QHBoxLayout()
         bottom_layout.setContentsMargins(0, 0, 0, 0)
 
-        self.chk_confirm = QCheckBox("確認済")
+        self.chk_confirm = QCheckBox(tr("確認済"))
         self.chk_confirm.setChecked(self.item.is_checked)
         self.chk_confirm.setStyleSheet("""
             QCheckBox { font-size: 11px; font-weight: bold; }
@@ -123,7 +124,7 @@ class ThumbnailCard(QFrame):
         self.img_label.setPixmap(pixmap)
 
     def update_tooltip(self):
-        caption_preview = self.item.current_caption if self.item.current_caption else "(キャプションなし)"
+        caption_preview = self.item.current_caption if self.item.current_caption else tr("(キャプションなし)")
         if len(caption_preview) > 120:
             caption_preview = caption_preview[:120] + "..."
         tooltip_text = (
@@ -131,7 +132,7 @@ class ThumbnailCard(QFrame):
             "border:1px solid #a1a1aa; border-radius:4px; padding:8px; "
             "width:340px; white-space:normal;'>"
             f"<b>{escape(self.item.filename)}</b><br/>"
-            "<span style='color:#52525b;'>現在のキャプション:</span><br/>"
+            f"<span style='color:#52525b;'>{tr('現在のキャプション:')}</span><br/>"
             f"{escape(caption_preview)}"
             "</div>"
         )

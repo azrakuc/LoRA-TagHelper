@@ -91,11 +91,37 @@ class LocaleFilesTest(unittest.TestCase):
                                      f"{language}: {text!r}")
             self.assertEqual(set(load_messages(language)), set(source))
 
-    def test_english_has_no_japanese_or_stray_accelerators(self):
-        for text, translated in load_messages("en").items():
+    def test_english_has_no_japanese(self):
+        for translated in load_messages("en").values():
             self.assertIsNone(JAPANESE.search(translated), translated)
-            # メニューやタブでは「&」がショートカットの印になる。文字の & は && と書く
-            self.assertIsNone(re.search(r"(?<!&)&(?![&\w])", translated), translated)
+
+    def test_no_stray_accelerators_in_menus_tabs_and_buttons(self):
+        # メニュー・タブ・ボタンなどでは「&」がショートカットの印になる。文字の & は && と書く。
+        # ツールチップやメッセージでは & はそのまま出るので対象外
+        import ast
+
+        from tools.update_locales import source_files
+
+        mnemonic_calls = {"QAction", "QPushButton", "QCheckBox", "QRadioButton", "QGroupBox", "QToolButton",
+                          "addTab", "insertTab", "setTabText", "addMenu"}
+        english = load_messages("en")
+        checked = 0
+        for path in source_files():
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if not isinstance(node, ast.Call):
+                    continue
+                func = node.func
+                name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", "")
+                if name not in mnemonic_calls:
+                    continue
+                for arg in node.args:
+                    if (isinstance(arg, ast.Call) and isinstance(arg.func, ast.Name) and arg.func.id == "tr"
+                            and arg.args and isinstance(arg.args[0], ast.Constant)):
+                        translated = english.get(arg.args[0].value, "")
+                        checked += 1
+                        self.assertIsNone(re.search(r"(?<!&)&(?![&\w])", translated),
+                                          f"{path.name}:{node.lineno}: {translated!r}")
+        self.assertGreater(checked, 20)
 
 
 class LanguageSettingTest(unittest.TestCase):
@@ -169,6 +195,58 @@ class EnglishMainWindowTest(unittest.TestCase):
         window = self._window("ja")
         self.assertEqual([a.text() for a in window.menuBar().actions()],
                          ["ファイル (&F)", "編集 (&E)", "ツール (&T)", "ヘルプ (&H)"])
+
+    def test_no_japanese_left_in_any_tab(self):
+        # 段階 3: 英語で全タブを開き、画面の部品に日本語が残っていないこと
+        from PySide6.QtWidgets import (QAbstractButton, QComboBox, QGroupBox, QLabel, QLineEdit, QListWidget,
+                                       QPlainTextEdit, QTableWidget, QTabWidget, QTextEdit, QWidget)
+
+        window = self._window("en")
+        for index in range(window.tabs.count()):
+            window.tabs.setCurrentIndex(index)
+            self.app.processEvents()
+
+        # カテゴリ名を並べる部品は、組み込み辞書のカテゴリ名を出す（段階 4 で訳す）
+        category_widgets = {("TagSortSettingsWidget", "combo"), ("TagSortSettingsWidget", "list"),
+                            ("PreviewView", "list"), ("CompareTab", "combo"), ("ChatPanel", "button")}
+        allowed_texts = {"日本語"}  # 言語の名前は、その言語自身の呼び方で出す
+
+        def owner(widget):
+            while widget is not None and not type(widget).__module__.startswith("ui."):
+                widget = widget.parentWidget()
+            return type(widget).__name__ if widget is not None else "?"
+
+        left = []
+
+        def check(widget, kind, text):
+            if text and JAPANESE.search(text) and text not in allowed_texts \
+                    and (owner(widget), kind) not in category_widgets:
+                left.append(f"{owner(widget)} {kind}: {text[:60]!r}")
+
+        for widget in window.findChildren(QWidget):
+            check(widget, "tooltip", widget.toolTip())
+            if isinstance(widget, QLabel):
+                check(widget, "label", widget.text())
+            if isinstance(widget, QAbstractButton):
+                check(widget, "button", widget.text())
+            if isinstance(widget, QGroupBox):
+                check(widget, "group", widget.title())
+            if isinstance(widget, (QLineEdit, QTextEdit, QPlainTextEdit)):
+                check(widget, "placeholder", widget.placeholderText())
+            if isinstance(widget, QTabWidget):
+                for i in range(widget.count()):
+                    check(widget, "tab", widget.tabText(i))
+            if isinstance(widget, QComboBox):
+                for i in range(widget.count()):
+                    check(widget, "combo", widget.itemText(i))
+            if isinstance(widget, QTableWidget):
+                for i in range(widget.columnCount()):
+                    header = widget.horizontalHeaderItem(i)
+                    check(widget, "header", header.text() if header else "")
+            if isinstance(widget, QListWidget):
+                for i in range(widget.count()):
+                    check(widget, "list", widget.item(i).text())
+        self.assertEqual(left, [])
 
     def test_about_dialog_in_english(self):
         from ui.widgets.about_dialog import AboutDialog

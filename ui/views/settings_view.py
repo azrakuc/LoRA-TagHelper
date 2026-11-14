@@ -60,22 +60,22 @@ class SettingsView(QWidget):
 
         # 1. 問答無用の削除タグエディタ (要件3)
         self.editor_always = TagListEditor(
-            "1. 問答無用の削除タグ (確認なしで自動削除)",
-            "ここに登録されたタグはフォルダ読込時に確認なしで自動的に削除されます（完全一致判定）。"
+            tr("1. 問答無用の削除タグ (確認なしで自動削除)"),
+            tr("ここに登録されたタグはフォルダ読込時に確認なしで自動的に削除されます（完全一致判定）。")
         )
         self.editor_always.tags_changed.connect(self._on_tags_changed)
         splitter.addWidget(self.editor_always)
 
         # 2. 削除前要チェックタグエディタ (要件4)
         self.editor_check = TagListEditor(
-            "2. 削除前要チェックタグ (確認後に処理)",
-            "ここに登録されたタグはすぐには削除されず、該当画像を一覧化して確認画面に表示されます。"
+            tr("2. 削除前要チェックタグ (確認後に処理)"),
+            tr("ここに登録されたタグはすぐには削除されず、該当画像を一覧化して確認画面に表示されます。")
         )
         self.editor_check.tags_changed.connect(self._on_tags_changed)
         splitter.addWidget(self.editor_check)
 
         cleaner_layout.addWidget(splitter)
-        tabs.addTab(tab_cleaner, "🗑️ 自動削除・要チェックタグ")
+        tabs.addTab(tab_cleaner, tr("🗑️ 自動削除・要チェックタグ"))
 
         # ---- タブ2: タグ自動整列・辞書設定 ----
         self.sort_settings_tab = TagSortSettingsWidget(self.config_mgr)
@@ -86,49 +86,49 @@ class SettingsView(QWidget):
         self.sort_settings_tab.setMinimumWidth(0)
         self.sort_settings_tab.setMinimumHeight(900)
         self.sort_settings_scroll.setWidget(self.sort_settings_tab)
-        tabs.addTab(self.sort_settings_scroll, "🏷️ タグ自動整列・辞書設定")
+        tabs.addTab(self.sort_settings_scroll, tr("🏷️ タグ自動整列・辞書設定"))
 
         autocomplete_tab = QWidget()
         autocomplete_layout = QVBoxLayout(autocomplete_tab)
         autocomplete_layout.addWidget(QLabel(
-            "DanbooruタグのCSVを指定すると、タグ入力欄の候補に使用します。"
-            "CSVの1列目をタグ名、2列目を翻訳として読み込みます。言語は問いません。"
+            tr("DanbooruタグのCSVを指定すると、タグ入力欄の候補に使用します。"
+            "CSVの1列目をタグ名、2列目を翻訳として読み込みます。言語は問いません。")
         ))
         autocomplete_path_row = QHBoxLayout()
         self.autocomplete_csv_path_edit = QLineEdit()
         self.autocomplete_csv_path_edit.setReadOnly(True)
         self.autocomplete_csv_path_edit.setPlaceholderText(
-            "未指定時は output/danbooru-machine-jp.csv を使用"
+            tr("未指定時は output/danbooru-machine-jp.csv を使用")
         )
         autocomplete_path_row.addWidget(self.autocomplete_csv_path_edit, 1)
-        self.btn_browse_autocomplete_csv = QPushButton("CSVを選択...")
+        self.btn_browse_autocomplete_csv = QPushButton(tr("CSVを選択..."))
         self.btn_browse_autocomplete_csv.clicked.connect(self._browse_autocomplete_csv)
         autocomplete_path_row.addWidget(self.btn_browse_autocomplete_csv)
-        self.btn_clear_autocomplete_csv = QPushButton("標準に戻す")
+        self.btn_clear_autocomplete_csv = QPushButton(tr("標準に戻す"))
         self.btn_clear_autocomplete_csv.clicked.connect(self.autocomplete_csv_path_edit.clear)
         autocomplete_path_row.addWidget(self.btn_clear_autocomplete_csv)
         autocomplete_layout.addLayout(autocomplete_path_row)
         autocomplete_layout.addWidget(QLabel(
-            "選択したCSVは初期導入に含まれません。配布元から入手してファイルを選択してください。"
+            tr("選択したCSVは初期導入に含まれません。配布元から入手してファイルを選択してください。")
         ))
         autocomplete_layout.addStretch(1)
-        tabs.addTab(autocomplete_tab, "🔤 オートコンプリート辞書")
+        tabs.addTab(autocomplete_tab, tr("🔤 オートコンプリート辞書"))
 
         self.ai_settings_tab = AIAssistSettingsWidget() if self.ai_service else None
         if self.ai_settings_tab:
-            tabs.addTab(self.ai_settings_tab, "🤖 AIタグ補完")
+            tabs.addTab(self.ai_settings_tab, tr("🤖 AIタグ補完"))
 
         main_layout.addWidget(tabs)
 
-        editor_box = QGroupBox("外部編集エディタ")
+        editor_box = QGroupBox(tr("外部編集エディタ"))
         editor_layout = QHBoxLayout(editor_box)
         self.external_editor_path_edit = QLineEdit()
-        self.external_editor_path_edit.setPlaceholderText("エディタの実行ファイルを指定")
+        self.external_editor_path_edit.setPlaceholderText(tr("エディタの実行ファイルを指定"))
         self.external_editor_path_edit.setToolTip(
-            "4. タグコピペ・保存から、現在のデータセットフォルダを渡して起動します。"
+            tr("4. タグコピペ・保存から、現在のデータセットフォルダを渡して起動します。")
         )
         editor_layout.addWidget(self.external_editor_path_edit, 1)
-        self.btn_browse_external_editor = QPushButton("参照...")
+        self.btn_browse_external_editor = QPushButton(tr("参照..."))
         self.btn_browse_external_editor.clicked.connect(self._browse_external_editor)
         editor_layout.addWidget(self.btn_browse_external_editor)
         main_layout.addWidget(editor_box)
@@ -149,7 +149,7 @@ class SettingsView(QWidget):
         bottom_layout = QHBoxLayout()
         bottom_layout.addStretch()
 
-        self.btn_save_config = QPushButton("💾 設定を保存")
+        self.btn_save_config = QPushButton(tr("💾 設定を保存"))
         self.btn_save_config.setObjectName("successBtn")
         self.btn_save_config.clicked.connect(self.save_to_config)
         bottom_layout.addWidget(self.btn_save_config)
@@ -171,9 +171,9 @@ class SettingsView(QWidget):
     def _browse_external_editor(self):
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "外部編集エディタを選択",
+            tr("外部編集エディタを選択"),
             self.external_editor_path_edit.text().strip(),
-            "実行ファイル (*.exe);;すべてのファイル (*.*)",
+            tr("実行ファイル (*.exe);;すべてのファイル (*.*)"),
         )
         if path:
             self.external_editor_path_edit.setText(path)
@@ -181,9 +181,9 @@ class SettingsView(QWidget):
     def _browse_autocomplete_csv(self):
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "オートコンプリート用Danbooru CSVを選択",
+            tr("オートコンプリート用Danbooru CSVを選択"),
             self.autocomplete_csv_path_edit.text().strip(),
-            "CSVファイル (*.csv);;すべてのファイル (*.*)",
+            tr("CSVファイル (*.csv);;すべてのファイル (*.*)"),
         )
         if path:
             self.autocomplete_csv_path_edit.setText(path)
@@ -204,9 +204,7 @@ class SettingsView(QWidget):
 
         if duplicates:
             self.lbl_warning.setText(
-                f"⚠️ 【警告】以下のタグが両方のリストに重複登録されています:\n"
-                f"「{', '.join(duplicates)}」\n"
-                f"※ 実行時は『問答無用の削除タグ』が最優先され、自動削除されます。"
+                tr("⚠️ 【警告】以下のタグが両方のリストに重複登録されています:\n「{duplicates}」\n※ 実行時は『問答無用の削除タグ』が最優先され、自動削除されます。", duplicates=', '.join(duplicates))
             )
             self.warning_frame.show()
         else:
@@ -267,8 +265,8 @@ class SettingsView(QWidget):
 
         if key_error:
             QMessageBox.warning(self, "APIキー", key_error)
-        message = "設定とタグリストを保存しました。"
+        message = tr("設定とタグリストを保存しました。")
         if language_changed:
             message += "\n" + tr("表示言語は次回の起動から反映されます。")
-        QMessageBox.information(self, "保存完了", message)
+        QMessageBox.information(self, tr("保存完了"), message)
         self.settings_saved.emit()
