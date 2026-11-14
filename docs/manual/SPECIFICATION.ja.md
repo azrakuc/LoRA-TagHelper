@@ -2,7 +2,7 @@
 
 [English](SPECIFICATION.en.md) ｜ 日本語
 
-本書は README の内容と、現在の実装（コミット `5b7bb96` 時点）の仕様を1つにまとめたものです。操作手順の詳しい説明は [利用マニュアル](USER_MANUAL.ja.md) を、開発の進み具合と作業の決まりは [開発状況](../DEVELOPMENT_STATUS.md) を参照してください。
+本書は README の内容と、現在の実装（コミット `ee92b53` 時点）の仕様を1つにまとめたものです。操作手順の詳しい説明は [利用マニュアル](USER_MANUAL.ja.md) を、開発の進み具合と作業の決まりは [開発状況](../DEVELOPMENT_STATUS.md) を参照してください。
 
 ---
 
