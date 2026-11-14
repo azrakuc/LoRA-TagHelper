@@ -535,7 +535,7 @@ ui/                      PySide6 の画面
     settings_view.py           タブ7（設定）全体
     sort_settings_view.py      タブ7「タグ自動整列・辞書設定」
     ai_assist_settings.py      タブ7「AIタグ補完」
-  widgets/               サムネイル一覧、辞書エディタ、候補パネル、オートコンプリート欄、タグ一覧の編集（tag_list_editor.py）
+  widgets/               サムネイル一覧、辞書エディタ、候補パネル、オートコンプリート欄、タグ一覧の編集（tag_list_editor.py）、著作権とライセンスの表示（about_dialog.py）
   workers.py             バックグラウンド処理の共通部品（FunctionWorker / start_worker / finished_thread_is_current）
   thumbnails.py          サムネイルの読み込み（QImageReader で縮小しながら読む）と共有キャッシュ
   style.py               テーマとラベルの見た目（チェックボックスの印は icons/ の SVG）
@@ -582,7 +582,7 @@ python -m unittest discover -s tests -t .
 - 画面のテストは、PySide6 がない環境では飛ばします。
 - AI のテストは、pydantic と rapidfuzz がない環境では飛ばします。
 - 画面のない環境で動かすときは、`QT_QPA_PLATFORM=offscreen` を設定します。
-- すべての依存ライブラリがそろった環境では、304件のテストが通ります。
+- すべての依存ライブラリがそろった環境では、308件のテストが通ります。
 - AI のテストは偽の LLM を使います。実際の API には接続しません。
 
 ---

@@ -116,6 +116,8 @@ As needed, copy tags in tab 4 or review the whole dataset in tab 6.
 | Edit (編集) | ↩️ Undo the last change | `Ctrl+Z` |
 | Edit | 🔄 Deduplicate tags in all images | — |
 | Tools (ツール) | ⏪ Restore from a backup... | — |
+| Help (ヘルプ) | About LoRA-TagHelper... (copyright, license, libraries used) | — |
+| Help | About Qt... | — |
 
 The status bar at the bottom shows the number of images, how many have a `.txt`, the number of unsaved changes, and whether undo is available.
 

@@ -21,6 +21,7 @@ from ui.views.tag_cleansing_view import TagCleansingView
 from ui.dialogs import confirm_with_unsaved_changes, inform_dataset_not_loaded
 from ui.restore_controller import RestoreController
 from ui.save_controller import SaveController
+from ui.widgets.about_dialog import AboutDialog, APP_NAME
 from core.ai_assist import AIAssistService, migrate_legacy_settings
 
 from ui.views import (
@@ -196,6 +197,21 @@ class MainWindow(QMainWindow):
         act_restore = QAction("⏪ バックアップから元の状態を復元...", self)
         act_restore.triggered.connect(self._restore_backup_dialog)
         tools_menu.addAction(act_restore)
+
+        # ヘルプメニュー（著作権表示・ライセンス）
+        help_menu = menubar.addMenu("ヘルプ (&H)")
+
+        self.act_about = QAction(f"{APP_NAME} について...", self)
+        self.act_about.triggered.connect(self._show_about)
+        help_menu.addAction(self.act_about)
+
+        # PySide6（Qt）は LGPL のため、Qt の情報とライセンスも見られるようにする
+        self.act_about_qt = QAction("Qt について...", self)
+        self.act_about_qt.triggered.connect(lambda: QMessageBox.aboutQt(self, "Qt について"))
+        help_menu.addAction(self.act_about_qt)
+
+    def _show_about(self):
+        AboutDialog(self).exec()
 
     def _open_folder_dialog(self):
         folder = QFileDialog.getExistingDirectory(self, "LoRA学習用画像フォルダを選択")
