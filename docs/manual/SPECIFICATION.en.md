@@ -280,7 +280,7 @@ From a short description such as "studying in a classroom", the AI suggests the 
   - With Gemini, when the input or output is refused under Google's usage policies (PROHIBITED_CONTENT), the message says that settings cannot lift it and suggests removing the image, changing the input, or switching the provider. There is no retry.
   - With Gemini, on server-side errors such as overload (500, 503, 504), the request is resent up to twice, after 2 and 4 seconds. If it still fails, the app shows "the server is too busy to respond". Resends count toward the per-minute and per-day limits. Rate limits (429) and other errors are not resent.
 - Sending the same request again reuses the earlier response (`ai_cache.json`, up to 300 entries).
-- When the per-minute or per-day limit is reached, the app stops before sending. Usage is kept in `ai_usage.json` for the last 30 days.
+- When the per-minute or per-day limit is reached, the app stops before sending. Usage is kept in `ai_usage.json` for the last 30 days. Both files are written to a temporary file and then replace the original.
 
 #### Resuming a conversation
 
@@ -586,7 +586,7 @@ python -m unittest discover -s tests -t .
 - UI tests are skipped when PySide6 is not installed.
 - AI tests are skipped when pydantic or rapidfuzz is not installed.
 - To run without a display, set `QT_QPA_PLATFORM=offscreen`.
-- With all dependencies installed, 303 tests pass.
+- With all dependencies installed, 304 tests pass.
 - The AI tests use a fake LLM. They never connect to a real API.
 
 ---

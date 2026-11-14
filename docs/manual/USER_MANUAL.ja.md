@@ -493,7 +493,7 @@ swimsuit = 5
 |---|---|
 | プロバイダ | 「Gemini」（最初の設定。無料枠あり）か「OpenAI互換」 |
 | Gemini | モデル（最初は `gemini-3.5-flash-lite`）、思考レベル、API キー |
-| OpenAI互換 | Base URL（`…/v1`）、モデル、API キー、JSON モード、画像入力に対応しているか。OpenAI、OpenRouter、LM Studio、Ollama、vLLM などで使えます。パソコン内の AI（ローカル LLM）なら、API キーは空のままでかまいません |
+| OpenAI互換 | Base URL（`…/v1`）、モデル、API キー、JSON モード、画像入力に対応しているか。OpenAI、OpenRouter、LM Studio、Ollama、vLLM などで使えます。パソコン内の AI（ローカル LLM）なら、API キーは空のままでかまいません。API キーは Base URL の接続先にそのまま送られるので、信頼できる接続先だけを設定してください |
 | 上限・トークン節約 | 応答の使い回し、temperature、応答を待つ時間（秒）、1分・1日あたりの上限、最大出力トークン（最初は 1024）、再試行時の最大出力トークン（最初は 2048。0 で再試行しない）、送る既存タグの数、辞書のヒントの数、候補・質問の最大数、送る画像の大きさ（長い辺の px） |
 
 - **API キーの保存場所:** 設定ファイルには書きません。Windows の資格情報マネージャーに保存します。環境変数 `GEMINI_API_KEY` ／ `OPENAI_API_KEY` で指定することもできます。
