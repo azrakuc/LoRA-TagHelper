@@ -78,10 +78,12 @@ class MainWindow(QMainWindow):
         self.dataset_view.start_cleaning_requested.connect(self.run_auto_clean)
 
         self.tag_check_view = TagCheckView(
-            self.dataset, self.cleaner, self.undo_stack, self.history_mgr, parent=self
+            self.dataset, self.cleaner, self.undo_stack, self.history_mgr, parent=self,
+            config_mgr=self.config_mgr,
         )
         self.tag_check_view.txt_add_tag.set_suggester(self.tag_suggester)
         self.tag_check_view.data_changed.connect(self._on_tag_check_data_changed)
+        self.tag_check_view.dictionary_saved.connect(self._on_tag_check_dictionary_saved)
 
         self.preview_view = PreviewView(self.dataset, self.undo_stack, self.config_mgr, parent=self)
         self.preview_view.data_changed.connect(self._on_preview_data_changed)
@@ -349,6 +351,10 @@ class MainWindow(QMainWindow):
         except OSError:
             return
         self.events.notify(Change.DICTIONARY, source=self.settings_view)
+        self.status_bar.showMessage("タグ辞書を更新しました。", 4000)
+
+    def _on_tag_check_dictionary_saved(self):
+        self.events.notify(Change.DICTIONARY, source=self.tag_check_view)
         self.status_bar.showMessage("タグ辞書を更新しました。", 4000)
 
     def _on_cleansing_dictionary_saved(self):
