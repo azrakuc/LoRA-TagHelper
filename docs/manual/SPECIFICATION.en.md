@@ -86,7 +86,7 @@ The seven tabs along the top are meant to be worked through from left to right.
 | 3. Sort & save | Sort tags by category, review the diff and save to `.txt`. Fix dictionary categories on the spot |
 | 4. Tag copy & save | Pick tags from a source image by category and add them to several images. Integrates with an external editor |
 | 5. Deletion history | Browse and search the deleted-tag history, and restore from a backup |
-| 6. Tag cleansing | Sub-tabs: "🧽 Remove unwanted tags", "Image comparison", "Statistics & checks", "🤖 AI tag completion" |
+| 6. Tag cleansing | Sub-tabs: "Image comparison", "Statistics & checks", "🤖 AI tag completion" |
 | 7. Settings | Sub-tabs: "Auto-delete / check tags", "Tag sorting & dictionary", "Autocomplete dictionary" (which also holds the external editor setting), "🤖 AI tag completion" |
 
 ### Menu and shortcuts
@@ -146,6 +146,12 @@ The seven tabs along the top are meant to be worked through from left to right.
 - Double-clicking an image opens a large preview. You can page through the images and edit each caption directly.
 - **Classify Other tags:** Collects the tags of all loaded images that tab 3 would sort into "Other" (those for which `ConfigManager.get_sort_category_classifier` returns `other`), most widely used first, and opens them in the dictionary editor (the same one as "✏ Edit dictionary" in tab 3). Requires a JSON dictionary. Saving notifies every tab of a dictionary change.
 
+- **Remove unwanted tags (sub-tab):** switched with the check-tag screen by sub-tabs. Lists every tag in the dataset, fewest images first (the "Other" category at first), and removes the chosen tags from all images.
+  - The list is built by `core.tag_edit_service.tag_usage()`. Spelling variants (case, underscores and spaces) are merged into one tag.
+  - Removal uses `remove_tags_with_history()`, which adds records in the same format as check-tag deletion to the deletion history (tab 5). The removed spellings are also recorded in each image's `deleted_tags`.
+  - One removal is one undo step. The check-tag summary is rebuilt afterwards.
+  - Unlike tab 6, tags shared by every image can be removed. The confirmation then warns and defaults to "No".
+  - "Also remove automatically from now on" adds every spelling found to the always-delete tags and saves the settings file right away. The tags are also added to the list being edited in tab 7, so saving the settings later does not drop them.
 ### 4.3 Sort & save (tab 3)
 
 Sorting works as follows (`core/tag_sorter.py`).
@@ -194,22 +200,14 @@ Sorting works as follows (`core/tag_sorter.py`).
 
 | Sub-tab | What it does |
 |---|---|
-| 🧽 Remove unwanted tags | Lists every tag in the dataset, fewest images first (the "Other" category at first), and removes the chosen tags from all images |
 | Image comparison | With one image selected, lists its tags. With several, shows the common tags and differences by category, and which images have each tag |
 | Statistics & checks | Gathers tag frequency, isolated tags, images with few tags, notation variants, contradictions, tags missing from the CSV and tags missing from the dictionary into one review list |
 | 🤖 AI tag completion | The AI suggests missing tags ([4.7](#47-ai-tag-completion-sub-tab-of-tab-6)) |
 
-**Categories:** the "Category" filter in unwanted-tag removal, the "Compare category" filter in image comparison and the "Category" column in statistics & checks use the same rules and labels as tab 3's sorting ("How a tag's category is decided" in [4.3](#43-sort--save-tab-3)).
+**Categories:** the "Compare category" filter in image comparison, the "Category" filter in tab 2's unwanted-tag removal and the "Category" column in statistics & checks use the same rules and labels as tab 3's sorting ("How a tag's category is decided" in [4.3](#43-sort--save-tab-3)).
 - A tag classified into a category that is not in the category order is treated as "other", just as sorting puts it last.
 - Subcategories are not shown.
 - The logic lives in `ConfigManager.get_sort_category_classifier()`.
-
-**Remove unwanted tags:**
-- The list is built by `core.tag_edit_service.tag_usage()`. Spelling variants (case, underscores and spaces) are merged into one tag.
-- Removal uses `remove_tags_with_history()`, which adds records in the same format as tab 2 to the deletion history (tab 5). The removed spellings are also recorded in each image's `deleted_tags`.
-- One removal is one undo step.
-- Unlike the other sub-tabs, tags shared by every image can be removed. The confirmation then warns and defaults to "No".
-- "Also remove automatically from now on" adds every spelling found to the always-delete tags and saves the settings file right away. The tags are also added to the list being edited in tab 7, so saving the settings later does not drop them.
 
 **Image comparison:**
 - You can add tags to all selected images.
@@ -539,8 +537,8 @@ ui/                      PySide6 screens
   restore_controller.py  Restoring from backups and reloading from disk
   dataset_events.py      Notifies each tab of dataset changes (DatasetEvents)
   views/                 One view per tab
+    tag_check_remove.py        Tab 2 "Remove unwanted tags" (RemoveTagsTab)
     tag_cleansing_view.py      Tab 6 parent (switches sub-tabs, dispatches change notifications)
-    tag_cleansing_remove.py    Tab 6 "Remove unwanted tags" (RemoveTagsTab)
     tag_cleansing_compare.py   Tab 6 "Image comparison" (CompareTab)
     tag_cleansing_findings.py  Tab 6 "Statistics & checks" (FindingsTab, finding definitions)
     tag_cleansing_common.py    Pieces shared by the tab 6 sub-tabs
