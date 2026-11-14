@@ -372,6 +372,7 @@ At startup the file is merged over the defaults. `ui_settings` is merged one lev
 | `ui_settings.theme` | string | `dark` | Not used at present (the theme is always dark) |
 | `ui_settings.auto_clean_on_load` | boolean | `true` | Whether to clean up on load (not editable from the UI) |
 | `ui_settings.external_editor_path` | string | `""` | External editor executable |
+| `ui_settings.language` | string | `"auto"` | Display language (`auto` = match the OS, `ja`, `en`). Takes effect at the next start |
 | `fixed_tag_count` | number | `1` | Number of fixed leading tags |
 | `tag_group_order` | array | Built-in group order | Category order for the built-in categories |
 | `custom_tag_groups` | object | `{}` | User custom dictionary (tag → group). Not used while a JSON dictionary is in use |
@@ -586,7 +587,7 @@ python -m unittest discover -s tests -t .
 - UI tests are skipped when PySide6 is not installed.
 - AI tests are skipped when pydantic or rapidfuzz is not installed.
 - To run without a display, set `QT_QPA_PLATFORM=offscreen`.
-- With all dependencies installed, 308 tests pass.
+- With all dependencies installed, 321 tests pass.
 - The AI tests use a fake LLM. They never connect to a real API.
 
 ---
