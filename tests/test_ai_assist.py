@@ -576,6 +576,31 @@ class EmptyResponseTest(TempDirTestCase):
             assistant.request(AssistRequest(text="x"))
         self.assertEqual(other.today(), {"requests": 2, "input_tokens": 7, "output_tokens": 3})
 
+    def test_usage_and_cache_files_are_replaced_atomically(self):
+        # レビュー #13 L5: 使用量とキャッシュも、一時ファイルに書いてから置き換える
+        from unittest import mock
+
+        usage_path, cache_path = self.tmp / "usage.json", self.tmp / "cache.json"
+        tracker = UsageTracker(usage_path)
+        tracker.record(Usage(input_tokens=1, output_tokens=1))
+        cache = ResponseCache(cache_path)
+        cache.put("k", "first")
+        saved_usage, saved_cache = usage_path.read_text(encoding="utf-8"), cache_path.read_text(encoding="utf-8")
+
+        # 置き換えに失敗しても、元のファイルはそのまま残り、一時ファイルも残らない
+        with mock.patch("core.ai_assist.llm.usage.os.replace", side_effect=OSError("locked")):
+            tracker.record(Usage(input_tokens=5, output_tokens=5))
+            cache.put("k2", "second")
+        self.assertEqual(usage_path.read_text(encoding="utf-8"), saved_usage)
+        self.assertEqual(cache_path.read_text(encoding="utf-8"), saved_cache)
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), ["cache.json", "usage.json"])
+
+        # 次の保存では、新しい内容に置き換わる
+        tracker.record(None)
+        self.assertEqual(UsageTracker(usage_path).today()["requests"], 3)
+        cache.put("k3", "third")
+        self.assertEqual(ResponseCache(cache_path).get("k2"), "second")
+
     def test_openai_compatible_reports_finish_reason(self):
         from types import SimpleNamespace
 

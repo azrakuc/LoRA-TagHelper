@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
 import time
+import uuid
 from collections import OrderedDict, deque
 from datetime import date
 from pathlib import Path
@@ -14,6 +16,18 @@ from ..models import Usage
 
 class QuotaError(Exception):
     pass
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    """一時ファイルに書いてから置き換える（書きかけのファイルを残さない。ほかの保存と同じ方式）."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 class UsageTracker:
@@ -66,8 +80,7 @@ class UsageTracker:
             for k in sorted(self._days)[:-30]:
                 del self._days[k]
             try:
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                self.path.write_text(json.dumps(self._days), encoding="utf-8")
+                _write_text_atomic(self.path, json.dumps(self._days))
             except OSError:
                 pass
 
@@ -106,7 +119,6 @@ class ResponseCache:
             self._data.popitem(last=False)
         if self.path:
             try:
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                self.path.write_text(json.dumps(self._data, ensure_ascii=False), encoding="utf-8")
+                _write_text_atomic(self.path, json.dumps(self._data, ensure_ascii=False))
             except OSError:
                 pass
