@@ -169,5 +169,54 @@ class MergeTagDictionariesTest(unittest.TestCase):
             merge_tag_dictionaries(existing_dictionary(), {"categories": {}})
 
 
+def _large_dictionary(category_count, tags_per_category, prefix):
+    categories = {}
+    order = []
+    for ci in range(category_count):
+        category_id = f"cat{ci}"
+        order.append(category_id)
+        categories[category_id] = {
+            "tags": [f"{prefix}_{ci}_{i}" for i in range(tags_per_category)],
+            "subcategories": {"sub": {"tags": [f"{prefix}_{ci}_{i}" for i in range(0, tags_per_category, 2)]}},
+        }
+    return {"version": 1, "category_order": order, "categories": categories, "aliases": {}, "rules": {}}
+
+
+class LargeDictionaryMergeTest(unittest.TestCase):
+    def test_many_moves_at_once_stay_fast_and_correct(self):
+        # 回帰テスト: 移動タグのたびに辞書全体を走査すると、この規模でも数十秒かかる。
+        # 削除を一括化した実装では余裕で終わることと、結果が正しいことを確認する。
+        import time
+
+        category_count, tags_per_category, move_per_category = 15, 400, 130
+        existing = _large_dictionary(category_count, tags_per_category, "tag")
+        incoming = _large_dictionary(category_count, tags_per_category, "tag")
+        for ci in range(category_count):
+            category = incoming["categories"][f"cat{ci}"]
+            moved = category["tags"][:move_per_category]
+            category["tags"] = category["tags"][move_per_category:]
+            incoming["categories"][f"cat{(ci + 1) % category_count}"]["tags"].extend(moved)
+
+        choices = {
+            ("tag", conflict["key"]): "incoming"
+            for conflict in find_dictionary_conflicts(existing, incoming)
+            if conflict["kind"] == "tag"
+        }
+        started = time.perf_counter()
+        merged = merge_tag_dictionaries(existing, incoming, choices)
+        elapsed = time.perf_counter() - started
+        self.assertLess(elapsed, 10.0, f"マージが遅すぎます: {elapsed:.2f}秒")
+
+        locations = collect_tag_locations(merged)
+        # 奇数インデックスのタグはサブカテゴリに現れないため、移動がそのまま反映される
+        self.assertEqual(locations["tag 0 1"]["category"], "cat1")
+        self.assertEqual(locations["tag 0 131"]["category"], "cat0")
+        total = sum(
+            len(category.get("tags", []))
+            for category in merged["categories"].values()
+        )
+        self.assertEqual(total, category_count * tags_per_category)
+
+
 if __name__ == "__main__":
     unittest.main()
