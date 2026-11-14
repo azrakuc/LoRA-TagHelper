@@ -60,6 +60,9 @@ class DictionaryEditorDialog(QDialog):
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setColumnWidth(0, 320)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        # ドラッグ選択中に端へ近づくと Qt が勝手にスクロールするため止める。
+        # 表を動かすのはスクロールバーとホイールだけにする（誤操作の防止）。
+        self.table.setAutoScroll(False)
         layout.addWidget(self.table)
 
         self.save_progress_label = QLabel("辞書を保存しています…")

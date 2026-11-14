@@ -38,6 +38,9 @@ class DictionaryMergeDialog(QDialog):
         self.table.setHorizontalHeaderLabels(["種類", "タグ / 別名", "現在の辞書", "取り込み側", "採用"])
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        # ドラッグ選択中に端へ近づくと Qt が勝手にスクロールするため止める。
+        # 表を動かすのはスクロールバーとホイールだけにする（誤操作の防止）。
+        self.table.setAutoScroll(False)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setColumnWidth(0, 90)
         self.table.setColumnWidth(1, 230)
