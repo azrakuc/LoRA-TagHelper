@@ -495,7 +495,7 @@ Sets up the AI (LLM) used by AI tag completion in tab 6.
 |---|---|
 | Provider | "Gemini" (the default, with a free tier) or "OpenAI-compatible" |
 | Gemini | Model (initially `gemini-3.5-flash-lite`), thinking level, API key |
-| OpenAI-compatible | Base URL (`…/v1`), model, API key, JSON mode, and whether the model accepts images. Works with OpenAI, OpenRouter, LM Studio, Ollama, vLLM and others. For an AI running on your own computer (a local LLM), the API key can stay empty |
+| OpenAI-compatible | Base URL (`…/v1`), model, API key, JSON mode, and whether the model accepts images. Works with OpenAI, OpenRouter, LM Studio, Ollama, vLLM and others. For an AI running on your own computer (a local LLM), the API key can stay empty. The API key is sent to the Base URL as entered, so only set endpoints you trust |
 | Limits & token saving | Response reuse, temperature, response timeout (seconds), per-minute and per-day limits, max output tokens (initially 1024), retry max output tokens (initially 2048; 0 disables the retry), number of existing tags sent, number of dictionary hints, max candidates and questions, size of sent images (long side in px) |
 
 - **Where API keys are kept:** not in the settings file, but in Windows Credential Manager. You can also set them with the environment variables `GEMINI_API_KEY` / `OPENAI_API_KEY`.
