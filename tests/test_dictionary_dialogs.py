@@ -1,11 +1,14 @@
-"""辞書の編集ダイアログで、分類の保存（タグの移動）が正しく速いことを確かめる。
+"""辞書の編集・結合ダイアログのテスト（分類の保存、表の自動スクロール）。
 
 PySide6 がない環境では飛ばす。
 """
 
+import json
 import os
+import tempfile
 import time
 import unittest
+from pathlib import Path
 
 try:
     import PySide6  # noqa: F401
@@ -15,10 +18,27 @@ except ImportError:
 
 if HAS_QT:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
 
     APP = QApplication.instance() or QApplication([])
     from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
+    from ui.widgets.dictionary_merge_dialog import DictionaryMergeDialog
+
+
+def _dictionary(tags_a, tags_b):
+    return {
+        "version": 1,
+        "category_order": ["a", "b", "other"],
+        "categories": {
+            "a": {"label": "A", "tags": tags_a},
+            "b": {"label": "B", "tags": tags_b},
+            "other": {"label": "その他", "tags": []},
+        },
+        "aliases": {},
+        "rules": {},
+    }
 
 
 @unittest.skipUnless(HAS_QT, "PySide6 is not installed")
@@ -71,6 +91,49 @@ class DictionaryEditorMoveTagsTest(unittest.TestCase):
         editor._move_tags(moves)
         self.assertLess(time.perf_counter() - started, 2.0)
         self.assertEqual(len(editor.dictionary["categories"]["scene"]["tags"]), 1500 - 80)
+
+
+@unittest.skipUnless(HAS_QT, "PySide6 is not installed")
+class DictionaryDialogAutoScrollTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.tags = [f"tag{i}" for i in range(80)]
+
+    def _drag_to_bottom(self, table):
+        viewport = table.viewport()
+        scroll_bar = table.verticalScrollBar()
+        self.assertGreater(scroll_bar.maximum(), 0, "スクロールできる行数が必要")
+        scroll_bar.setValue(0)
+        QTest.mousePress(viewport, Qt.LeftButton, Qt.NoModifier, QPoint(40, 20))
+        for y in range(viewport.height() - 30, viewport.height() - 2, 3):
+            QTest.mouseMove(viewport, QPoint(40, y))
+            QTest.qWait(30)
+        QTest.qWait(300)
+        QTest.mouseRelease(viewport, Qt.LeftButton, Qt.NoModifier, QPoint(40, viewport.height() - 5))
+        return scroll_bar.value()
+
+    def test_editor_table_does_not_scroll_by_itself(self):
+        path = Path(self.tmp.name) / "dict.json"
+        path.write_text(json.dumps(_dictionary(self.tags[:40], self.tags[40:])), encoding="utf-8")
+        dialog = DictionaryEditorDialog(str(path), self.tags)
+        self.addCleanup(dialog.deleteLater)
+        dialog.show()
+        QTest.qWaitForWindowExposed(dialog)
+        self.assertFalse(dialog.table.hasAutoScroll())
+        self.assertEqual(self._drag_to_bottom(dialog.table), 0)
+        dialog.close()
+
+    def test_merge_table_does_not_scroll_by_itself(self):
+        existing = _dictionary(self.tags[:40], self.tags[40:])
+        incoming = _dictionary(self.tags[40:], self.tags[:40])
+        dialog = DictionaryMergeDialog(existing, incoming)
+        self.addCleanup(dialog.deleteLater)
+        dialog.show()
+        QTest.qWaitForWindowExposed(dialog)
+        self.assertFalse(dialog.table.hasAutoScroll())
+        self.assertEqual(self._drag_to_bottom(dialog.table), 0)
+        dialog.close()
 
 
 if __name__ == "__main__":
