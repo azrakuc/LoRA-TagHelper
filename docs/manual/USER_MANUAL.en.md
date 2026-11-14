@@ -510,7 +510,6 @@ Use "▲ Up" and "▼ Down" to change the order of the top-level categories. The
 ### 11.3 🔤 Autocomplete dictionary and external editor (オートコンプリート辞書・外部編集エディタ)
 
 - **Autocomplete dictionary:** see [section 10](#10-tag-input-assistance-autocomplete). The CSV chosen here is also used by statistics & checks and by AI tag completion.
-- **Display language** (表示言語): choose "Automatic (match the OS language)", 日本語 or English. It takes effect the next time the app starts. Every screen switches language. Category names from your JSON dictionary are shown as written in the dictionary.
 - **External editor:** use "Browse..." to choose the executable (`.exe`) launched from tab 4, such as BooruDatasetTagManager, a text editor or VS Code. The dataset folder is passed to it at launch.
 
 ### 11.4 🤖 AI tag completion
@@ -528,6 +527,21 @@ Sets up the AI (LLM) used by AI tag completion in tab 6.
 - **Free-tier limits:** check the actual values in Google AI Studio and enter them as the per-minute and per-day limits.
 - **Carrying over old settings:** settings from the former "AI check" feature (endpoint, model, API key) are carried over to the "OpenAI-compatible" settings the first time the app starts. The API key is moved to Credential Manager and removed from the settings file.
 - **What is sent:** when you use an external service, your current tags and the text you typed are sent. If you attach an image, a shrunk copy is sent too. Check the terms of the service you use.
+
+### 11.5 Display language (表示言語)
+
+The screens can be shown in Japanese or English.
+
+1. Under "Display language" at the bottom of the settings, choose a language.
+   - **Automatic (match the OS language):** Japanese on Japanese Windows, English otherwise.
+   - **日本語** / **English:** always that language, whatever the OS.
+2. Press "💾 Save settings".
+3. Restart the app. It now shows the language you chose.
+
+- Menus, tabs, buttons, messages and the built-in category names switch language.
+- Tag names, category names from your JSON dictionary and file names are shown as written, in either language.
+- The files the app saves (`.txt`, dictionaries, settings, history) do not change with the display language.
+- To add another language, see "Translation files and adding a language" in the [specification](SPECIFICATION.en.md#translation-files-locales-and-adding-a-language).
 
 ---
 
