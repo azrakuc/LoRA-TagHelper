@@ -2,7 +2,7 @@
 
 English | [日本語](SPECIFICATION.ja.md)
 
-This document brings together the README and the current behavior of the implementation, as of commit `5b7bb96`. For step-by-step instructions, see the [user manual](USER_MANUAL.en.md). Development progress and working rules are in the [development status](../DEVELOPMENT_STATUS.md) page (Japanese).
+This document brings together the README and the current behavior of the implementation, as of commit `ee92b53`. For step-by-step instructions, see the [user manual](USER_MANUAL.en.md). Development progress and working rules are in the [development status](../DEVELOPMENT_STATUS.md) page (Japanese).
 
 Labels in quotes, such as "Delete from all matching images", are translations of the Japanese UI labels. The app's UI is in Japanese.
 
