@@ -135,19 +135,41 @@ def merge_tag_dictionaries(
         for subcategory in category.get("subcategories", {}).values():
             subcategory.setdefault("tags", [])
 
+    # 移動するタグは、削除対象を先にすべて集めてから辞書を1回だけ走査して取り除く。
+    # タグごとに全走査すると、処理時間が「総タグ数 × 移動タグ数」に比例してしまう。
+    removals = set()
+    additions = []
     for key, new_location in incoming_tags.items():
         if key in current_tags:
             source = choices.get(("tag", key), "existing")
             if source != "incoming":
                 continue
-            _remove_tag(merged, key)
-        else:
-            source = "incoming"
-        _add_tag(merged, new_location)
+            removals.add(key)
+        additions.append(new_location)
+    if removals:
+        _remove_tags(merged, removals)
+
+    # 追加時の重複チェック用に、リストごとの正規化済みタグ索引を作る。
+    category_index: Dict[str, set] = {}
+    subcategory_index: Dict[Any, set] = {}
+    for category_id, category in categories.items():
+        category_index[category_id] = {
+            normalize_tag(tag) for tag in category.get("tags", []) if isinstance(tag, str)
+        }
+        for subcategory_id, subcategory in category.get("subcategories", {}).items():
+            subcategory_index[(category_id, subcategory_id)] = {
+                normalize_tag(tag) for tag in subcategory.get("tags", []) if isinstance(tag, str)
+            }
+    for new_location in additions:
+        _add_tag_indexed(merged, new_location, category_index, subcategory_index)
 
     current_aliases = collect_aliases(existing)
     incoming_aliases = collect_aliases(incoming)
     aliases = merged.setdefault("aliases", {})
+    # 削除対象の別名を正規化キーで引けるようにする（競合のたびに全別名を走査しない）。
+    alias_keys: Dict[str, list] = {}
+    for raw_alias in aliases:
+        alias_keys.setdefault(normalize_tag(raw_alias), []).append(raw_alias)
     for key, new_alias in incoming_aliases.items():
         current_alias = current_aliases.get(key)
         if current_alias:
@@ -155,10 +177,10 @@ def merge_tag_dictionaries(
                 continue
             if choices.get(("alias", key), "incoming") != "incoming":
                 continue
-            for alias in list(aliases):
-                if normalize_tag(alias) == key:
-                    del aliases[alias]
+            for raw_alias in alias_keys.pop(key, []):
+                aliases.pop(raw_alias, None)
         aliases[new_alias["alias"]] = new_alias["target"]
+        alias_keys.setdefault(key, []).append(new_alias["alias"])
 
     merged["category_order"] = _merge_category_order(existing, incoming, categories)
     merged["rules"] = _merge_missing(incoming.get("rules", {}), existing.get("rules", {}))
@@ -189,12 +211,17 @@ def _empty_subcategory_structure(subcategory):
 
 
 def _remove_tag(dictionary, key):
+    _remove_tags(dictionary, {key})
+
+
+def _remove_tags(dictionary, keys):
+    """Remove every tag whose normalized form is in ``keys``, in a single pass."""
     for category in dictionary["categories"].values():
         category["tags"] = [tag for tag in category.get("tags", [])
-                             if not isinstance(tag, str) or normalize_tag(tag) != key]
+                             if not isinstance(tag, str) or normalize_tag(tag) not in keys]
         for subcategory in category.get("subcategories", {}).values():
             subcategory["tags"] = [tag for tag in subcategory.get("tags", [])
-                                    if not isinstance(tag, str) or normalize_tag(tag) != key]
+                                    if not isinstance(tag, str) or normalize_tag(tag) not in keys]
 
 
 def _add_tag(dictionary, location):
@@ -210,6 +237,25 @@ def _add_tag(dictionary, location):
         if not any(isinstance(existing, str) and normalize_tag(existing) == key
                    for existing in subcategory.get("tags", [])):
             subcategory.setdefault("tags", []).append(tag)
+
+
+def _add_tag_indexed(dictionary, location, category_index, subcategory_index):
+    """_add_tag と同じ追加を、リストごとの正規化済み索引で重複判定して行う。"""
+    category_id = location["category"]
+    category = dictionary["categories"][category_id]
+    tag = location["tag"]
+    key = normalize_tag(tag)
+    known = category_index.setdefault(category_id, set())
+    if key not in known:
+        category.setdefault("tags", []).append(tag)
+        known.add(key)
+    subcategory_id = location.get("subcategory")
+    if subcategory_id is not None:
+        subcategory = category["subcategories"][subcategory_id]
+        known_sub = subcategory_index.setdefault((category_id, subcategory_id), set())
+        if key not in known_sub:
+            subcategory.setdefault("tags", []).append(tag)
+            known_sub.add(key)
 
 
 def _merge_category_order(existing, incoming, categories):
