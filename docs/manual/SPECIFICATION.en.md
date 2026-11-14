@@ -324,6 +324,15 @@ Without a CSV, only the built-in basic tags are suggested.
 
 ---
 
+### 4.9 Display language (Japanese / English)
+
+- Chosen with "Display language" on the settings tab (`ui_settings.language`: `auto` / `ja` / `en`). It takes effect at the next start.
+- With `auto`, the OS language is used if a translation file exists for it; otherwise English.
+- What switches: UI text (menus, tabs, buttons, messages), messages from `core/` (errors, save progress, AI tag completion explanations), built-in category names and descriptions, and Qt's standard buttons (`qtbase_<lang>.qm`).
+- What does not: tag names, category names from the user's JSON dictionary, file names and paths, logs, and the instructions sent to the AI (in English).
+- Saved data (`.txt`, JSON dictionaries, `config.json`, `history.json`) does not depend on the display language. Neither do the labels written into a new dictionary template.
+- Text with no translation is shown in Japanese.
+
 ## 5. Tag handling (parsing, matching, notation)
 
 | Operation | Rule |
@@ -565,6 +574,21 @@ tests/                   unittest
 - Run heavy work on a background thread with `start_worker`.
   - Connect worker signals to **bound methods** of a QObject. A lambda or plain function connected there runs on the worker thread.
   - In a thread-finished cleanup (`on_thread_finished`), clear references only when `finished_thread_is_current()` is true. The previous task's cleanup can arrive after the next task has started.
+
+### Translation files (`locales/`) and adding a language
+
+- UI text goes through `tr()` in `core/i18n.py`. The current Japanese is the source text, and translations are looked up in the `messages` of `locales/<lang>.json` (source → translation).
+  ```json
+  {"language": "en", "name": "English", "messages": {"情報": "Information", "{count} 件": "{count} items"}}
+  ```
+- `locales/ja.json` lists the source texts (each value equals its key). `python tools/update_locales.py` rebuilds it from the code and adds missing entries, empty, to the other languages. `--check` reports untranslated texts and mismatched placeholders.
+- **Adding a language:**
+  1. Copy `locales/ja.json` to `locales/<code>.json` (for example `fr.json`; a two-letter ISO 639-1 code).
+  2. Set `language` to the code and `name` to the language's own name (for example `Français`). The settings list shows `name`.
+  3. Translate the values of `messages`. Keep placeholders such as `{count}` as they are. In menus, tabs and buttons, write `&&` for a literal `&` (a single `&` marks a shortcut key).
+  4. Check with `python tools/update_locales.py --check` and the tests (`tests/test_i18n.py`).
+  5. Restart the app and choose the new language on the settings tab. If PySide6 ships `qtbase_<code>.qm`, the standard buttons switch too.
+- Entries left empty are shown in Japanese.
 
 ### Dictionary tools (`tools/`)
 
