@@ -180,3 +180,63 @@ class BooruRoundTripTest(TempDirTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def make_named_item(name, tags, checked=False):
+    """削除履歴の形式を確かめるため、ファイル名と deleted_tags を持つ画像を作る。"""
+    from pathlib import Path
+    item = make_item(tags)
+    item.image_path = Path(f"/data/{name}.png")
+    item.deleted_tags = []
+    item.is_checked = checked
+    return item
+
+
+class TagUsageTest(unittest.TestCase):
+    def test_groups_variants_counts_images_and_sorts_rare_first(self):
+        a = make_named_item("a", ["1girl", "zxzx", "long_hair"])
+        b = make_named_item("b", ["1girl", "ZXZX", "long hair", "long_hair"])
+        c = make_named_item("c", ["1girl", "smile"])
+        from core.tag_edit_service import tag_usage
+        usage = tag_usage([a, b, c], classify=lambda tag: "other" if tag.lower() == "zxzx" else "body")
+        self.assertEqual([(u.key, u.count) for u in usage],
+                         [("smile", 1), ("long hair", 2), ("zxzx", 2), ("1girl", 3)])
+        zxzx = next(u for u in usage if u.key == "zxzx")
+        self.assertEqual(zxzx.variants, ["ZXZX", "zxzx"])
+        self.assertEqual(zxzx.label, "ZXZX / zxzx")
+        self.assertEqual(zxzx.category, "other")
+        self.assertEqual(zxzx.items, [a, b])
+        # 同じ画像に表記ゆれが2つあっても、画像は1回だけ数える
+        self.assertEqual(next(u for u in usage if u.key == "long hair").items, [a, b])
+
+    def test_without_classifier_and_empty(self):
+        from core.tag_edit_service import tag_usage
+        self.assertEqual(tag_usage([]), [])
+        self.assertEqual(tag_usage([make_item(["x", " "])])[0].category, "")
+
+
+class RemoveTagsWithHistoryTest(unittest.TestCase):
+    def test_removes_every_spelling_and_returns_tab2_style_records(self):
+        from core.tag_edit_service import remove_tags_with_history
+        a = make_named_item("a", ["1girl", "zxzx", "smile", "ZXZX"], checked=True)
+        b = make_named_item("b", ["1girl", "smile"])
+        c = make_named_item("c", ["my_memo", "1girl"])
+        records = remove_tags_with_history([a, b, c], ["zxzx", "my memo"])
+        self.assertEqual(a.current_tags, ["1girl", "smile"])
+        self.assertEqual(b.current_tags, ["1girl", "smile"])
+        self.assertEqual(c.current_tags, ["1girl"])
+        self.assertEqual(a.deleted_tags, ["zxzx", "ZXZX"])
+        self.assertEqual(c.deleted_tags, ["my_memo"])
+        self.assertEqual(records[0], {
+            "filename": "a.png", "deleted_tag": "zxzx",
+            "before_caption": "1girl, zxzx, smile, ZXZX", "after_caption": "1girl, smile",
+            "is_checked": True,
+        })
+        self.assertEqual([(r["filename"], r["deleted_tag"]) for r in records],
+                         [("a.png", "zxzx"), ("a.png", "ZXZX"), ("c.png", "my_memo")])
+
+    def test_nothing_to_remove(self):
+        from core.tag_edit_service import remove_tags_with_history
+        item = make_named_item("a", ["1girl"])
+        self.assertEqual(remove_tags_with_history([item], ["zxzx", ""]), [])
+        self.assertEqual(item.deleted_tags, [])
