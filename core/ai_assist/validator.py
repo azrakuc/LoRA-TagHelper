@@ -13,6 +13,7 @@ from typing import Any
 from .models import CONF_SHORT, AssistResult, Question, TagCandidate
 from .categories import CategoryMap
 from .booru_dictionary import TagDictionary, normalize_tag
+from core.i18n import tr
 
 # カテゴリ辞書が無くても除外するメタタグ
 DEFAULT_META_TAGS = {
@@ -36,13 +37,13 @@ def parse_compact(text: str) -> dict[str, Any]:
     except json.JSONDecodeError:
         m = re.search(r"\{.*\}", text, re.S)
         if not m:
-            raise CompactParseError("JSONが見つかりません")
+            raise CompactParseError(tr("JSONが見つかりません"))
         try:
             data = json.loads(m.group(0))
         except json.JSONDecodeError as e:
             raise CompactParseError(str(e)) from e
     if not isinstance(data, dict):
-        raise CompactParseError("JSONオブジェクトではありません")
+        raise CompactParseError(tr("JSONオブジェクトではありません"))
     # 仕様の長いキーで返ってきた場合も受け付ける
     aliases = {"suggested_tags": "s", "possible_tags": "p", "questions": "q"}
     for long, short in aliases.items():
@@ -106,19 +107,19 @@ class Validator:
         if tag is None:
             tag = ctx.dictionary.similar(raw)
             if tag is None:
-                return None, "辞書に無い"
-            note = f"{normalize_tag(raw)}→補正"
+                return None, tr("辞書に無い")
+            note = tr("{normalize_tag}→補正", normalize_tag=normalize_tag(raw))
         if tag in DEFAULT_META_TAGS or ctx.dictionary.is_excluded_category(tag):
-            return None, "メタ/固有名"
+            return None, tr("メタ/固有名")
         if ctx.catdict.is_excluded(tag):
-            return None, "除外カテゴリ"
+            return None, tr("除外カテゴリ")
         if tag in ctx.blocked():
-            return None, "既存/保留/却下"
+            return None, tr("既存/保留/却下")
         if ctx.focus:
             cats = ctx.catdict.categories(tag)
             # カテゴリが判明していて対象外なら除外。未分類はユーザー判断に残す
             if cats and not set(cats) & set(ctx.focus):
-                return None, "対象カテゴリ外"
+                return None, tr("対象カテゴリ外")
         return tag, note
 
     def _candidate(self, raw: str, conf: str, kind: str) -> TagCandidate | None:
@@ -183,7 +184,7 @@ class Validator:
             for raw in ctx.hints:
                 c = self._candidate(raw, "low", "possible")
                 if c:
-                    c.note = "辞書検索"
+                    c.note = tr("辞書検索")
                     possible.append(c)
                 if len(possible) >= ctx.max_p:
                     break

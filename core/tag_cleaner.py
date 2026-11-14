@@ -2,6 +2,7 @@ from typing import List, Dict, Set, Any
 from .dataset import DatasetModel, ImageItem
 from .tag_parser import remove_exact_tag, deduplicate_tags, parse_tags, strip_tag_weight
 from .tag_edit_service import MATCH_NORMALIZED, add_tags
+from core.i18n import tr
 
 
 def exclude_always_delete_tags(check_tags: List[str], always_delete_tags: List[str]) -> List[str]:
@@ -31,10 +32,10 @@ class CheckTagSummary:
     @property
     def status_display(self) -> str:
         if self.action == "delete_all":
-            return "全削除"
+            return tr("全削除")
         elif self.action == "delete_checked":
-            return "確認済のみ削除"
-        return "保留"
+            return tr("確認済のみ削除")
+        return tr("保留")
 
 
 class TagCleaner:

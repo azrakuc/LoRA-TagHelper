@@ -10,6 +10,7 @@ import os
 from typing import Any
 
 from pydantic import BaseModel, Field
+from core.i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -152,7 +153,7 @@ def migrate_legacy_settings(config: dict[str, Any]) -> list[str]:
         if model:
             settings.openai_model = model
         settings.to_config(config)
-        messages.append("以前のAIチェック設定（接続先・モデル）をAIタグ補完のOpenAI互換設定に引き継ぎました。")
+        messages.append(tr("以前のAIチェック設定（接続先・モデル）をAIタグ補完のOpenAI互換設定に引き継ぎました。"))
 
     if api_key:
         try:
@@ -160,11 +161,11 @@ def migrate_legacy_settings(config: dict[str, Any]) -> list[str]:
                 set_api_key("openai", api_key)
         except Exception as error:  # noqa: BLE001
             logger.warning("旧APIキーを資格情報マネージャーへ移せませんでした: %s", error)
-            messages.append("以前のAPIキーを資格情報マネージャーへ移せませんでした。設定画面で入力し直してください。")
+            messages.append(tr("以前のAPIキーを資格情報マネージャーへ移せませんでした。設定画面で入力し直してください。"))
             for key in ("ai_base_url", "ai_model"):
                 config.pop(key, None)
             return messages
-        messages.append("以前のAPIキーを資格情報マネージャーへ移しました（設定ファイルからは削除）。")
+        messages.append(tr("以前のAPIキーを資格情報マネージャーへ移しました（設定ファイルからは削除）。"))
     for key in LEGACY_KEYS:
         config.pop(key, None)
     return messages

@@ -6,15 +6,16 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import List, Tuple, Optional, Callable
 from .dataset import DatasetModel, list_image_files
+from core.i18n import N_, tr
 
 logger = logging.getLogger(__name__)
 
 BACKUP_DIR_NAME = ".lora_taghelper_backups"
 
 # progress_callback に渡すフェーズ名（UI 側の進捗計算でも参照する）
-PHASE_BACKUP = "バックアップ"
-PHASE_SAVE_TXT = "txt保存"
-PHASE_BACKUP_BEFORE_EMPTY_TXT = "既存txtをバックアップ中"
+PHASE_BACKUP = N_("バックアップ")
+PHASE_SAVE_TXT = N_("txt保存")
+PHASE_BACKUP_BEFORE_EMPTY_TXT = N_("既存txtをバックアップ中")
 
 
 BACKUP_TIMESTAMP_FORMAT = "%Y%m%d_%H%M%S_%f"
@@ -38,7 +39,7 @@ def _create_unique_backup_dir(folder: Path, now: Optional[datetime] = None) -> P
             return candidate
         except FileExistsError:
             timestamp += timedelta(microseconds=1)
-    raise FileExistsError(f"バックアップフォルダ名を確保できませんでした: {root}")
+    raise FileExistsError(tr("バックアップフォルダ名を確保できませんでした: {root}", root=root))
 
 
 class SaveResult:

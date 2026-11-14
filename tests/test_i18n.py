@@ -124,6 +124,64 @@ class LocaleFilesTest(unittest.TestCase):
         self.assertGreater(checked, 20)
 
 
+class CoreMessagesTest(unittest.TestCase):
+    """段階 4: core から画面に出るメッセージも英語になる。識別子の値は言語で変わらない。"""
+
+    def tearDown(self):
+        set_language("ja")
+
+    def test_core_messages_follow_the_language(self):
+        from core.ai_assist.llm.usage import QuotaError, UsageTracker
+        from core.tag_cleaner import CheckTagSummary
+        from core.tag_sorter import parse_fixed_tag_positions
+
+        def messages():
+            summary = CheckTagSummary("hat")
+            summary.action = "delete_all"
+            with tempfile.TemporaryDirectory() as tmp:
+                tracker = UsageTracker(Path(tmp) / "usage.json", rpd=1)
+                tracker.record(None)
+                with self.assertRaises(QuotaError) as quota:
+                    tracker.check()
+            with self.assertRaises(ValueError) as position:
+                parse_fixed_tag_positions("hat")
+            return summary.status_display, str(quota.exception), str(position.exception)
+
+        self.assertEqual(messages(), ("全削除", "本日のリクエスト上限（1回）に達しました",
+                                      "1行目: 'タグ名 = 位置' の形式で入力してください"))
+        set_language("en")
+        self.assertEqual(messages(), ("Delete all", "Today's request limit (1) has been reached",
+                                      "Line 1: use the form 'tag = position'"))
+
+    def test_identifiers_do_not_change_but_their_display_does(self):
+        from core.backup_manager import PHASE_BACKUP
+        from core.dataset import PHASE_LOAD_IMAGES
+        from core.default_tag_dict import DEFAULT_TAG_GROUPS
+        from core.tag_dictionary import build_category_labels
+
+        set_language("en")
+        # 値（処理の中で比べる識別子）は日本語のまま。表示するときに訳す
+        self.assertEqual(PHASE_BACKUP, "バックアップ")
+        self.assertEqual(tr(PHASE_BACKUP), "Backing up")
+        self.assertEqual(tr(PHASE_LOAD_IMAGES), "Checking images and creating missing txt files")
+        self.assertEqual(dict((gid, label) for gid, label, _ in DEFAULT_TAG_GROUPS)["expression"], "表情・視線")
+        self.assertEqual(build_category_labels(None)["expression"], "Expression & gaze")
+        # 利用者の JSON 辞書のカテゴリ名はデータなので、そのまま出す
+        self.assertEqual(build_category_labels({"categories": {"expression": {"label": "表情"}}})["expression"], "表情")
+
+    def test_new_dictionary_template_does_not_depend_on_the_language(self):
+        # 新しい辞書のひな形に書き込むラベルは、表示言語に関係なく同じ
+        from core.tag_dictionary import build_empty_dictionary_template
+
+        japanese = build_empty_dictionary_template()
+        set_language("en")
+        english = build_empty_dictionary_template()
+        japanese.pop("updated_at", None)
+        english.pop("updated_at", None)
+        self.assertEqual(english, japanese)
+        self.assertEqual(english["categories"]["other"]["label"], "その他")
+
+
 class LanguageSettingTest(unittest.TestCase):
     def test_language_setting_defaults_to_auto_and_is_saved(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -206,10 +264,8 @@ class EnglishMainWindowTest(unittest.TestCase):
             window.tabs.setCurrentIndex(index)
             self.app.processEvents()
 
-        # カテゴリ名を並べる部品は、組み込み辞書のカテゴリ名を出す（段階 4 で訳す）
-        category_widgets = {("TagSortSettingsWidget", "combo"), ("TagSortSettingsWidget", "list"),
-                            ("PreviewView", "list"), ("CompareTab", "combo"), ("RemoveTagsTab", "combo"),
-                            ("ChatPanel", "button")}
+        # このテストの設定には JSON 辞書がないので、カテゴリ名は組み込み辞書のもの（訳される）。
+        # 利用者の JSON 辞書のカテゴリ名はデータなので、実際の画面ではそのまま出る
         allowed_texts = {"日本語"}  # 言語の名前は、その言語自身の呼び方で出す
 
         def owner(widget):
@@ -220,8 +276,7 @@ class EnglishMainWindowTest(unittest.TestCase):
         left = []
 
         def check(widget, kind, text):
-            if text and JAPANESE.search(text) and text not in allowed_texts \
-                    and (owner(widget), kind) not in category_widgets:
+            if text and JAPANESE.search(text) and text not in allowed_texts:
                 left.append(f"{owner(widget)} {kind}: {text[:60]!r}")
 
         for widget in window.findChildren(QWidget):

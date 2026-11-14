@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from .default_tag_dict import DEFAULT_TAG_GROUPS
+from core.i18n import tr
 
 DEFAULT_CATEGORY_TEMPLATE = [
     "body_count",
@@ -111,7 +112,7 @@ def build_category_labels(dictionary: Optional[Dict[str, Any]] = None) -> Dict[s
     組み込みグループ名（DEFAULT_TAG_GROUPS）を土台に、JSON辞書の categories にある
     カテゴリはそのラベル（label がなければカテゴリID）で上書きする。
     """
-    labels = {group_id: label for group_id, label, _ in DEFAULT_TAG_GROUPS}
+    labels = {group_id: tr(label) for group_id, label, _ in DEFAULT_TAG_GROUPS}
     categories = dictionary.get("categories", {}) if isinstance(dictionary, dict) else {}
     for category_id, data in categories.items():
         if isinstance(data, dict):

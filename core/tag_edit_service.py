@@ -21,6 +21,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set,
 
 from .dataset import ImageItem
 from .tag_dictionary import normalize_tag
+from core.i18n import tr
 
 MATCH_EXACT = "exact"
 MATCH_NORMALIZED = "normalized"
@@ -37,7 +38,7 @@ def tag_key_function(match: Match = MATCH_NORMALIZED) -> Callable[[str], str]:
         return lambda tag: tag
     if match == MATCH_NORMALIZED:
         return normalize_tag
-    raise ValueError(f"不明な一致判定です: {match!r}")
+    raise ValueError(tr("不明な一致判定です: {match!r}", match=match))
 
 
 def unique_tags(tags: Iterable[str], match: Match = MATCH_NORMALIZED) -> List[str]:
