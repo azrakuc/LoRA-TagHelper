@@ -186,7 +186,7 @@ class FindingsTab(QWidget):
         self.findings_table = make_table([tr("種別"), tr("タグ / 画像"), tr("カテゴリ"), tr("枚数"), tr("候補・内容")])
         self.findings_table.setWordWrap(False)
         header = self.findings_table.horizontalHeader()
-        for column, width in ((0, 105), (1, 150), (2, 78), (3, 48)):
+        for column, width in ((0, 105), (1, 150), (2, 78), (3, 58)):
             header.setSectionResizeMode(column, QHeaderView.Interactive)
             self.findings_table.setColumnWidth(column, width)
         header.setSectionResizeMode(4, QHeaderView.Stretch)

@@ -125,7 +125,7 @@ class Validator:
     def _candidate(self, raw: str, conf: str, kind: str) -> TagCandidate | None:
         tag, note = self.check(raw)
         if tag is None:
-            self.dropped.append(f"{raw}（{note}）")
+            self.dropped.append(tr("{tag}（{reason}）", tag=raw, reason=note))
             return None
         if tag in self._seen:
             return None
