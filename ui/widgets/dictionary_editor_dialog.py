@@ -12,7 +12,9 @@ from PySide6.QtWidgets import (
 
 from core.dictionary_io import backup_dictionary_file, save_dictionary_atomic
 from core.tag_dictionary import build_custom_tag_dict, load_tag_dictionary, normalize_tag
+from core.tag_translation import TRANSLATIONS_KEY, apply_translations
 from core.i18n import tr
+from ui.widgets.translation_ui import make_google_button, translate_missing_with_google, translation_item
 
 
 class DictionaryEditorDialog(QDialog):
@@ -31,6 +33,7 @@ class DictionaryEditorDialog(QDialog):
         layout.addWidget(QLabel(
             tr("選択画像のタグごとに正しい大分類を選び、保存してください。")
         ))
+        layout.addWidget(QLabel(tr("「訳」はダブルクリックで直せます。直した訳は、保存すると JSON辞書に入ります。")))
 
         custom_dict = build_custom_tag_dict(self.dictionary)
         order = self.dictionary.get("category_order", list(self.categories))
@@ -54,12 +57,17 @@ class DictionaryEditorDialog(QDialog):
             )
         self.category_filter.currentIndexChanged.connect(self._apply_category_filter)
         filter_row.addWidget(self.category_filter, 1)
+        self.google_button = make_google_button(self)
+        self.google_button.clicked.connect(self._translate_with_google)
+        filter_row.addWidget(self.google_button)
         layout.addLayout(filter_row)
 
-        self.table = QTableWidget(0, 2)
-        self.table.setHorizontalHeaderLabels([tr("タグ"), tr("分類先")])
+        self.table = QTableWidget(0, 3)
+        self.table.setHorizontalHeaderLabels([tr("タグ"), tr("訳"), tr("分類先")])
         self.table.horizontalHeader().setStretchLastSection(True)
-        self.table.setColumnWidth(0, 320)
+        self.table.setColumnWidth(0, 240)
+        self.table.setColumnWidth(1, 180)
+        self.table.setEditTriggers(QTableWidget.DoubleClicked | QTableWidget.EditKeyPressed)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         # ドラッグ選択中に端へ近づくと Qt が勝手にスクロールするため止める。
         # 表を動かすのはスクロールバーとホイールだけにする（誤操作の防止）。
@@ -78,6 +86,8 @@ class DictionaryEditorDialog(QDialog):
 
         normalized_seen = set()
         self.row_source_categories: List[str] = []
+        self.row_original_translations: List[str] = []  # 表示した時点の訳（変わった行だけ保存する）
+        self._dictionary_translations = self._own_translations()
         for tag in tags:
             normalized = normalize_tag(tag)
             if not normalized or normalized in normalized_seen:
@@ -89,6 +99,9 @@ class DictionaryEditorDialog(QDialog):
             tag_item = QTableWidgetItem(tag)
             tag_item.setFlags(tag_item.flags() & ~Qt.ItemIsEditable)
             self.table.setItem(row, 0, tag_item)
+            translation = translation_item(tag, self._dictionary_translations)
+            self.row_original_translations.append(translation.text())
+            self.table.setItem(row, 1, translation)
             selector = QComboBox()
             for category in self.category_ids:
                 selector.addItem(self.category_labels.get(category, category), category)
@@ -97,7 +110,7 @@ class DictionaryEditorDialog(QDialog):
             source_category = current if index >= 0 else "other"
             self.row_source_categories.append(source_category)
             selector.setCurrentIndex(index if index >= 0 else selector.findData("other"))
-            self.table.setCellWidget(row, 1, selector)
+            self.table.setCellWidget(row, 2, selector)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self._save)
@@ -112,16 +125,42 @@ class DictionaryEditorDialog(QDialog):
             matches = selected is None or source_category == selected
             self.table.setRowHidden(row, not matches)
 
+    def _own_translations(self):
+        """編集中の辞書ファイルの訳（設定中の辞書と別のファイルを開いた場合もこちらを使う）。"""
+        raw = self.dictionary.get(TRANSLATIONS_KEY) or {}
+        return {normalize_tag(k): str(v) for k, v in raw.items() if str(v).strip()} if isinstance(raw, dict) else {}
+
+    def _edited_translations(self):
+        edits = {}
+        for row, tag in enumerate(self.tag_rows):
+            cell = self.table.item(row, 1)
+            if cell is not None and cell.text().strip() != self.row_original_translations[row].strip():
+                edits[tag] = cell.text()
+        return edits
+
+    def _translate_with_google(self):
+        """訳のないタグを Google翻訳で訳し、まだ手で直していない行の訳を入れ直す。"""
+        if not translate_missing_with_google(self, self.tag_rows):
+            return
+        for row, tag in enumerate(self.tag_rows):
+            cell = self.table.item(row, 1)
+            if cell is None or cell.text() != self.row_original_translations[row]:
+                continue  # 手で直した行は残す
+            refreshed = translation_item(tag, self._dictionary_translations)
+            self.row_original_translations[row] = refreshed.text()
+            self.table.setItem(row, 1, refreshed)
+
     def _save(self):
         moves = []
         current_categories = build_custom_tag_dict(self.dictionary)
         for row, tag in enumerate(self.tag_rows):
-            selector = self.table.cellWidget(row, 1)
+            selector = self.table.cellWidget(row, 2)
             target = selector.currentData()
             source = current_categories.get(normalize_tag(tag), "other")
             if target and target != source:
                 moves.append((tag, target))
-        if not moves:
+        translations_changed = apply_translations(self.dictionary, self._edited_translations())
+        if not moves and not translations_changed:
             self.accept()
             return
 

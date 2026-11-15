@@ -320,6 +320,17 @@ CSV がない場合は、組み込みの基本タグだけを候補にします�
 
 ---
 
+### 4.9 タグの訳
+
+タブ2の表（要チェックタグ・不要タグ削除）と辞書エディタに「訳」の列を出します（`core/tag_translation.py`、`ui/widgets/translation_ui.py`）。
+
+- **探す順:** JSON辞書の `translations`（`{正規化したタグ: 訳}`）→ Danbooru タグ CSV の2列目 → Google翻訳のキャッシュ。キーは [5章](#5-タグの扱い解析一致判定表記) の正規化で比べます。
+- **保存:** 手で直した訳だけを JSON辞書の `translations` に書きます（空なら削除）。表のセルからの保存は、起動中に1回だけ辞書のバックアップを作ります。辞書エディタは分類と一緒に保存します。辞書の統合では両方の訳を合わせ、同じタグは既存の訳を優先します。
+- **Google翻訳:** Cloud Translation API v2 に、訳のないタグ（正規化したキー）を100件ずつ送ります。結果と月ごとの送信文字数を `google_translate.json`（設定ファイルと同じ場所、Git 管理外）に保存します。
+  - 設定は `config.json` の `google_translate`（`enabled`・`free_chars`・`alert_percent`）。既定はオフ・500,000 文字・80%。APIキーは資格情報マネージャー（`google_translate`）か環境変数 `GOOGLE_TRANSLATE_API_KEY`。
+  - 送る前に件数・文字数・使用量を確認し、無料枠を超える場合は警告して［いいえ］を既定にします。送った後、使用量がアラートの割合以上ならアラートを出します。
+  - 使用量はこのアプリから送った分だけを数えます。
+
 ## 5. タグの扱い（解析・一致判定・表記）
 
 | 処理 | 規則 |
@@ -506,6 +517,7 @@ core/                    Qt に依存しない処理
   tag_parser.py          タグの解析・書き出し・重みの除去
   tag_cleaner.py         自動整理、要チェックタグの集計と削除
   tag_edit_service.py    タグの追加・削除・置換（比べ方の指定を含む）
+  tag_translation.py     タグの訳（辞書・CSV・Google翻訳の順に検索、辞書への保存、Google翻訳の使用量）
   tag_sorter.py          整列と分類
   tag_dictionary.py      JSON 辞書の読み込み、正規化、並び順のキー
   dictionary_io.py       辞書のバックアップ、一時ファイル経由の保存、設定画面の辞書操作（確認・テンプレート作成・マージ）
@@ -545,7 +557,8 @@ ui/                      PySide6 の画面
     settings_view.py           タブ7（設定）全体
     sort_settings_view.py      タブ7「タグ自動整列・辞書設定」
     ai_assist_settings.py      タブ7「AIタグ補完」
-  widgets/               サムネイル一覧、辞書エディタ、候補パネル、オートコンプリート欄、タグ一覧の編集（tag_list_editor.py）、著作権とライセンスの表示（about_dialog.py）
+    translation_settings.py    タブ7「タグの訳」（Google翻訳の設定と使用量）
+  widgets/               サムネイル一覧、辞書エディタ、候補パネル、オートコンプリート欄、タグ一覧の編集（tag_list_editor.py）、著作権とライセンスの表示（about_dialog.py）、訳のセルと Google翻訳の確認（translation_ui.py）
   workers.py             バックグラウンド処理の共通部品（FunctionWorker / start_worker / finished_thread_is_current）
   thumbnails.py          サムネイルの読み込み（QImageReader で縮小しながら読む）と共有キャッシュ
   style.py               テーマとラベルの見た目（チェックボックスの印は icons/ の SVG）

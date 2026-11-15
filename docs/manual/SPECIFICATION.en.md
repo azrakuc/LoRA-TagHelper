@@ -324,6 +324,17 @@ Without a CSV, only the built-in basic tags are suggested.
 
 ---
 
+### 4.9 Tag translations
+
+Tab 2's tables (check tags and unwanted-tag removal) and the dictionary editor show a "Translation" column (`core/tag_translation.py`, `ui/widgets/translation_ui.py`).
+
+- **Lookup order:** the JSON dictionary's `translations` (`{normalized tag: translation}`) → the second column of the Danbooru tag CSV → the Google Translate cache. Keys are compared after the normalization in chapter 5.
+- **Saving:** only translations edited by hand are written to the dictionary's `translations` (empty removes the entry). Saving from a table cell backs up the dictionary once per session. The dictionary editor saves them together with the categories. Merging dictionaries combines both translation tables; the existing translation wins for the same tag.
+- **Google Translate:** tags without a translation (normalized keys) are sent to Cloud Translation API v2, 100 at a time. Results and monthly character counts are stored in `google_translate.json` (next to the settings file, not tracked by Git).
+  - Settings are `google_translate` in `config.json` (`enabled`, `free_chars`, `alert_percent`; defaults off, 500,000 characters, 80%). The API key lives in Credential Manager (`google_translate`) or the `GOOGLE_TRANSLATE_API_KEY` environment variable.
+  - Before sending, the number of tags, characters and usage are confirmed; if the free tier would be exceeded, a warning defaults to "No". After sending, an alert appears when usage reaches the alert share.
+  - Usage counts only what this app sent.
+
 ## 5. Tag handling (parsing, matching, notation)
 
 | Operation | Rule |
@@ -510,6 +521,7 @@ core/                    Logic with no Qt dependency
   tag_parser.py          Parses and writes tags, strips weights
   tag_cleaner.py         Automatic cleanup, check-tag counting and deletion
   tag_edit_service.py    Adding, removing and replacing tags (with the choice of comparison)
+  tag_translation.py     Tag translations (lookup in dictionary, CSV, Google order; saving to the dictionary; Google usage)
   tag_sorter.py          Sorting and categorization
   tag_dictionary.py      JSON dictionary loading, normalization, sort keys
   dictionary_io.py       Dictionary backups, saving through a temporary file, settings-tab dictionary operations (check, template, merge)
@@ -547,7 +559,8 @@ ui/                      PySide6 screens
     settings_view.py           Tab 7 (settings) as a whole
     sort_settings_view.py      Tab 7 "Tag sorting & dictionary"
     ai_assist_settings.py      Tab 7 "AI tag completion"
-  widgets/               Thumbnail grid, dictionary editor, candidate panel, autocomplete fields, tag list editor (tag_list_editor.py), copyright and license (about_dialog.py)
+    translation_settings.py    Tab 7 "Tag translations" (Google Translate settings and usage)
+  widgets/               Thumbnail grid, dictionary editor, candidate panel, autocomplete fields, tag list editor (tag_list_editor.py), copyright and license (about_dialog.py), translation cells and the Google Translate confirmation (translation_ui.py)
   workers.py             Shared background-task helpers (FunctionWorker / start_worker / finished_thread_is_current)
   thumbnails.py          Thumbnail loading (scaled while decoding with QImageReader) and shared caches
   style.py               Theme and label styles (check box marks are the SVGs in icons/)

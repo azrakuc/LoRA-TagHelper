@@ -35,6 +35,8 @@ share/python-wheels/
 **/.lora_taghelper_ai/
 ai_usage.json
 ai_cache.json
+# Google翻訳の結果（キャッシュ）と月ごとの使用文字数
+google_translate.json
 *.bak
 history.json
 

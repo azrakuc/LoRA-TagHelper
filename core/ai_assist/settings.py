@@ -15,7 +15,8 @@ logger = logging.getLogger(__name__)
 
 CONFIG_KEY = "ai_assist"
 KEYRING_SERVICE = "LoRA-TagHelper"
-ENV_KEYS = {"gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"), "openai": ("OPENAI_API_KEY",)}
+ENV_KEYS = {"gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"), "openai": ("OPENAI_API_KEY",),
+            "google_translate": ("GOOGLE_TRANSLATE_API_KEY",)}
 PROVIDERS = ("gemini", "openai")
 
 # 廃止した「AIチェック」の設定キー（OpenAI 互換・平文のAPIキー）
