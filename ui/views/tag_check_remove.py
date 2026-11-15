@@ -27,8 +27,8 @@ from ui.views.tag_cleansing_common import category_classifier, category_labels, 
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from ui.widgets.thumbnail_grid import ThumbnailGrid
 from ui.widgets.translation_ui import (
-    TRANSLATION_ROLE, dictionary_translations, make_google_button, save_translation,
-    translate_missing_with_google, translation_item, update_google_button,
+    TRANSLATION_ROLE, dictionary_translations, make_translate_button, save_translation,
+    translate_missing, translation_item, update_translate_button,
 )
 
 ALL_CATEGORIES = "__all__"
@@ -76,9 +76,9 @@ class RemoveTagsTab(QWidget):
         self.filter_edit.setPlaceholderText(tr("タグで絞り込み"))
         self.filter_edit.textChanged.connect(self._populate_table)
         controls.addWidget(self.filter_edit, 1)
-        self.google_button = make_google_button()
-        self.google_button.clicked.connect(self._translate_with_google)
-        controls.addWidget(self.google_button)
+        self.translate_button = make_translate_button()
+        self.translate_button.clicked.connect(self._auto_translate)
+        controls.addWidget(self.translate_button)
         layout.addLayout(controls)
 
         splitter = QSplitter(Qt.Horizontal)
@@ -216,7 +216,7 @@ class RemoveTagsTab(QWidget):
             self.table.setItem(row, 2, category_cell)
             self.table.setItem(row, 3, count_cell)
         self.table.blockSignals(False)
-        update_google_button(self.google_button)
+        update_translate_button(self.translate_button)
         self.table_label.setText(tr("{count} 種のタグ（付与画像の少ない順。チェックしたタグが削除対象になります）",
                                     count=len(usages)))
 
@@ -238,9 +238,9 @@ class RemoveTagsTab(QWidget):
             self._targets.remove(key)
         self._update_targets_view()
 
-    def _translate_with_google(self):
+    def _auto_translate(self):
         """表示中のタグのうち、訳のないものを Google翻訳で訳す。"""
-        if translate_missing_with_google(self, [usage.key for usage in self._visible_usages()]):
+        if translate_missing(self, [usage.key for usage in self._visible_usages()]):
             self._populate_table()
 
     def _add_direct_input(self):

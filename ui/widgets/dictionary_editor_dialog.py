@@ -14,7 +14,7 @@ from core.dictionary_io import backup_dictionary_file, save_dictionary_atomic
 from core.tag_dictionary import build_custom_tag_dict, load_tag_dictionary, normalize_tag
 from core.tag_translation import TRANSLATIONS_KEY, apply_translations
 from core.i18n import tr
-from ui.widgets.translation_ui import make_google_button, translate_missing_with_google, translation_item
+from ui.widgets.translation_ui import make_translate_button, translate_missing, translation_item
 
 
 class DictionaryEditorDialog(QDialog):
@@ -57,9 +57,9 @@ class DictionaryEditorDialog(QDialog):
             )
         self.category_filter.currentIndexChanged.connect(self._apply_category_filter)
         filter_row.addWidget(self.category_filter, 1)
-        self.google_button = make_google_button(self)
-        self.google_button.clicked.connect(self._translate_with_google)
-        filter_row.addWidget(self.google_button)
+        self.translate_button = make_translate_button(self)
+        self.translate_button.clicked.connect(self._auto_translate)
+        filter_row.addWidget(self.translate_button)
         layout.addLayout(filter_row)
 
         self.table = QTableWidget(0, 3)
@@ -138,9 +138,9 @@ class DictionaryEditorDialog(QDialog):
                 edits[tag] = cell.text()
         return edits
 
-    def _translate_with_google(self):
+    def _auto_translate(self):
         """訳のないタグを Google翻訳で訳し、まだ手で直していない行の訳を入れ直す。"""
-        if not translate_missing_with_google(self, self.tag_rows):
+        if not translate_missing(self, self.tag_rows):
             return
         for row, tag in enumerate(self.tag_rows):
             cell = self.table.item(row, 1)

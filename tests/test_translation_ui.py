@@ -1,4 +1,4 @@
-"""Tests for tag translations in tab 2, the dictionary editor and the settings (Google Translate)."""
+"""Tests for tag translations in tab 2, the dictionary editor and the settings (AI / Google Translate)."""
 
 import json
 import os
@@ -22,7 +22,9 @@ if HAS_QT:
     from core.config_manager import ConfigManager
     from core.tag_dictionary import build_empty_dictionary_template
     from core.tag_suggester import TagSuggestion
-    from core.tag_translation import GoogleTranslateSettings, GoogleTranslateStore, TagTranslator
+    from core.ai_assist.llm.usage import UsageTracker
+    from core.tag_translation import TagTranslator, TranslationSettings, TranslationStore
+    from tests.test_tag_translation import FakeProvider
     from ui.widgets import translation_ui
 
 
@@ -42,10 +44,21 @@ class TranslationUITestBase(TempDirTestCase):
         def fake_google(texts, api_key):
             self.sent.append(list(texts))
             return [f"G:{t}" for t in texts]
-        self.translator = TagTranslator(self.config, GoogleTranslateStore(self.tmp / "gt.json"), fake_google)
+        self.translator = TagTranslator(self.config, TranslationStore(self.tmp / "gt.json"), fake_google)
         self.translator.set_csv_entries([TagSuggestion("smile", "笑顔")])
         translation_ui.set_translator(self.translator)
         self.addCleanup(translation_ui.set_translator, None)
+        # AIタグ補完のサービスの代わり（設定・使用回数の記録）
+        self.ai_service = mock.Mock()
+        self.ai_service.settings.model_name = "gemini-test"
+        self.ai_service.settings.rpd_limit = 10
+        self.ai_service.tracker = UsageTracker(self.tmp / "ai_usage.json", rpm=0, rpd=10)
+        translation_ui.set_ai_service(self.ai_service)
+        self.addCleanup(translation_ui.set_ai_service, None)
+        self.provider = FakeProvider()
+        p = mock.patch("core.ai_assist.llm.create_provider", return_value=self.provider)
+        p.start()
+        self.addCleanup(p.stop)
         self.dialogs = []
         self.answer = QMessageBox.Yes
 
@@ -62,8 +75,13 @@ class TranslationUITestBase(TempDirTestCase):
             p.start()
             self.addCleanup(p.stop)
 
+    def enable_ai(self, used_requests=0):
+        TranslationSettings(enabled=True, service="ai", alert_percent=80).to_config(self.config.config)
+        if used_requests:
+            self.ai_service.tracker.record(None, used_requests)
+
     def enable_google(self, used=0, free_chars=1000):
-        GoogleTranslateSettings(enabled=True, free_chars=free_chars, alert_percent=80).to_config(self.config.config)
+        TranslationSettings(enabled=True, service="google", free_chars=free_chars, alert_percent=80).to_config(self.config.config)
         self.translator.store.usage.clear()
         if used:
             self.translator.store.add_usage(used)
@@ -74,31 +92,60 @@ class TranslationUITestBase(TempDirTestCase):
 
 class GoogleFlowTest(TranslationUITestBase):
     def test_disabled_by_default(self):
-        self.assertFalse(translation_ui.translate_missing_with_google(None, ["zxzx"]))
+        self.assertFalse(translation_ui.translate_missing(None, ["zxzx"]))
         self.assertEqual(self.sent, [])
-        button = translation_ui.make_google_button()
+        self.assertEqual(self.provider.calls, [])
+        button = translation_ui.make_translate_button()
         self.assertFalse(button.isEnabled())
+
+    def test_ai_sends_only_untranslated_and_alerts_at_80_percent(self):
+        self.enable_ai(used_requests=7)  # 1日 10 回中 7 回 → 送信後 8 回 = 80%
+        self.assertTrue(translation_ui.translate_missing(None, ["hat", "smile", "zxzx", "my_memo"]))
+        self.assertEqual([tags for tags, _ in self.provider.calls], [["zxzx", "my memo"]])
+        self.assertEqual(self.translator.lookup("zxzx")[0], "AI:zxzx")
+        icon, text, default = self.dialogs[-1]
+        self.assertEqual((icon, default), (QMessageBox.Question, QMessageBox.Yes))
+        self.assertIn("gemini-test", text)
+        self.assertIn("7 / 10", text)
+        self.assertEqual(len(self.warnings), 1)
+        self.assertIn("80.0", self.warnings[0])
+        self.assertIn("AI", translation_ui.make_translate_button().toolTip())
+
+    def test_ai_over_daily_limit_warns_and_defaults_to_no(self):
+        self.enable_ai(used_requests=10)
+        self.answer = QMessageBox.No
+        self.assertFalse(translation_ui.translate_missing(None, ["zxzx"]))
+        icon, _text, default = self.dialogs[-1]
+        self.assertEqual((icon, default), (QMessageBox.Warning, QMessageBox.No))
+        self.assertEqual(self.provider.calls, [])
+
+    def test_ai_missing_key_is_reported(self):
+        from core.ai_assist.llm.base import LLMError
+        self.enable_ai()
+        with mock.patch("core.ai_assist.llm.create_provider", side_effect=LLMError("Gemini APIキーが未設定です")):
+            self.assertFalse(translation_ui.translate_missing(None, ["zxzx"]))
+        self.assertIn("Gemini APIキーが未設定です", self.infos[-1])
 
     def test_sends_only_untranslated_and_alerts_at_80_percent(self):
         self.enable_google(used=790)  # 1000文字中 790 → 送信後 80% 以上
-        self.assertTrue(translation_ui.translate_missing_with_google(None, ["hat", "smile", "zxzx", "my_memo"]))
+        self.assertTrue(translation_ui.translate_missing(None, ["hat", "smile", "zxzx", "my_memo"]))
         self.assertEqual(self.sent, [["zxzx", "my memo"]])
         icon, text, default = self.dialogs[-1]
         self.assertEqual((icon, default), (QMessageBox.Question, QMessageBox.Yes))
         self.assertIn("790", text)
         self.assertEqual(len(self.warnings), 1)  # 80% に達したのでアラート
         self.assertIn("80.1", self.warnings[0])
-        self.assertTrue(translation_ui.make_google_button().isEnabled())
+        self.assertTrue(translation_ui.make_translate_button().isEnabled())
 
     def test_no_alert_below_threshold(self):
         self.enable_google(used=0)
-        translation_ui.translate_missing_with_google(None, ["zxzx"])
+        translation_ui.translate_missing(None, ["zxzx"])
         self.assertEqual(self.warnings, [])
 
     def test_over_free_tier_warns_and_defaults_to_no(self):
         self.enable_google(used=998)
         self.answer = QMessageBox.No
-        self.assertFalse(translation_ui.translate_missing_with_google(None, ["zxzx"]))
+        self.assertFalse(translation_ui.translate_missing(None, ["zxzx"]))
         icon, text, default = self.dialogs[-1]
         self.assertEqual((icon, default), (QMessageBox.Warning, QMessageBox.No))
         self.assertEqual(self.sent, [])
@@ -142,14 +189,14 @@ class TagCheckTableTest(TranslationUITestBase):
 
 
 class DictionaryEditorTest(TranslationUITestBase):
-    def test_edit_and_google_fill_then_save(self):
+    def test_edit_and_auto_fill_then_save(self):
         from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
         self.enable_google()
         dialog = DictionaryEditorDialog(str(self.dictionary_path), ["hat", "smile", "hinagishi nozomi", "zxzx"])
         cells = {dialog.table.item(r, 0).text(): r for r in range(dialog.table.rowCount())}
         self.assertEqual(dialog.table.item(cells["hat"], 1).text(), "帽子（辞書）")
         dialog.table.item(cells["hinagishi nozomi"], 1).setText("雛岸のぞみ")  # 手で入力した行は Google で上書きしない
-        dialog._translate_with_google()
+        dialog._auto_translate()
         self.assertEqual(self.sent, [["hinagishi nozomi", "zxzx"]])
         self.assertEqual(dialog.table.item(cells["zxzx"], 1).text(), "G:zxzx")
         self.assertEqual(dialog.table.item(cells["hinagishi nozomi"], 1).text(), "雛岸のぞみ")
@@ -163,21 +210,36 @@ class SettingsWidgetTest(TranslationUITestBase):
     def test_load_apply_and_usage_display(self):
         from ui.views.translation_settings import TranslationSettingsWidget
         self.translator.store.add_usage(450)
-        with mock.patch("ui.views.translation_settings.get_google_api_key", return_value=""), \
-                mock.patch("ui.views.translation_settings.set_google_api_key") as set_key:
-            GoogleTranslateSettings(enabled=False, free_chars=1000, alert_percent=80).to_config(self.config.config)
+        self.ai_service.tracker.record(None, 9)
+        with mock.patch("ui.views.translation_settings.get_google_api_key", return_value=""),                 mock.patch("ui.views.translation_settings.set_google_api_key") as set_key:
+            TranslationSettings(enabled=False, service="ai", free_chars=1000, alert_percent=80).to_config(self.config.config)
             widget = TranslationSettingsWidget()
             widget.load(self.config.config)
+            # AI: 今日の回数 / 1日あたりの上限
+            self.assertIn("9 / 10", widget.usage_label.text())
+            self.assertIn("⚠", widget.usage_label.text())  # 90% ≥ 80%
+            self.assertIn("gemini-test", widget.ai_model_label.text())
+            self.assertFalse(widget.ai_group.isHidden())
+            self.assertTrue(widget.google_group.isHidden())
+            # Google翻訳: 今月の文字数 / 無料枠
+            widget.service.setCurrentIndex(widget.service.findData("google"))
             self.assertIn("45.0", widget.usage_label.text())
             self.assertNotIn("⚠", widget.usage_label.text())
-            widget.alert_percent.setValue(40)
-            self.assertIn("⚠", widget.usage_label.text())
+            self.assertTrue(widget.ai_group.isHidden())
             widget.enabled.setChecked(True)
             widget.api_key.setText("NEWKEY")
             self.assertEqual(widget.apply(self.config.config), "")
         set_key.assert_called_once_with("NEWKEY")
-        self.assertEqual(GoogleTranslateSettings.from_config(self.config.config),
-                         GoogleTranslateSettings(enabled=True, free_chars=1000, alert_percent=40))
+        self.assertEqual(TranslationSettings.from_config(self.config.config),
+                         TranslationSettings(enabled=True, service="google", free_chars=1000, alert_percent=80))
+
+    def test_ai_without_daily_limit_shows_count_only(self):
+        from ui.views.translation_settings import TranslationSettingsWidget
+        self.ai_service.settings.rpd_limit = 0
+        with mock.patch("ui.views.translation_settings.get_google_api_key", return_value=""):
+            widget = TranslationSettingsWidget()
+            widget.load(self.config.config)
+        self.assertIn("未設定", widget.usage_label.text())
 
 
 if __name__ == "__main__":
