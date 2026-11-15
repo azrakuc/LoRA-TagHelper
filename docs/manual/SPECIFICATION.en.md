@@ -587,6 +587,7 @@ tests/                   unittest
 - Run heavy work on a background thread with `start_worker`.
   - Connect worker signals to **bound methods** of a QObject. A lambda or plain function connected there runs on the worker thread.
   - In a thread-finished cleanup (`on_thread_finished`), clear references only when `finished_thread_is_current()` is true. The previous task's cleanup can arrive after the next task has started.
+- Give widget styles a selector, such as `setStyleSheet("QLabel { color: ... }")`. A style without one, such as `setStyleSheet("color: ...")`, also applies to the tooltips of that widget and its children and overrides the `QToolTip` rule in `ui/style.py` (dark text on white), making them unreadable (checked by `tests/test_tooltip_colors.py`).
 
 ### Translation files (`locales/`) and adding a language
 

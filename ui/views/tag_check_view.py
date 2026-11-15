@@ -103,7 +103,7 @@ class TagCheckView(QWidget):
         action_layout.setSpacing(6)
 
         self.lbl_selected_tag_info = QLabel(tr("タグを選択してください"))
-        self.lbl_selected_tag_info.setStyleSheet("color: #a1a1aa; font-weight: bold;")
+        self.lbl_selected_tag_info.setStyleSheet("QLabel { color: #a1a1aa; font-weight: bold; }")
         action_layout.addWidget(self.lbl_selected_tag_info)
 
         btn_grid = QHBoxLayout()
@@ -145,7 +145,7 @@ class TagCheckView(QWidget):
         self.btn_classify_other.clicked.connect(self._open_other_category_editor)
         other_layout.addWidget(self.btn_classify_other)
         self.lbl_other_count = QLabel("")
-        self.lbl_other_count.setStyleSheet("color: #a1a1aa; font-size: 11px;")
+        self.lbl_other_count.setStyleSheet("QLabel { color: #a1a1aa; font-size: 11px; }")
         other_layout.addWidget(self.lbl_other_count)
         other_layout.addStretch()
         left_layout.addLayout(other_layout)
@@ -167,23 +167,23 @@ class TagCheckView(QWidget):
         grid_top_bar.addSpacing(12)
 
         self.btn_select_all = QPushButton(tr("☑ 全選択"))
-        self.btn_select_all.setStyleSheet("padding: 3px 8px; font-size: 11px;")
+        self.btn_select_all.setStyleSheet("QPushButton { padding: 3px 8px; font-size: 11px; }")
         self.btn_select_all.clicked.connect(lambda: self.thumb_grid.set_all_action_selected(True))
         grid_top_bar.addWidget(self.btn_select_all)
 
         self.btn_unselect_all = QPushButton(tr("☐ 全解除"))
-        self.btn_unselect_all.setStyleSheet("padding: 3px 8px; font-size: 11px;")
+        self.btn_unselect_all.setStyleSheet("QPushButton { padding: 3px 8px; font-size: 11px; }")
         self.btn_unselect_all.clicked.connect(lambda: self.thumb_grid.set_all_action_selected(False))
         grid_top_bar.addWidget(self.btn_unselect_all)
 
         self.lbl_selection_count = QLabel(tr("選択中: 0 / 0 枚"))
-        self.lbl_selection_count.setStyleSheet("color: #60a5fa; font-weight: bold; font-size: 11px; padding-left: 4px;")
+        self.lbl_selection_count.setStyleSheet("QLabel { color: #60a5fa; font-weight: bold; font-size: 11px; padding-left: 4px; }")
         grid_top_bar.addWidget(self.lbl_selection_count)
 
         grid_top_bar.addStretch()
 
         lbl_hint = QLabel(tr("※ サムネイルクリックで選択、ダブルクリックまたは 🔍 で拡大表示"))
-        lbl_hint.setStyleSheet("color: #71717a; font-size: 11px;")
+        lbl_hint.setStyleSheet("QLabel { color: #71717a; font-size: 11px; }")
         grid_top_bar.addWidget(lbl_hint)
         right_layout.addLayout(grid_top_bar)
 
@@ -210,7 +210,7 @@ class TagCheckView(QWidget):
         add_tag_layout.setSpacing(8)
 
         lbl_add_title = QLabel(tr("➕ 追加タグ:"))
-        lbl_add_title.setStyleSheet("font-weight: bold; color: #34d399; font-size: 12px;")
+        lbl_add_title.setStyleSheet("QLabel { font-weight: bold; color: #34d399; font-size: 12px; }")
         add_tag_layout.addWidget(lbl_add_title)
 
         self.txt_add_tag = TagAutocompleteLineEdit()
@@ -220,7 +220,7 @@ class TagCheckView(QWidget):
 
         self.btn_add_tag = QPushButton(tr("選択した画像に追加"))
         self.btn_add_tag.setObjectName("primaryBtn")
-        self.btn_add_tag.setStyleSheet("font-size: 12px; padding: 6px 14px;")
+        self.btn_add_tag.setStyleSheet("QPushButton { font-size: 12px; padding: 6px 14px; }")
         self.btn_add_tag.clicked.connect(self._action_add_tags)
         add_tag_layout.addWidget(self.btn_add_tag)
 
@@ -232,7 +232,7 @@ class TagCheckView(QWidget):
         edit_layout.setSpacing(6)
 
         self.lbl_edit_file = QLabel(tr("画像を選択してください"))
-        self.lbl_edit_file.setStyleSheet("color: #3b82f6; font-weight: bold;")
+        self.lbl_edit_file.setStyleSheet("QLabel { color: #3b82f6; font-weight: bold; }")
         edit_layout.addWidget(self.lbl_edit_file)
 
         self.txt_item_caption = QTextEdit()
