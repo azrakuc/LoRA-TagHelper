@@ -333,6 +333,17 @@ Without a CSV, only the built-in basic tags are suggested.
 - Saved data (`.txt`, JSON dictionaries, `config.json`, `history.json`) does not depend on the display language. Neither do the labels written into a new dictionary template.
 - Text with no translation is shown in Japanese.
 
+### 4.10 Tag translations
+
+Tab 2's tables (check tags and unwanted-tag removal) and the dictionary editor show a "Translation" column (`core/tag_translation.py`, `ui/widgets/translation_ui.py`).
+
+- **Lookup order:** the JSON dictionary's `translations` (`{normalized tag: translation}`) → the second column of the Danbooru tag CSV → the automatic translation cache. Keys are compared after the normalization in chapter 5.
+- **Saving:** only translations edited by hand are written to the dictionary's `translations` (empty removes the entry). Saving from a table cell backs up the dictionary once per session. The dictionary editor saves them together with the categories. Merging dictionaries combines both translation tables; the existing translation wins for the same tag.
+- **Automatic translation:** settings are `tag_translation` in `config.json` (`enabled`, `service`, `free_chars`, `alert_percent`; defaults off, `ai`, 500,000 characters, 80%). Results are stored in `tag_translation_cache.json` (next to the settings file, not tracked by Git), so the same tag is not sent again.
+  - `ai`: untranslated tags are sent 30 at a time through the AI tag completion connection (`create_provider()`), and `{"t": [[tag, translation], ...]}` JSON comes back (Gemini receives the response schema via `LLMProvider.generate(schema=...)`). `UsageTracker.check()` runs before and `record()` after each request, so requests are counted in the same record as AI tag completion (`ai_usage.json`). The limit is AI tag completion's `rpd_limit`. It runs on a worker thread with a progress dialog.
+  - `google`: Cloud Translation API v2, 100 at a time. Monthly character counts are kept in the same cache file. The API key lives in Credential Manager (`google_translate`) or the `GOOGLE_TRANSLATE_API_KEY` environment variable.
+  - Before sending, the number of tags and usage are confirmed; if the limit would be exceeded, a warning defaults to "No". After sending, an alert appears when usage reaches the alert share. Usage counts only what this app sent.
+
 ## 5. Tag handling (parsing, matching, notation)
 
 | Operation | Rule |
@@ -519,6 +530,7 @@ core/                    Logic with no Qt dependency
   tag_parser.py          Parses and writes tags, strips weights
   tag_cleaner.py         Automatic cleanup, check-tag counting and deletion
   tag_edit_service.py    Adding, removing and replacing tags (with the choice of comparison)
+  tag_translation.py     Tag translations (lookup in dictionary, CSV, automatic order; saving to the dictionary; AI / Google automatic translation and usage)
   tag_sorter.py          Sorting and categorization
   tag_dictionary.py      JSON dictionary loading, normalization, sort keys
   dictionary_io.py       Dictionary backups, saving through a temporary file, settings-tab dictionary operations (check, template, merge)
@@ -556,7 +568,8 @@ ui/                      PySide6 screens
     settings_view.py           Tab 7 (settings) as a whole
     sort_settings_view.py      Tab 7 "Tag sorting & dictionary"
     ai_assist_settings.py      Tab 7 "AI tag completion"
-  widgets/               Thumbnail grid, dictionary editor, candidate panel, autocomplete fields, tag list editor (tag_list_editor.py), copyright and license (about_dialog.py)
+    translation_settings.py    Tab 7 "Tag translations" (automatic translation settings and usage)
+  widgets/               Thumbnail grid, dictionary editor, candidate panel, autocomplete fields, tag list editor (tag_list_editor.py), copyright and license (about_dialog.py), translation cells and running automatic translation (translation_ui.py)
   workers.py             Shared background-task helpers (FunctionWorker / start_worker / finished_thread_is_current)
   thumbnails.py          Thumbnail loading (scaled while decoding with QImageReader) and shared caches
   style.py               Theme and label styles (check box marks are the SVGs in icons/)

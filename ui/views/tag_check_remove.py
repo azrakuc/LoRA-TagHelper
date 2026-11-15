@@ -11,7 +11,7 @@
 - 全画像に付いているタグも消せる（タブ6の削除とは違い、強い警告を出したうえで許す）。
 """
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMessageBox, QPushButton, QSplitter, QTableWidgetItem,
@@ -26,6 +26,10 @@ from core.tag_parser import parse_tags
 from ui.views.tag_cleansing_common import category_classifier, category_labels, make_table, open_image_detail
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from ui.widgets.thumbnail_grid import ThumbnailGrid
+from ui.widgets.translation_ui import (
+    TRANSLATION_ROLE, dictionary_translations, make_translate_button, save_translation,
+    translate_missing, translation_item, update_translate_button,
+)
 
 ALL_CATEGORIES = "__all__"
 DEFAULT_CATEGORY = "other"
@@ -37,6 +41,7 @@ class RemoveTagsTab(QWidget):
     data_changed = Signal()
     # 「次回からも自動で消す」: 問答無用の削除タグに足す表記（完全一致なので、見つかった表記をすべて渡す）
     always_delete_requested = Signal(list)
+    dictionary_changed = Signal()  # 「訳」を手で直して JSON辞書に保存した
 
     def __init__(self, dataset, undo_stack, config_mgr, suggester=None, history_mgr=None, parent=None):
         super().__init__(parent)
@@ -71,6 +76,9 @@ class RemoveTagsTab(QWidget):
         self.filter_edit.setPlaceholderText(tr("タグで絞り込み"))
         self.filter_edit.textChanged.connect(self._populate_table)
         controls.addWidget(self.filter_edit, 1)
+        self.translate_button = make_translate_button()
+        self.translate_button.clicked.connect(self._auto_translate)
+        controls.addWidget(self.translate_button)
         layout.addLayout(controls)
 
         splitter = QSplitter(Qt.Horizontal)
@@ -80,12 +88,14 @@ class RemoveTagsTab(QWidget):
         left_layout = QVBoxLayout(left)
         self.table_label = QLabel()
         left_layout.addWidget(self.table_label)
-        self.table = make_table([tr("タグ"), tr("カテゴリ"), tr("付与画像")])
+        self.table = make_table([tr("タグ"), tr("訳"), tr("カテゴリ"), tr("付与画像")])
+        self.table.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
         self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.Stretch)
-        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.Stretch)
         header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         self.table.itemChanged.connect(self._on_table_item_changed)
         left_layout.addWidget(self.table)
         direct_row = QHBoxLayout()
@@ -152,6 +162,12 @@ class RemoveTagsTab(QWidget):
         self._populate_table()
         self._update_targets_view()
 
+    def reset(self):
+        """別のデータセットを読み込んだ: 削除対象と「次回からも自動で消す」を初期状態に戻す。"""
+        self._targets = []
+        self.always_check.setChecked(False)
+        self.direct_input.clear()
+
     def _populate_categories(self):
         # タブ3・4・画像比較と同じ判定と表示名
         self._classify = category_classifier(self.config_mgr)
@@ -182,6 +198,8 @@ class RemoveTagsTab(QWidget):
 
     def _populate_table(self):
         usages = self._visible_usages()
+        translations = dictionary_translations()
+        read_only = Qt.ItemIsEnabled | Qt.ItemIsSelectable
         self.table.blockSignals(True)
         self.table.setRowCount(len(usages))
         for row, usage in enumerate(usages):
@@ -196,15 +214,27 @@ class RemoveTagsTab(QWidget):
             count_cell = QTableWidgetItem()
             count_cell.setData(Qt.DisplayRole, usage.count)
             count_cell.setTextAlignment(Qt.AlignCenter)
+            count_cell.setFlags(read_only)
+            category_cell = QTableWidgetItem(self._category_label(usage.category))
+            category_cell.setFlags(read_only)
             self.table.setItem(row, 0, tag_cell)
-            self.table.setItem(row, 1, QTableWidgetItem(self._category_label(usage.category)))
-            self.table.setItem(row, 2, count_cell)
+            self.table.setItem(row, 1, translation_item(usage.variants[0], translations))
+            self.table.setItem(row, 2, category_cell)
+            self.table.setItem(row, 3, count_cell)
         self.table.blockSignals(False)
+        update_translate_button(self.translate_button)
         self.table_label.setText(tr("{count} 種のタグ（付与画像の少ない順。チェックしたタグが削除対象になります）",
                                     count=len(usages)))
 
     # ---------------------------------------------------------------- 削除対象
     def _on_table_item_changed(self, cell):
+        if cell.column() == 1:
+            # 「訳」を手で直した: JSON辞書に保存する（確定直後に表を作り直さないよう、後で更新する）
+            saved = save_translation(self, cell.data(TRANSLATION_ROLE), cell.text())
+            QTimer.singleShot(0, self._populate_table)
+            if saved:
+                self.dictionary_changed.emit()
+            return
         if cell.column() != 0:
             return
         key = cell.data(Qt.UserRole)
@@ -213,6 +243,11 @@ class RemoveTagsTab(QWidget):
         elif cell.checkState() != Qt.Checked and key in self._targets:
             self._targets.remove(key)
         self._update_targets_view()
+
+    def _auto_translate(self):
+        """表示中のタグのうち、訳のないものを自動翻訳で訳す。"""
+        if translate_missing(self, [usage.key for usage in self._visible_usages()]):
+            self._populate_table()
 
     def _add_direct_input(self):
         keys = [normalize_tag(tag) for tag in parse_tags(self.direct_input.text())]

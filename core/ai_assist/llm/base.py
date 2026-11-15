@@ -69,5 +69,8 @@ class LLMProvider(ABC):
     supports_image: bool = False
 
     @abstractmethod
-    def generate(self, system: str, user: str, image: bytes | None = None) -> LLMResult:
-        """image は縮小済みJPEG。指示された時のみ渡される."""
+    def generate(self, system: str, user: str, image: bytes | None = None, schema: dict | None = None) -> LLMResult:
+        """image は縮小済みJPEG。指示された時のみ渡される.
+
+        schema は応答の JSON スキーマ（省略時はタグ候補用の COMPACT_SCHEMA）。タグの訳などほかの用途で使う.
+        """
