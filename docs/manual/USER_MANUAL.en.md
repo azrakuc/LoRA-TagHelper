@@ -45,7 +45,7 @@ LoRA-TagHelper is a tool for cleaning up the tags in a LoRA training dataset. A 
 - **Files do not change until you save.** All edits happen inside the app. A `.txt` is rewritten only when you press a save button.
 - **A backup is always made before saving.** Even after saving, you can go back from "📜 5. Deletion history".
 - **`Ctrl+Z` undoes changes.** You can go back up to 30 steps. Actions that changed nothing are not counted.
-- **Normal features run entirely on your computer.** Data is sent outside only when you use AI tag completion.
+- **Normal features run entirely on your computer.** Data is sent outside only when you use AI tag completion, or Google Translate if you set it up.
 
 ---
 
@@ -198,6 +198,23 @@ The sub-tabs at the top switch between "🏷️ Check tags" (要チェックタ�
 2. Type tags into "➕ Add tags" and press "Add to selected images" (選択した画像に追加).
    - Separate several tags with commas to add them at once.
    - Tags an image already has are not added again. Tags that differ only in case or in `_` versus spaces (for example `Smile` and `smile`, or `long_hair` and `long hair`) count as the same tag.
+
+### Viewing and editing tag translations
+
+The tables in "🏷️ Check tags" and "🧽 Remove unwanted tags" have a "Translation" column next to each tag. The dictionary editor (for example "🗂 Classify Other tags") has the same column.
+
+- Translations are looked up in this order:
+  1. Translations registered in the **JSON dictionary** (ones you edited)
+  2. The **Danbooru tag CSV** (set in tab 7, "🔤 Autocomplete dictionary")
+  3. **Google Translate** results (only if you set it up in tab 7; shown in italics)
+- Hover over a translation to see the full text and where it came from.
+- **Edit a translation:** double-click the "Translation" cell and change it. It is saved to the JSON dictionary. Leave it empty to remove the dictionary entry and fall back to the CSV and so on.
+  - In the dictionary editor, translations are saved together with the categories when you press "Save".
+  - Without a JSON dictionary, translations cannot be saved. Create or select one in the settings.
+- **Fill gaps with Google Translate:** "🌐 Translate missing with Google" sends only the tags without a translation ([11.5](#115--tag-translations)).
+  - Before sending, the number of tags, characters and this month's usage are shown for confirmation. If the free tier would be exceeded, you are warned and "No" is the default.
+  - After sending, an alert appears if this month's usage is 80% (adjustable) or more of the free tier.
+  - Google results are not added to the dictionary. Edit a cell to register a good translation.
 
 ### Removing unwanted tags at once (🧽 不要タグ削除)
 
@@ -528,6 +545,17 @@ Sets up the AI (LLM) used by AI tag completion in tab 6.
 - **Free-tier limits:** check the actual values in Google AI Studio and enter them as the per-minute and per-day limits.
 - **Carrying over old settings:** settings from the former "AI check" feature (endpoint, model, API key) are carried over to the "OpenAI-compatible" settings the first time the app starts. The API key is moved to Credential Manager and removed from the settings file.
 - **What is sent:** when you use an external service, your current tags and the text you typed are sent. If you attach an image, a shrunk copy is sent too. Check the terms of the service you use.
+
+### 11.5 🌐 Tag translations
+
+Settings for Google Translate (Cloud Translation API), used for the "Translation" column in tab 2 and the dictionary editor. Translations from the JSON dictionary and the Danbooru tag CSV work without any setup.
+
+- **Use Google Translate:** turns on "🌐 Translate missing with Google". It is off at first.
+- **API key:** create a Google Cloud project, enable the Cloud Translation API and enter the key. It is stored in Windows Credential Manager, not in the settings file. The `GOOGLE_TRANSLATE_API_KEY` environment variable also works. "Test connection" translates `hello` once (5 characters).
+- **Free tier / Alert at:** the monthly free tier (500,000 characters at first) and the share at which an alert appears (80% at first).
+- **Used this month:** characters sent from this app and the share of the free tier. It turns red at or above the alert share.
+  - Only characters sent from this app are counted, not other use on the same billing account. Setting up "Budgets & alerts" in Google Cloud is also a good idea.
+- **What is sent:** only the text of tags without a translation, never images. Results are cached (`google_translate.json`, next to the settings file), so the same tag is not sent again.
 
 ---
 

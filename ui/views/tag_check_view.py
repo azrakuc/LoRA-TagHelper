@@ -1,7 +1,7 @@
 from collections import Counter
 from typing import List, Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QTableWidget, QTableWidgetItem, QHeaderView, QSplitter,
@@ -18,6 +18,10 @@ from ui.widgets.thumbnail_grid import ThumbnailGrid
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from ui.views.image_detail_view import ImageDetailDialog
 from ui.views.tag_check_remove import RemoveTagsTab
+from ui.widgets.translation_ui import (
+    TRANSLATION_ROLE, dictionary_translations, make_google_button, save_translation,
+    translate_missing_with_google, translation_item, update_google_button,
+)
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
 from ui.style import LABEL_SECTION_TITLE, set_label_role
 from core.i18n import tr
@@ -66,22 +70,30 @@ class TagCheckView(QWidget):
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(8)
 
+        header_row = QHBoxLayout()
         lbl_tags_header = QLabel(tr("要チェックタグ一覧 (該当画像数)"))
         set_label_role(lbl_tags_header, LABEL_SECTION_TITLE)
-        left_layout.addWidget(lbl_tags_header)
+        header_row.addWidget(lbl_tags_header)
+        header_row.addStretch()
+        self.btn_google_translate = make_google_button()
+        self.btn_google_translate.clicked.connect(self._translate_with_google)
+        header_row.addWidget(self.btn_google_translate)
+        left_layout.addLayout(header_row)
 
-        # テーブル
+        # テーブル（「訳」の列だけダブルクリックで編集でき、JSON辞書に保存する）
         self.table_tags = QTableWidget()
-        self.table_tags.setColumnCount(5)
-        self.table_tags.setHorizontalHeaderLabels([tr("タグ名"), tr("該当"), tr("確認済"), tr("未確認"), tr("処理状態")])
+        self.table_tags.setColumnCount(6)
+        self.table_tags.setHorizontalHeaderLabels(
+            [tr("タグ名"), tr("訳"), tr("該当"), tr("確認済"), tr("未確認"), tr("処理状態")])
         self.table_tags.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.table_tags.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        self.table_tags.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        self.table_tags.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        self.table_tags.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        self.table_tags.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        for column in range(2, 6):
+            self.table_tags.horizontalHeader().setSectionResizeMode(column, QHeaderView.ResizeToContents)
         self.table_tags.setSelectionBehavior(QTableWidget.SelectRows)
         self.table_tags.setSelectionMode(QTableWidget.SingleSelection)
+        self.table_tags.setEditTriggers(QTableWidget.DoubleClicked | QTableWidget.EditKeyPressed)
         self.table_tags.itemSelectionChanged.connect(self._on_tag_selected)
+        self.table_tags.itemChanged.connect(self._on_tag_table_item_changed)
         left_layout.addWidget(self.table_tags)
 
         # タグ一括処理グループボックス
@@ -244,10 +256,26 @@ class TagCheckView(QWidget):
                                         history_mgr=self.history_mgr)
         self.remove_tab.data_changed.connect(self.tags_removed.emit)
         self.remove_tab.always_delete_requested.connect(self.always_delete_requested.emit)
+        self.remove_tab.dictionary_changed.connect(self.dictionary_saved.emit)
         self.subtabs = QTabWidget()
         self.subtabs.addTab(check_page, tr("🏷️ 要チェックタグ"))
         self.subtabs.addTab(self.remove_tab, tr("🧽 不要タグ削除"))
         main_layout.addWidget(self.subtabs)
+
+    # ---------------- 訳 ----------------
+
+    def _on_tag_table_item_changed(self, item):
+        """「訳」のセルを手で直した: JSON辞書に保存し、ほかの画面にも辞書の変更として知らせる。"""
+        if item.column() != 1:
+            return
+        saved = save_translation(self, item.data(TRANSLATION_ROLE), item.text())
+        # 編集を確定した直後に表を作り直さないよう、イベントループに戻ってから更新する
+        QTimer.singleShot(0, self.dictionary_saved.emit if saved else self.refresh_views)
+
+    def _translate_with_google(self):
+        tags = [s.tag for s in self.cleaner.get_summaries()]
+        if translate_missing_with_google(self, tags):
+            self.refresh_views()
 
     def set_suggester(self, suggester):
         self.txt_add_tag.set_suggester(suggester)
@@ -268,6 +296,8 @@ class TagCheckView(QWidget):
         self.table_tags.setRowCount(len(summaries))
 
         current_row = -1
+        translations = dictionary_translations()
+        read_only = Qt.ItemIsEnabled | Qt.ItemIsSelectable
         for row, s in enumerate(summaries):
             item_tag = QTableWidgetItem(s.tag)
             item_tag.setData(Qt.UserRole, s.tag)
@@ -284,16 +314,17 @@ class TagCheckView(QWidget):
             item_status = QTableWidgetItem(s.status_display)
             item_status.setTextAlignment(Qt.AlignCenter)
 
-            self.table_tags.setItem(row, 0, item_tag)
-            self.table_tags.setItem(row, 1, item_total)
-            self.table_tags.setItem(row, 2, item_checked)
-            self.table_tags.setItem(row, 3, item_unchecked)
-            self.table_tags.setItem(row, 4, item_status)
+            for column, item in enumerate((item_tag, translation_item(s.tag, translations), item_total,
+                                           item_checked, item_unchecked, item_status)):
+                if column != 1:
+                    item.setFlags(read_only)
+                self.table_tags.setItem(row, column, item)
 
             if s.tag == self.current_tag:
                 current_row = row
 
         self.table_tags.blockSignals(False)
+        update_google_button(self.btn_google_translate)
 
         if current_row >= 0:
             self.table_tags.selectRow(current_row)

@@ -1,0 +1,288 @@
+"""タグの訳（日本語）を引く・保存する・Google翻訳で補う。
+
+訳は次の順に探す（先に見つかったものを使う）:
+
+1. JSON辞書の ``translations``（{正規化したタグ: 訳}）。手で書いた訳。保存先はここだけ。
+2. Danbooru タグ CSV（オートコンプリート辞書）の2列目。
+3. Google翻訳の結果（キャッシュファイル）。辞書には書かない。良い訳は手で辞書に登録する。
+
+Google翻訳（Cloud Translation API v2）は、設定でオンにして APIキーを登録した人だけが使う。
+送る前に今月の使用文字数を数え、無料枠（既定 50万文字/月）の 80% 以上でアラートを出せるようにする。
+数えるのはこのアプリが送った分だけ（同じ請求先アカウントのほかの利用は含まない）。
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from typing import Callable, Dict, Iterable, List, Optional, Tuple
+
+from .dictionary_io import backup_dictionary_file, save_dictionary_atomic
+from .tag_dictionary import load_tag_dictionary, normalize_tag
+
+SOURCE_DICTIONARY = "dictionary"
+SOURCE_CSV = "csv"
+SOURCE_GOOGLE = "google"
+
+TRANSLATIONS_KEY = "translations"
+CONFIG_KEY = "google_translate"
+STORE_FILE_NAME = "google_translate.json"
+KEYRING_PROVIDER = "google_translate"
+API_URL = "https://translation.googleapis.com/language/translate/v2"
+DEFAULT_FREE_CHARS = 500_000   # Cloud Translation の無料枠（1か月あたりの文字数）
+DEFAULT_ALERT_PERCENT = 80
+MAX_TEXTS_PER_REQUEST = 100    # API は1回で128件まで。余裕を持たせる
+
+
+class TranslationError(Exception):
+    """Google翻訳の呼び出しに失敗した（メッセージはそのまま画面に出す）。"""
+
+
+# ---------------------------------------------------------------- 設定
+@dataclass
+class GoogleTranslateSettings:
+    enabled: bool = False
+    free_chars: int = DEFAULT_FREE_CHARS
+    alert_percent: int = DEFAULT_ALERT_PERCENT
+
+    @classmethod
+    def from_config(cls, config: dict) -> "GoogleTranslateSettings":
+        data = config.get(CONFIG_KEY) or {}
+        settings = cls()
+        settings.enabled = bool(data.get("enabled", False))
+        try:
+            settings.free_chars = max(1, int(data.get("free_chars", DEFAULT_FREE_CHARS)))
+            settings.alert_percent = min(100, max(1, int(data.get("alert_percent", DEFAULT_ALERT_PERCENT))))
+        except (TypeError, ValueError):
+            pass
+        return settings
+
+    def to_config(self, config: dict) -> None:
+        config[CONFIG_KEY] = {"enabled": self.enabled, "free_chars": self.free_chars,
+                              "alert_percent": self.alert_percent}
+
+
+def get_google_api_key() -> str:
+    """資格情報マネージャー → 環境変数 GOOGLE_TRANSLATE_API_KEY の順に探す。"""
+    from .ai_assist.settings import get_api_key
+    return get_api_key(KEYRING_PROVIDER)
+
+
+def set_google_api_key(key: str) -> None:
+    from .ai_assist.settings import set_api_key
+    set_api_key(KEYRING_PROVIDER, key)
+
+
+# ---------------------------------------------------------------- 使用量とキャッシュ
+def _month(today: Optional[date] = None) -> str:
+    return (today or date.today()).strftime("%Y-%m")
+
+
+class GoogleTranslateStore:
+    """Google翻訳の結果（キャッシュ）と、月ごとの送信文字数を1つのファイルに保存する。"""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.cache: Dict[str, str] = {}
+        self.usage: Dict[str, int] = {}
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            self.cache = {str(k): str(v) for k, v in (data.get("cache") or {}).items()}
+            self.usage = {str(k): int(v) for k, v in (data.get("usage") or {}).items()}
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+
+    def month_usage(self, today: Optional[date] = None) -> int:
+        return self.usage.get(_month(today), 0)
+
+    def add_usage(self, chars: int, today: Optional[date] = None) -> None:
+        month = _month(today)
+        self.usage[month] = self.usage.get(month, 0) + chars
+
+    def save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_name(f".{self.path.name}.{uuid.uuid4().hex[:8]}.tmp")
+        try:
+            tmp.write_text(json.dumps({"usage": self.usage, "cache": self.cache}, ensure_ascii=False, indent=1),
+                           encoding="utf-8")
+            os.replace(tmp, self.path)
+        except OSError:
+            tmp.unlink(missing_ok=True)
+            raise
+
+
+@dataclass
+class UsageStatus:
+    used: int
+    limit: int
+    alert_percent: int
+
+    @property
+    def percent(self) -> float:
+        return 100.0 * self.used / self.limit if self.limit else 0.0
+
+    @property
+    def alert(self) -> bool:
+        return self.percent >= self.alert_percent
+
+    def after(self, chars: int) -> "UsageStatus":
+        return UsageStatus(self.used + chars, self.limit, self.alert_percent)
+
+
+# ---------------------------------------------------------------- Google翻訳 API
+def google_translate(texts: List[str], api_key: str, *, source: str = "en", target: str = "ja",
+                     timeout: float = 20.0) -> List[str]:
+    """Cloud Translation API (v2) で texts を訳す。順番どおりの訳を返す。"""
+    body = json.dumps({"q": texts, "source": source, "target": target, "format": "text"}).encode("utf-8")
+    request = urllib.request.Request(
+        f"{API_URL}?key={urllib.parse.quote(api_key)}", data=body, method="POST",
+        headers={"Content-Type": "application/json; charset=utf-8"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        try:
+            message = json.loads(error.read().decode("utf-8")).get("error", {}).get("message", "")
+        except (ValueError, OSError, AttributeError):
+            message = ""
+        raise TranslationError(f"HTTP {error.code}: {message or error.reason}") from error
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        raise TranslationError(str(getattr(error, "reason", error))) from error
+    translations = data.get("data", {}).get("translations", [])
+    if len(translations) != len(texts):
+        raise TranslationError("応答の件数が送信した件数と一致しません")
+    return [html.unescape(str(item.get("translatedText", ""))) for item in translations]
+
+
+# ---------------------------------------------------------------- 訳の検索・保存
+class TagTranslator:
+    """タグ → (訳, 出どころ)。辞書の訳は ConfigManager から毎回読む（ファイルが変われば読み直される）。"""
+
+    def __init__(self, config_mgr, store: GoogleTranslateStore,
+                 translate_func: Callable[[List[str], str], List[str]] = google_translate):
+        self.config_mgr = config_mgr
+        self.store = store
+        self.translate_func = translate_func
+        self.csv_translations: Dict[str, str] = {}
+        self._backed_up: set = set()
+
+    # 出どころ
+    def set_csv_entries(self, entries: Iterable) -> None:
+        """TagSuggester.entries（tag, translation）から CSV の訳を作る。"""
+        self.csv_translations = {}
+        for entry in entries:
+            text = str(getattr(entry, "translation", "") or "").strip()
+            key = normalize_tag(getattr(entry, "tag", ""))
+            if key and text and key not in self.csv_translations:
+                self.csv_translations[key] = text
+
+    def dictionary_translations(self) -> Dict[str, str]:
+        if not self.config_mgr or not self.config_mgr.tag_dictionary_available:
+            return {}
+        data = self.config_mgr.load_tag_dictionary_data() or {}
+        raw = data.get(TRANSLATIONS_KEY) or {}
+        return {normalize_tag(k): str(v) for k, v in raw.items() if normalize_tag(k) and str(v).strip()} \
+            if isinstance(raw, dict) else {}
+
+    def lookup(self, tag: str, dictionary: Optional[Dict[str, str]] = None) -> Tuple[str, str]:
+        """(訳, 出どころ)。見つからなければ ("", "")。多数を引くときは dictionary を渡すと速い。"""
+        key = normalize_tag(tag)
+        if not key:
+            return "", ""
+        dictionary = self.dictionary_translations() if dictionary is None else dictionary
+        for source, table in ((SOURCE_DICTIONARY, dictionary), (SOURCE_CSV, self.csv_translations),
+                              (SOURCE_GOOGLE, self.store.cache)):
+            text = table.get(key, "")
+            if text:
+                return text, source
+        return "", ""
+
+    def untranslated(self, tags: Iterable[str]) -> List[str]:
+        """訳がないタグ（正規化したキー、重複なし、順序は保つ）。"""
+        dictionary = self.dictionary_translations()
+        result = []
+        for tag in tags:
+            key = normalize_tag(tag)
+            if key and key not in result and not self.lookup(key, dictionary)[0]:
+                result.append(key)
+        return result
+
+    # 辞書への保存（手入力）
+    def set_dictionary_translation(self, tag: str, text: str) -> None:
+        """JSON辞書の translations に訳を書く（空なら消す）。バックアップは起動中に1回だけ作る。"""
+        if not self.config_mgr or not self.config_mgr.tag_dictionary_available:
+            raise ValueError("JSON辞書が設定されていません")
+        path = Path(self.config_mgr.tag_dictionary_path)
+        dictionary = load_tag_dictionary(path)
+        apply_translations(dictionary, {tag: text})
+        if str(path) not in self._backed_up:
+            backup_dictionary_file(path)
+            self._backed_up.add(str(path))
+        save_dictionary_atomic(path, dictionary)
+
+    # Google翻訳
+    def usage_status(self) -> UsageStatus:
+        settings = GoogleTranslateSettings.from_config(self.config_mgr.config if self.config_mgr else {})
+        return UsageStatus(self.store.month_usage(), settings.free_chars, settings.alert_percent)
+
+    @staticmethod
+    def count_chars(keys: Iterable[str]) -> int:
+        return sum(len(key) for key in keys)
+
+    def translate_with_google(self, keys: List[str], api_key: str) -> int:
+        """keys（正規化したタグ）を Google翻訳で訳してキャッシュに入れる。訳した件数を返す。
+
+        送った文字数は、成功した分だけ今月の使用量に足す。
+        """
+        done = 0
+        try:
+            for start in range(0, len(keys), MAX_TEXTS_PER_REQUEST):
+                chunk = keys[start:start + MAX_TEXTS_PER_REQUEST]
+                results = self.translate_func(chunk, api_key)
+                self.store.add_usage(self.count_chars(chunk))
+                for key, text in zip(chunk, results):
+                    if text.strip():
+                        self.store.cache[key] = text.strip()
+                        done += 1
+        finally:
+            self.store.save()
+        return done
+
+
+def apply_translations(dictionary: dict, translations: Dict[str, str]) -> bool:
+    """辞書データの translations を更新する（空の訳は削除）。変わったら True。"""
+    table = dictionary.get(TRANSLATIONS_KEY)
+    if not isinstance(table, dict):
+        table = {}
+    changed = False
+    for tag, text in translations.items():
+        key = normalize_tag(tag)
+        text = str(text or "").strip()
+        if not key:
+            continue
+        if text and table.get(key) != text:
+            table[key] = text
+            changed = True
+        elif not text and key in table:
+            del table[key]
+            changed = True
+    if changed or TRANSLATIONS_KEY in dictionary:
+        dictionary[TRANSLATIONS_KEY] = dict(sorted(table.items()))
+    return changed
+
+
+__all__ = [
+    "API_URL", "DEFAULT_ALERT_PERCENT", "DEFAULT_FREE_CHARS", "GoogleTranslateSettings", "GoogleTranslateStore",
+    "SOURCE_CSV", "SOURCE_DICTIONARY", "SOURCE_GOOGLE", "STORE_FILE_NAME", "TRANSLATIONS_KEY", "TagTranslator",
+    "TranslationError", "UsageStatus", "apply_translations", "get_google_api_key", "google_translate",
+    "set_google_api_key",
+]

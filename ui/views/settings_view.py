@@ -10,6 +10,7 @@ from core.config_manager import ConfigManager
 from core.i18n import AUTO, available_languages, language_name, tr
 from ui.views.ai_assist_settings import AIAssistSettingsWidget
 from ui.views.sort_settings_view import TagSortSettingsWidget
+from ui.views.translation_settings import TranslationSettingsWidget
 from ui.widgets.tag_list_editor import TagListEditor
 
 
@@ -118,6 +119,15 @@ class SettingsView(QWidget):
         if self.ai_settings_tab:
             tabs.addTab(self.ai_settings_tab, tr("🤖 AIタグ補完"))
 
+        # 画面が低いときに入力欄や注意書きが潰れないよう、スクロールできるようにする
+        self.translation_settings_tab = TranslationSettingsWidget()
+        self.translation_settings_tab.setMinimumHeight(520)
+        translation_scroll = QScrollArea()
+        translation_scroll.setWidgetResizable(True)
+        translation_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        translation_scroll.setWidget(self.translation_settings_tab)
+        tabs.addTab(translation_scroll, tr("🌐 タグの訳"))
+
         main_layout.addWidget(tabs)
 
         editor_box = QGroupBox(tr("外部編集エディタ"))
@@ -166,6 +176,7 @@ class SettingsView(QWidget):
         if self.ai_settings_tab:
             self.ai_settings_tab.load(self.ai_service.settings)
         self.sort_settings_tab.load_data()
+        self.translation_settings_tab.load(self.config_mgr.config)
         self._check_duplicates()
 
     def _browse_external_editor(self):
@@ -260,6 +271,8 @@ class SettingsView(QWidget):
         if self.ai_settings_tab:
             self.ai_settings_tab.settings().to_config(self.config_mgr.config)
             key_error = self.ai_settings_tab.save_api_keys()
+        translation_key_error = self.translation_settings_tab.apply(self.config_mgr.config)
+        key_error = "\n".join(error for error in (key_error, translation_key_error) if error)
         self.config_mgr.save()
         self._check_duplicates()
 
