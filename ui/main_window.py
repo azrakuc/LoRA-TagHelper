@@ -135,6 +135,7 @@ class MainWindow(QMainWindow):
         self.settings_view.set_suggester(self.tag_suggester)
         self.settings_view.settings_saved.connect(self._on_settings_saved)
         self.settings_view.dictionary_updated.connect(self._on_settings_dictionary_updated)
+        self.settings_view.translation_settings_changed.connect(self.tag_check_view.update_translation_controls)
 
         # タブへの登録
         self.tabs.addTab(self.dataset_view, tr("📂 1. データセット選択"))

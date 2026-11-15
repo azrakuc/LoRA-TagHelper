@@ -8,7 +8,7 @@
 - Google翻訳: Cloud Translation API。APIキーと請求先アカウントの登録が必要。今月の文字数と無料枠を表示する。
 """
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
     QProgressBar, QPushButton, QSpinBox, QVBoxLayout, QWidget,
@@ -30,8 +30,12 @@ def _note(text: str) -> QLabel:
 
 
 class TranslationSettingsWidget(QWidget):
+    # 自動翻訳のオン/オフ・サービス・割合・無料枠を変えた（設定画面がすぐ保存する。APIキーは［設定を保存］で保存）
+    settings_changed = Signal()
+
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._loading = False
         layout = QVBoxLayout(self)
 
         about = QLabel(tr(
@@ -47,6 +51,7 @@ class TranslationSettingsWidget(QWidget):
         common_form = QFormLayout(common)
         self.enabled = QCheckBox(tr("自動翻訳を使う"))
         common_form.addRow(self.enabled)
+        common_form.addRow(_note(tr("この枠の設定は、変えるとすぐに保存されます（［💾 設定を保存］を押さなくても反映されます）。")))
         self.service = QComboBox()
         self.service.addItem(tr("AI（AIタグ補完の設定と APIキーを使う）"), SERVICE_AI)
         self.service.addItem(tr("Google翻訳（Cloud Translation API）"), SERVICE_GOOGLE)
@@ -115,15 +120,26 @@ class TranslationSettingsWidget(QWidget):
         self.service.currentIndexChanged.connect(self._on_service_changed)
         self.free_chars.valueChanged.connect(self.update_usage)
         self.alert_percent.valueChanged.connect(self.update_usage)
+        for signal in (self.enabled.toggled, self.service.currentIndexChanged, self.free_chars.valueChanged,
+                       self.alert_percent.valueChanged):
+            signal.connect(self._emit_changed)
+
+    def _emit_changed(self, *_args):
+        if not self._loading:
+            self.settings_changed.emit()
 
     # ---------------------------------------------------------------- 読み込み・保存
     def load(self, config: dict) -> None:
         settings = TranslationSettings.from_config(config)
-        self.enabled.setChecked(settings.enabled)
-        self.service.setCurrentIndex(max(0, self.service.findData(settings.service)))
-        self.free_chars.setValue(settings.free_chars)
-        self.alert_percent.setValue(settings.alert_percent)
-        self.api_key.setText(get_google_api_key())
+        self._loading = True  # 読み込みでは「変えた」として保存しない
+        try:
+            self.enabled.setChecked(settings.enabled)
+            self.service.setCurrentIndex(max(0, self.service.findData(settings.service)))
+            self.free_chars.setValue(settings.free_chars)
+            self.alert_percent.setValue(settings.alert_percent)
+            self.api_key.setText(get_google_api_key())
+        finally:
+            self._loading = False
         self._on_service_changed()
 
     def settings(self) -> TranslationSettings:
@@ -206,6 +222,14 @@ class TranslationSettingsWidget(QWidget):
             self.update_usage()
         QMessageBox.information(self, tr("接続テスト"),
                                 tr("接続できました（smile → {result}）。", result=translator.store.cache.get("smile", "")))
+        self._offer_to_enable()
+
+    def _offer_to_enable(self):
+        """接続を確かめても自動翻訳がオフのままだとボタンが押せないので、有効にするか聞く。"""
+        if self.enabled.isChecked():
+            return
+        if QMessageBox.question(self, tr("自動翻訳"), tr("自動翻訳はまだオフです。有効にしますか？")) == QMessageBox.Yes:
+            self.enabled.setChecked(True)  # すぐに保存される
 
     def _test_google(self):
         """入力中のキーで「hello」を1件だけ訳してみる（5文字。成功したら使用量に足す）。"""
@@ -230,6 +254,7 @@ class TranslationSettingsWidget(QWidget):
             translator.store.save()
         self.update_usage()
         QMessageBox.information(self, tr("接続テスト"), tr("接続できました（hello → {result}）。", result=result[0] if result else ""))
+        self._offer_to_enable()
 
 
 __all__ = ["TranslationSettingsWidget"]
