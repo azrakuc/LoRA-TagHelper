@@ -136,7 +136,7 @@ def main(argv=None) -> int:
 
     LOCALES_DIR.mkdir(exist_ok=True)
     for lang in stale:
-        (LOCALES_DIR / f"{lang}.json").write_text(contents[lang], encoding="utf-8")
+        (LOCALES_DIR / f"{lang}.json").write_text(contents[lang], encoding="utf-8", newline="\n")  # Windows でも改行は LF
         print(f"{lang}.json を更新しました")
     print(f"元の文: {len(messages)} 件")
     for line in issues:

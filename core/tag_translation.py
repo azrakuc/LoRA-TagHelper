@@ -2,9 +2,11 @@
 
 訳は次の順に探す（先に見つかったものを使う）:
 
-1. JSON辞書の ``translations``（{正規化したタグ: 訳}）。手で書いた訳。保存先はここだけ。
+1. JSON辞書の ``translations``（{正規化したタグ: 訳}）。手で書いた・確かめた訳。
 2. Danbooru タグ CSV（オートコンプリート辞書）の2列目。
-3. 自動翻訳の結果（キャッシュファイル）。辞書には書かない。良い訳は手で辞書に登録する。
+3. JSON辞書の ``machine_translations``。自動翻訳の訳。訳したらすぐ辞書に書く（手で登録しなくても残る）。
+   画面では色を変えて出し、手で直すと 1 へ移る（自動翻訳の印が消える）。
+4. 自動翻訳のキャッシュファイル。JSON辞書がないときの置き場所。辞書を設定したら 3 へ写す。
 
 自動翻訳は、設定でオンにした人だけが使う（最初はオフ）。翻訳サービスは2つから選ぶ:
 
@@ -26,7 +28,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from dataclasses import dataclass
+import logging
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
@@ -34,6 +37,8 @@ from typing import Callable, Dict, Iterable, List, Optional, Tuple
 from .dictionary_io import backup_dictionary_file, save_dictionary_atomic
 from .i18n import tr
 from .tag_dictionary import load_tag_dictionary, normalize_tag
+
+logger = logging.getLogger(__name__)
 
 SOURCE_DICTIONARY = "dictionary"
 SOURCE_CSV = "csv"
@@ -44,6 +49,7 @@ SERVICE_GOOGLE = "google"
 SERVICES = (SERVICE_AI, SERVICE_GOOGLE)
 
 TRANSLATIONS_KEY = "translations"
+MACHINE_TRANSLATIONS_KEY = "machine_translations"
 CONFIG_KEY = "tag_translation"
 LEGACY_CONFIG_KEY = "google_translate"  # 開発中の版の設定（Google翻訳のみ）
 STORE_FILE_NAME = "tag_translation_cache.json"
@@ -261,22 +267,20 @@ class TagTranslator:
             if key and text and key not in self.csv_translations:
                 self.csv_translations[key] = text
 
-    def dictionary_translations(self) -> Dict[str, str]:
+    def dictionary_translations(self) -> "DictionaryTranslations":
+        """設定中の JSON辞書の訳（手で書いた訳と自動翻訳の訳）。辞書がなければ空。"""
         if not self.config_mgr or not self.config_mgr.tag_dictionary_available:
-            return {}
-        data = self.config_mgr.load_tag_dictionary_data() or {}
-        raw = data.get(TRANSLATIONS_KEY) or {}
-        return {normalize_tag(k): str(v) for k, v in raw.items() if normalize_tag(k) and str(v).strip()} \
-            if isinstance(raw, dict) else {}
+            return DictionaryTranslations()
+        return DictionaryTranslations.from_dictionary(self.config_mgr.load_tag_dictionary_data())
 
-    def lookup(self, tag: str, dictionary: Optional[Dict[str, str]] = None) -> Tuple[str, str]:
-        """(訳, 出どころ)。見つからなければ ("", "")。多数を引くときは dictionary を渡すと速い。"""
+    def lookup(self, tag: str, tables: Optional["DictionaryTranslations"] = None) -> Tuple[str, str]:
+        """(訳, 出どころ)。見つからなければ ("", "")。多数を引くときは tables を渡すと速い。"""
         key = normalize_tag(tag)
         if not key:
             return "", ""
-        dictionary = self.dictionary_translations() if dictionary is None else dictionary
-        for source, table in ((SOURCE_DICTIONARY, dictionary), (SOURCE_CSV, self.csv_translations),
-                              (SOURCE_MACHINE, self.store.cache)):
+        tables = self.dictionary_translations() if tables is None else tables
+        for source, table in ((SOURCE_DICTIONARY, tables.manual), (SOURCE_CSV, self.csv_translations),
+                              (SOURCE_MACHINE, tables.machine), (SOURCE_MACHINE, self.store.cache)):
             text = table.get(key, "")
             if text:
                 return text, source
@@ -284,26 +288,66 @@ class TagTranslator:
 
     def untranslated(self, tags: Iterable[str]) -> List[str]:
         """訳がないタグ（正規化したキー、重複なし、順序は保つ）。"""
-        dictionary = self.dictionary_translations()
+        tables = self.dictionary_translations()
         result = []
         for tag in tags:
             key = normalize_tag(tag)
-            if key and key not in result and not self.lookup(key, dictionary)[0]:
+            if key and key not in result and not self.lookup(key, tables)[0]:
                 result.append(key)
         return result
 
-    # 辞書への保存（手入力）
-    def set_dictionary_translation(self, tag: str, text: str) -> None:
-        """JSON辞書の translations に訳を書く（空なら消す）。バックアップは起動中に1回だけ作る。"""
-        if not self.config_mgr or not self.config_mgr.tag_dictionary_available:
-            raise ValueError(tr("JSON辞書が設定されていません"))
+    # 辞書への保存
+    def _write_dictionary(self, update: Callable[[dict], bool]) -> bool:
+        """設定中の JSON辞書を読み、update で書き換えて保存する。変わらなければ書かない。
+
+        バックアップは辞書ファイルごとに起動中1回だけ作る。変わって保存したら True。
+        """
         path = Path(self.config_mgr.tag_dictionary_path)
         dictionary = load_tag_dictionary(path)
-        apply_translations(dictionary, {tag: text})
+        if not update(dictionary):
+            return False
         if str(path) not in self._backed_up:
             backup_dictionary_file(path)
             self._backed_up.add(str(path))
         save_dictionary_atomic(path, dictionary)
+        return True
+
+    def set_dictionary_translation(self, tag: str, text: str) -> None:
+        """手で直した訳を JSON辞書の translations に書く（自動翻訳の訳は消える）。
+
+        空にしたときは、手の訳も自動翻訳の訳（辞書とキャッシュ）も消して「訳なし」に戻す。
+        """
+        if not self.config_mgr or not self.config_mgr.tag_dictionary_available:
+            raise ValueError(tr("JSON辞書が設定されていません"))
+        self._write_dictionary(lambda dictionary: apply_translations(dictionary, {tag: text}))
+        if not str(text or "").strip():
+            self.forget_cached([tag])
+
+    def forget_cached(self, tags: Iterable[str]) -> None:
+        """キャッシュから自動翻訳の訳を消す（訳を空にしたタグが、キャッシュから戻ってこないように）。"""
+        removed = [key for key in map(normalize_tag, tags) if self.store.cache.pop(key, None) is not None]
+        if removed:
+            self.store.save()
+
+    def save_machine_translations(self) -> int:
+        """キャッシュにある自動翻訳の訳を、設定中の JSON辞書の machine_translations に写す。
+
+        手で書いた訳があるタグと、すでに同じ訳が入っているタグは書かない。辞書がない・書けないときは
+        何もしない（訳はキャッシュに残り、次の機会に写す）。写した件数を返す。
+        """
+        if not self.store.cache or not self.config_mgr or not self.config_mgr.tag_dictionary_available:
+            return 0
+        added = []
+
+        def update(dictionary):
+            added[:] = add_machine_translations(dictionary, self.store.cache)
+            return bool(added)
+        try:
+            self._write_dictionary(update)
+        except (OSError, ValueError) as error:
+            logger.warning("自動翻訳の訳を JSON辞書に保存できませんでした: %s", error)
+            return 0
+        return len(added)
 
     # Google翻訳
     def google_usage_status(self) -> UsageStatus:
@@ -334,6 +378,7 @@ class TagTranslator:
                         done += 1
         finally:
             self.store.save()
+            self.save_machine_translations()
         return done
 
     # AI
@@ -378,15 +423,42 @@ class TagTranslator:
                     progress(min(start + AI_BATCH_SIZE, len(keys)), len(keys))
         finally:
             self.store.save()
+            self.save_machine_translations()
         return done
 
 
+@dataclass
+class DictionaryTranslations:
+    """JSON辞書の訳（キーは正規化したタグ）。manual は手で書いた訳、machine は自動翻訳の訳。"""
+    manual: Dict[str, str] = field(default_factory=dict)
+    machine: Dict[str, str] = field(default_factory=dict)
+
+    @classmethod
+    def from_dictionary(cls, dictionary: Optional[dict]) -> "DictionaryTranslations":
+        dictionary = dictionary or {}
+        return cls(_read_table(dictionary, TRANSLATIONS_KEY), _read_table(dictionary, MACHINE_TRANSLATIONS_KEY))
+
+
+def _read_table(dictionary: dict, name: str) -> Dict[str, str]:
+    raw = dictionary.get(name)
+    if not isinstance(raw, dict):
+        return {}
+    return {normalize_tag(k): str(v).strip() for k, v in raw.items() if normalize_tag(k) and str(v or "").strip()}
+
+
+def _table(dictionary: dict, name: str) -> dict:
+    table = dictionary.get(name)
+    return dict(table) if isinstance(table, dict) else {}
+
+
 def apply_translations(dictionary: dict, translations: Dict[str, str]) -> bool:
-    """辞書データの translations を更新する（空の訳は削除）。変わったら True。"""
-    table = dictionary.get(TRANSLATIONS_KEY)
-    if not isinstance(table, dict):
-        table = {}
-    changed = False
+    """手で直した訳で辞書データの translations を更新する（空の訳は削除）。変わったら True。
+
+    手で直したタグは、自動翻訳の訳（machine_translations）からは消す（確かめた訳になったため）。
+    """
+    table = _table(dictionary, TRANSLATIONS_KEY)
+    machine = _table(dictionary, MACHINE_TRANSLATIONS_KEY)
+    changed = machine_changed = False
     for tag, text in translations.items():
         key = normalize_tag(tag)
         text = str(text or "").strip()
@@ -398,13 +470,37 @@ def apply_translations(dictionary: dict, translations: Dict[str, str]) -> bool:
         elif not text and key in table:
             del table[key]
             changed = True
+        if machine.pop(key, None) is not None:
+            machine_changed = True
     if changed or TRANSLATIONS_KEY in dictionary:
         dictionary[TRANSLATIONS_KEY] = dict(sorted(table.items()))
-    return changed
+    if machine_changed:
+        dictionary[MACHINE_TRANSLATIONS_KEY] = dict(sorted(machine.items()))
+    return changed or machine_changed
+
+
+def add_machine_translations(dictionary: dict, translations: Dict[str, str]) -> List[str]:
+    """自動翻訳の訳を辞書データの machine_translations に入れる。入れたタグ（正規化したキー）を返す。
+
+    手で書いた訳があるタグは入れない（手の訳を優先する）。空の訳も入れない。
+    """
+    manual = _read_table(dictionary, TRANSLATIONS_KEY)
+    machine = _table(dictionary, MACHINE_TRANSLATIONS_KEY)
+    added = []
+    for tag, text in translations.items():
+        key = normalize_tag(tag)
+        text = str(text or "").strip()
+        if key and text and key not in manual and machine.get(key) != text:
+            machine[key] = text
+            added.append(key)
+    if added:
+        dictionary[MACHINE_TRANSLATIONS_KEY] = dict(sorted(machine.items()))
+    return added
 
 
 __all__ = [
-    "AI_BATCH_SIZE", "AI_SYSTEM_PROMPT", "AI_TRANSLATION_SCHEMA", "API_URL", "DEFAULT_ALERT_PERCENT",
+    "AI_BATCH_SIZE", "AI_SYSTEM_PROMPT", "AI_TRANSLATION_SCHEMA", "API_URL", "DEFAULT_ALERT_PERCENT", "DictionaryTranslations",
+    "MACHINE_TRANSLATIONS_KEY", "add_machine_translations",
     "DEFAULT_FREE_CHARS", "SERVICES", "SERVICE_AI", "SERVICE_GOOGLE", "SOURCE_CSV", "SOURCE_DICTIONARY",
     "SOURCE_MACHINE", "STORE_FILE_NAME", "TRANSLATIONS_KEY", "TagTranslator", "TranslationError",
     "TranslationSettings", "TranslationStore", "UsageStatus", "ai_usage_status", "apply_translations",

@@ -11,7 +11,7 @@ from core.tag_dictionary import build_empty_dictionary_template
 from core.tag_suggester import TagSuggestion
 from core.tag_translation import (
     SOURCE_CSV, SOURCE_DICTIONARY, SOURCE_MACHINE, TranslationSettings, TranslationStore,
-    TagTranslator, TranslationError, apply_translations, google_translate,
+    TagTranslator, TranslationError, add_machine_translations, apply_translations, google_translate,
 )
 from tests.helpers import TempDirTestCase
 
@@ -82,6 +82,72 @@ class DictionaryWriteTest(TranslatorTestBase):
         incoming["translations"] = {"a": "取り込み", "c": "C"}
         merged = merge_tag_dictionaries(existing, incoming)
         self.assertEqual(merged["translations"], {"a": "既存", "b": "B", "c": "C"})
+
+
+class MachineTranslationsInDictionaryTest(TranslatorTestBase):
+    """自動翻訳の訳は JSON辞書の machine_translations に自動で保存し、キャッシュを消しても残る。"""
+
+    def read_dictionary(self):
+        return json.loads(self.dictionary_path.read_text(encoding="utf-8"))
+
+    def test_translations_are_saved_to_dictionary_and_survive_losing_the_cache(self):
+        self.translator.translate_with_google(["zxzx", "blush"], "KEY")
+        self.assertEqual(self.read_dictionary()["machine_translations"], {"blush": "訳:blush", "zxzx": "訳:zxzx"})
+        self.assertEqual(self.read_dictionary()["translations"], {"long hair": "ロングヘア（辞書）"})  # 手の訳とは別
+        (self.tmp / "google_translate.json").unlink()  # キャッシュファイルが消えても
+        fresh = TagTranslator(self.config, TranslationStore(self.tmp / "google_translate.json"))
+        self.assertEqual(fresh.lookup("zxzx"), ("訳:zxzx", SOURCE_MACHINE))
+        self.assertEqual(fresh.untranslated(["zxzx", "blush", "new"]), ["new"])  # 再送しない
+
+    def test_ai_translations_are_saved_too(self):
+        provider = FakeProvider()
+        self.translator.translate_with_ai(["tag1"], provider)
+        self.assertEqual(self.read_dictionary()["machine_translations"], {"tag1": "AI:tag1"})
+
+    def test_lookup_order_manual_csv_machine_cache(self):
+        dictionary = self.read_dictionary()
+        dictionary["machine_translations"] = {"long hair": "機械", "smile": "機械", "a": "辞書の機械訳"}
+        self.dictionary_path.write_text(json.dumps(dictionary, ensure_ascii=False), encoding="utf-8")
+        self.store.cache.update({"a": "キャッシュ", "b": "キャッシュ"})
+        self.assertEqual(self.translator.lookup("long hair"), ("ロングヘア（辞書）", SOURCE_DICTIONARY))
+        self.assertEqual(self.translator.lookup("smile"), ("笑顔", SOURCE_CSV))
+        self.assertEqual(self.translator.lookup("a"), ("辞書の機械訳", SOURCE_MACHINE))
+        self.assertEqual(self.translator.lookup("b"), ("キャッシュ", SOURCE_MACHINE))
+
+    def test_existing_cache_is_copied_but_not_over_manual_translations(self):
+        self.store.cache.update({"long hair": "機械（使わない）", "old": "前の訳"})
+        self.assertEqual(self.translator.save_machine_translations(), 1)
+        self.assertEqual(self.read_dictionary()["machine_translations"], {"old": "前の訳"})
+        self.assertEqual(self.translator.save_machine_translations(), 0)  # 2回目は書かない
+        self.config.tag_dictionary_path = ""
+        self.assertEqual(self.translator.save_machine_translations(), 0)  # 辞書がなければ何もしない
+
+    def test_hand_edit_moves_out_of_machine_and_clearing_forgets_it(self):
+        self.translator.translate_with_google(["zxzx", "blush"], "KEY")
+        self.translator.set_dictionary_translation("zxzx", "確かめた訳")
+        data = self.read_dictionary()
+        self.assertEqual(data["translations"]["zxzx"], "確かめた訳")
+        self.assertEqual(data["machine_translations"], {"blush": "訳:blush"})
+        self.assertEqual(self.translator.lookup("zxzx"), ("確かめた訳", SOURCE_DICTIONARY))
+        self.translator.set_dictionary_translation("blush", "")  # 空にすると自動翻訳の訳も消える
+        self.assertEqual(self.read_dictionary()["machine_translations"], {})
+        self.assertEqual(self.translator.lookup("blush"), ("", ""))  # キャッシュからも戻らない
+        self.assertNotIn("blush", TranslationStore(self.tmp / "google_translate.json").cache)
+
+    def test_add_machine_translations(self):
+        dictionary = {"translations": {"a": "手"}}
+        self.assertEqual(add_machine_translations(dictionary, {"A": "機械", "B_C": "訳", "d": " "}), ["b c"])
+        self.assertEqual(dictionary["machine_translations"], {"b c": "訳"})
+        self.assertEqual(add_machine_translations(dictionary, {"b c": "訳"}), [])
+
+    def test_merge_combines_machine_translations_and_drops_hand_edited(self):
+        existing = build_empty_dictionary_template()
+        existing["translations"] = {"a": "手"}
+        existing["machine_translations"] = {"b": "既存の機械訳"}
+        incoming = build_empty_dictionary_template()
+        incoming["machine_translations"] = {"a": "機械", "b": "取り込み", "c": "C"}
+        merged = merge_tag_dictionaries(existing, incoming)
+        self.assertEqual(merged["machine_translations"], {"b": "既存の機械訳", "c": "C"})
 
 
 class GoogleTest(TranslatorTestBase):

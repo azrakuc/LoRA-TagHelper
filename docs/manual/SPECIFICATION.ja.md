@@ -333,9 +333,9 @@ CSV がない場合は、組み込みの基本タグだけを候補にします�
 
 タブ2の表（要チェックタグ・不要タグ削除）と辞書エディタに「訳」の列を出します（`core/tag_translation.py`、`ui/widgets/translation_ui.py`）。
 
-- **探す順:** JSON辞書の `translations`（`{正規化したタグ: 訳}`）→ Danbooru タグ CSV の2列目 → 自動翻訳のキャッシュ。キーは [5章](#5-タグの扱い解析一致判定表記) の正規化で比べます。
-- **保存:** 手で直した訳だけを JSON辞書の `translations` に書きます（空なら削除）。表のセルからの保存は、起動中に1回だけ辞書のバックアップを作ります。辞書エディタは分類と一緒に保存します。辞書の統合では両方の訳を合わせ、同じタグは既存の訳を優先します。
-- **自動翻訳:** 設定は `config.json` の `tag_translation`（`enabled`・`service`・`free_chars`・`alert_percent`。既定はオフ・`ai`・500,000 文字・80%）。結果は `tag_translation_cache.json`（設定ファイルと同じ場所、Git 管理外）に保存し、同じタグは再送しません。
+- **探す順:** JSON辞書の `translations`（`{正規化したタグ: 訳}`）→ Danbooru タグ CSV の2列目 → JSON辞書の `machine_translations`（自動翻訳の訳）→ 自動翻訳のキャッシュ。自動翻訳の訳（後ろの2つ）は琥珀色（`#fbbf24`）の斜体で表示します。キーは [5章](#5-タグの扱い解析一致判定表記) の正規化で比べます。
+- **保存:** 手で直した訳は JSON辞書の `translations` に書き、そのタグを `machine_translations` から外します（空なら両方とキャッシュから削除）。自動翻訳の訳は、訳した直後に `machine_translations` に書きます（手の訳があるタグは書かない）。起動時と設定の保存時にも、キャッシュにだけある訳を写します。辞書への書き込みは、起動中に1回だけ辞書のバックアップを作ります。辞書エディタは分類と一緒に保存し、開いている間にファイルへ書かれた自動翻訳の訳は消しません。辞書の統合では `translations` と `machine_translations` をそれぞれ合わせ（同じタグは既存の訳を優先）、手の訳があるタグは `machine_translations` から外します。
+- **自動翻訳:** 設定は `config.json` の `tag_translation`（`enabled`・`service`・`free_chars`・`alert_percent`。既定はオフ・`ai`・500,000 文字・80%）。結果は `tag_translation_cache.json`（設定ファイルと同じ場所、Git 管理外）と JSON辞書の `machine_translations` に保存し、同じタグは再送しません。
   - `ai`: AIタグ補完の `create_provider()` で作った接続に、訳のないタグを30件ずつ送り、`{"t": [[tag, 訳], ...]}` の JSON で受け取ります（Gemini には応答のスキーマを渡す。`LLMProvider.generate(schema=...)`）。送る前に `UsageTracker.check()`、送った後に `record()` を呼び、AIタグ補完と同じ記録（`ai_usage.json`）に数えます。上限は AIタグ補完の `rpd_limit` で、別スレッドで実行して進み具合を表示します。
   - `google`: Cloud Translation API v2 に100件ずつ送ります。月ごとの送信文字数を同じキャッシュファイルに記録します。APIキーは資格情報マネージャー（`google_translate`）か環境変数 `GOOGLE_TRANSLATE_API_KEY`。
   - 送る前に件数と使用量を確認し、上限を超える場合は警告して［いいえ］を既定にします。送った後、使用量がアラートの割合以上ならアラートを出します。使用量はこのアプリから送った分だけを数えます。
