@@ -188,6 +188,43 @@ class TagCheckTableTest(TranslationUITestBase):
         self.assertEqual(remove_rows.get("zxzx"), "作業メモ")
 
 
+class NewDatasetTest(TranslationUITestBase):
+    def test_tab2_shows_the_new_dataset_after_loading(self):
+        """別のデータを読み込んでタブ2を開くと、右側（画像・編集欄）も新しいデータになる。"""
+        from core.dataset import DatasetModel
+        from core.tag_cleaner import TagCleaner
+        from core.undo_stack import UndoStack
+        from ui.dataset_events import Change, DatasetChange
+        from ui.views.tag_check_view import TagCheckView
+
+        def make(name, captions):
+            folder = self.tmp / name
+            folder.mkdir()
+            for stem, caption in captions.items():
+                (folder / f"{stem}.png").write_bytes(DUMMY_IMAGE_BYTES)
+                (folder / f"{stem}.txt").write_text(caption, encoding="utf-8")
+            return folder
+
+        old, new = make("old", {"old1": "hat, a"}), make("new", {"new1": "hat, b", "new2": "hat, c"})
+        dataset = DatasetModel(str(old))
+        cleaner = TagCleaner(dataset)
+        cleaner.update_summaries(["hat"])
+        view = TagCheckView(dataset, cleaner, UndoStack(), mock.Mock(), config_mgr=self.config)
+        view.refresh_views()
+        view._on_image_selected(dataset.items[0])
+        view.remove_tab._targets = ["a"]
+        self.assertEqual([c.item.filename for c in view.thumb_grid.cards], ["old1.png"])
+
+        dataset.load(str(new))  # 同じタグ hat が同じ1行目に来る
+        cleaner.update_summaries(["hat"])
+        view.apply_dataset_change(DatasetChange(Change.LOADED | Change.TAGS))
+        self.assertEqual([c.item.filename for c in view.thumb_grid.cards], ["new1.png", "new2.png"])
+        # 編集対象も新しいデータの画像（タグを選ぶと先頭の画像が選ばれる。前のデータの画像は残らない）
+        self.assertEqual(view.current_item.filename, "new1.png")
+        self.assertEqual(view.txt_item_caption.toPlainText(), "hat, b")
+        self.assertEqual(view.remove_tab._targets, [])
+
+
 class DictionaryEditorTest(TranslationUITestBase):
     def test_edit_and_auto_fill_then_save(self):
         from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog

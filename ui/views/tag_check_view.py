@@ -17,6 +17,7 @@ from core.history_manager import HistoryManager
 from ui.widgets.thumbnail_grid import ThumbnailGrid
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from ui.views.image_detail_view import ImageDetailDialog
+from ui.dataset_events import Change
 from ui.views.tag_check_remove import RemoveTagsTab
 from ui.widgets.translation_ui import (
     TRANSLATION_ROLE, dictionary_translations, make_translate_button, save_translation,
@@ -285,7 +286,22 @@ class TagCheckView(QWidget):
         """データセットの変更を表示に反映する（ui.dataset_events から呼ばれる）。"""
         if change.only_tags_from(self):
             return  # 自分の操作は、その場で表示を更新済み
+        if change.has(Change.LOADED):
+            self._reset_for_new_dataset()
         self.refresh_views()
+
+    def _reset_for_new_dataset(self):
+        """別のデータセットを読み込んだ: 前のデータの選択・編集中の画像・削除対象を残さない。"""
+        self.current_tag = None
+        self.current_item = None
+        self._caption_edit_session = object()
+        self.table_tags.clearSelection()
+        self.thumb_grid.clear()
+        self.lbl_edit_file.setText(tr("画像を選択してください"))
+        self.txt_item_caption.blockSignals(True)
+        self.txt_item_caption.clear()
+        self.txt_item_caption.blockSignals(False)
+        self.remove_tab.reset()
 
     def refresh_views(self):
         """タグテーブルとグリッドの表示を最新データに更新"""
@@ -326,10 +342,11 @@ class TagCheckView(QWidget):
         self.table_tags.blockSignals(False)
         update_translate_button(self.btn_auto_translate)
 
-        if current_row >= 0:
-            self.table_tags.selectRow(current_row)
-        elif summaries:
-            self.table_tags.selectRow(0)
+        if current_row >= 0 or summaries:
+            # 同じ行が選ばれたままだと選択の変更が通知されず、右側が前のデータのまま残るので、
+            # 選んだ行に合わせて必ず表示し直す
+            self.table_tags.selectRow(current_row if current_row >= 0 else 0)
+            self._on_tag_selected()
         else:
             self.thumb_grid.clear()
             self.lbl_selected_tag_info.setText(tr("要チェックタグはありません"))
