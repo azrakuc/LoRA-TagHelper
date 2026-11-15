@@ -245,7 +245,7 @@ class RemoveTagsTab(QWidget):
         self._update_targets_view()
 
     def _auto_translate(self):
-        """表示中のタグのうち、訳のないものを Google翻訳で訳す。"""
+        """表示中のタグのうち、訳のないものを自動翻訳で訳す。"""
         if translate_missing(self, [usage.key for usage in self._visible_usages()]):
             self._populate_table()
 

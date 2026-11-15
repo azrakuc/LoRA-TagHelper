@@ -269,7 +269,7 @@ class DatasetView(QWidget):
             )
 
     def _update_load_progress(self, phase: str, current: int, total: int):
-        self.loading_progress_label.setText(phase)
+        self.loading_progress_label.setText(tr(phase))
         if total > 0:
             self.loading_progress_bar.setRange(0, total)
             self.loading_progress_bar.setValue(current)

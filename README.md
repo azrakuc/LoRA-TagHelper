@@ -13,6 +13,7 @@ A desktop tool for organizing and cleaning up the tags in the captions (`.txt`) 
 - **Tag copy:** Pick tags such as outfit tags from one image and add them to other images at once.
 - **Dataset-wide review:** Compare tags between images and find spelling variants, contradictions and tags that are not in the dictionary.
 - **🤖 AI tag completion:** From a sentence such as "studying in a classroom", AI suggests missing Danbooru tags. Supports Gemini and OpenAI-compatible APIs (including local LLMs).
+- **Japanese or English UI:** Choose the display language on the settings tab (it follows the OS language by default).
 - **Safe saving:** Files do not change until you press Save. A backup is made automatically before saving, so you can always restore the originals. `Ctrl+Z` undoes changes.
 
 Information is sent outside your computer only when you use AI tag completion, or automatic tag translation if you set it up.
@@ -55,6 +56,7 @@ LoRA 学習用画像のキャプション（`.txt`）に書かれたタグを、
 - **タグのコピー:** 1枚の画像から衣装などのタグを選び、ほかの画像へまとめて追加します。
 - **全体の見直し:** 画像同士のタグを比べたり、表記ゆれ・矛盾・辞書にないタグを洗い出したりできます。
 - **🤖 AIタグ補完:** 「教室で勉強している」のような文章から、足りない Danbooru タグを AI が提案します。Gemini と OpenAI 互換 API（ローカル LLM を含む）に対応しています。
+- **日本語・英語の表示:** 設定画面で表示言語を選べます（初期設定は OS の言語に合わせます）。
 - **安全な保存:** 保存ボタンを押すまでファイルは変わりません。保存の前に自動でバックアップを作り、いつでも元に戻せます。`Ctrl+Z` で取り消しもできます。
 
 外部に情報を送るのは、AIタグ補完と、設定した場合のタグの自動翻訳を使ったときだけです。

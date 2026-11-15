@@ -11,6 +11,7 @@ from .default_tag_dict import (
 from .dataset import DatasetModel
 # 正規化はアプリ全体で tag_dictionary.normalize_tag に統一する（従来の import 経路も維持）
 from .tag_dictionary import normalize_tag
+from core.i18n import tr
 
 # カスタム辞書に該当がないことを表す番兵（辞書の値に None が入っていても区別できる）
 _NOT_FOUND = object()
@@ -43,22 +44,22 @@ def parse_fixed_tag_positions(text: str) -> Dict[str, int]:
         if not line or line.startswith("#"):
             continue
         if "=" not in line:
-            raise ValueError(f"{line_number}行目: 'タグ名 = 位置' の形式で入力してください")
+            raise ValueError(tr("{line_number}行目: 'タグ名 = 位置' の形式で入力してください", line_number=line_number))
         tag, raw_position = line.rsplit("=", 1)
         normalized = normalize_tag(tag)
         if not normalized:
-            raise ValueError(f"{line_number}行目: タグ名が空です")
+            raise ValueError(tr("{line_number}行目: タグ名が空です", line_number=line_number))
         try:
             position = int(raw_position.strip())
         except ValueError as error:
-            raise ValueError(f"{line_number}行目: 位置は1以上の整数で指定してください") from error
+            raise ValueError(tr("{line_number}行目: 位置は1以上の整数で指定してください", line_number=line_number)) from error
         if position < 1:
-            raise ValueError(f"{line_number}行目: 位置は1以上の整数で指定してください")
+            raise ValueError(tr("{line_number}行目: 位置は1以上の整数で指定してください", line_number=line_number))
         if normalized in positions:
-            raise ValueError(f"{line_number}行目: タグ '{tag.strip()}' が重複しています")
+            raise ValueError(tr("{line_number}行目: タグ '{tag}' が重複しています", line_number=line_number, tag=tag.strip()))
         if position in used_positions:
             raise ValueError(
-                f"{line_number}行目: 位置 {position} は '{used_positions[position]}' と重複しています"
+                tr("{line_number}行目: 位置 {position} は '{used_positions}' と重複しています", line_number=line_number, position=position, used_positions=used_positions[position])
             )
         positions[normalized] = position - 1
         used_positions[position] = tag.strip()

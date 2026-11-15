@@ -223,7 +223,7 @@ class AITagAssistView(QWidget):
             if item is None:
                 continue
             added = len(self._added_tags(item))
-            entry.setText(f"● {item.filename}（+{added}）" if added else item.filename)
+            entry.setText(tr("● {filename}（+{added}）", filename=item.filename, added=added) if added else item.filename)
             font = entry.font()
             font.setBold(bool(added))
             entry.setFont(font)

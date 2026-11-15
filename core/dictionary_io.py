@@ -11,6 +11,7 @@ from .dictionary_merger import merge_tag_dictionaries, validate_merge_dictionary
 from .tag_dictionary import (
     build_custom_tag_dict, build_empty_dictionary_template, build_group_order, load_tag_dictionary,
 )
+from core.i18n import tr
 
 DICTIONARY_BACKUP_TIMESTAMP_FORMAT = "%Y%m%d-%H%M%S-%f"
 
@@ -32,14 +33,14 @@ def _reserve_backup_path(backup_dir: Path, source_name: str, now: Optional[datet
                 return candidate
         except FileExistsError:
             timestamp += timedelta(microseconds=1)
-    raise FileExistsError(f"辞書バックアップのファイル名を確保できませんでした: {backup_dir}")
+    raise FileExistsError(tr("辞書バックアップのファイル名を確保できませんでした: {backup_dir}", backup_dir=backup_dir))
 
 
 def backup_dictionary_file(path: Union[str, Path]) -> Path:
     """Copy a dictionary file into the sibling backup folder and return the copy."""
     source = Path(path)
     if not source.is_file():
-        raise FileNotFoundError(f"辞書ファイルが見つかりません: {source}")
+        raise FileNotFoundError(tr("辞書ファイルが見つかりません: {source}", source=source))
     backup_dir = source.parent / BACKUP_DIR_NAME
     backup_dir.mkdir(parents=True, exist_ok=True)
     backup_path = _reserve_backup_path(backup_dir, source.name)
@@ -71,9 +72,9 @@ def summarize_dictionary_file(path: Union[str, Path]) -> Tuple[List[str], int]:
     """
     dictionary = load_tag_dictionary(path)
     if not isinstance(dictionary.get("categories"), dict):
-        raise ValueError("categories オブジェクトがありません")
+        raise ValueError(tr("categories オブジェクトがありません"))
     if not isinstance(dictionary.get("category_order"), list):
-        raise ValueError("category_order 配列がありません")
+        raise ValueError(tr("category_order 配列がありません"))
     return build_group_order(dictionary), len(build_custom_tag_dict(dictionary))
 
 
@@ -87,7 +88,7 @@ def load_dictionaries_for_merge(
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """マージ先（現在の辞書）とマージ元を読み込み、形を確かめて返す。同じファイルなら ValueError。"""
     if Path(incoming_path).resolve() == Path(target_path).resolve():
-        raise ValueError("マージ元に現在の辞書と同じファイルは選択できません")
+        raise ValueError(tr("マージ元に現在の辞書と同じファイルは選択できません"))
     existing = validate_merge_dictionary(load_tag_dictionary(target_path))
     incoming = validate_merge_dictionary(load_tag_dictionary(incoming_path))
     return existing, incoming
