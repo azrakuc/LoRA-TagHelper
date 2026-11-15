@@ -59,6 +59,8 @@ class MainWindow(QMainWindow):
         self.tag_translator = TagTranslator(
             self.config_mgr, TranslationStore(Path(self.config_mgr.config_path).parent / STORE_FILE_NAME))
         self.tag_translator.set_csv_entries(self.tag_suggester.entries)
+        # キャッシュにだけある自動翻訳の訳（辞書を設定する前に訳した分など）を JSON辞書に写して残す
+        self.tag_translator.save_machine_translations()
         set_translator(self.tag_translator)
         set_ai_service(self.ai_service)
         self.dataset = DatasetModel()
@@ -380,6 +382,7 @@ class MainWindow(QMainWindow):
             dictionary_path=self.config_mgr.tag_dictionary_path or None,
         )
         self.tag_translator.set_csv_entries(self.tag_suggester.entries)
+        self.tag_translator.save_machine_translations()  # JSON辞書を選び直したときも写す
         self.tag_check_view.set_suggester(self.tag_suggester)
         self.tag_set_equalizer_view.set_suggester(self.tag_suggester)
         self.tag_cleansing_view.set_suggester(self.tag_suggester)
