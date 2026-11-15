@@ -12,9 +12,9 @@ from PySide6.QtWidgets import (
 
 from core.dictionary_io import backup_dictionary_file, save_dictionary_atomic
 from core.tag_dictionary import build_custom_tag_dict, load_tag_dictionary, normalize_tag
-from core.tag_translation import TRANSLATIONS_KEY, apply_translations
+from core.tag_translation import DictionaryTranslations, add_machine_translations, apply_translations
 from core.i18n import tr
-from ui.widgets.translation_ui import make_translate_button, translate_missing, translation_item
+from ui.widgets.translation_ui import get_translator, make_translate_button, translate_missing, translation_item
 
 
 class DictionaryEditorDialog(QDialog):
@@ -87,6 +87,7 @@ class DictionaryEditorDialog(QDialog):
         normalized_seen = set()
         self.row_source_categories: List[str] = []
         self.row_original_translations: List[str] = []  # 表示した時点の訳（変わった行だけ保存する）
+        self._machine_translations_added = False  # 自動翻訳で、辞書データに訳を足した
         self._dictionary_translations = self._own_translations()
         for tag in tags:
             normalized = normalize_tag(tag)
@@ -127,8 +128,7 @@ class DictionaryEditorDialog(QDialog):
 
     def _own_translations(self):
         """編集中の辞書ファイルの訳（設定中の辞書と別のファイルを開いた場合もこちらを使う）。"""
-        raw = self.dictionary.get(TRANSLATIONS_KEY) or {}
-        return {normalize_tag(k): str(v) for k, v in raw.items() if str(v).strip()} if isinstance(raw, dict) else {}
+        return DictionaryTranslations.from_dictionary(self.dictionary)
 
     def _edited_translations(self):
         edits = {}
@@ -139,9 +139,17 @@ class DictionaryEditorDialog(QDialog):
         return edits
 
     def _auto_translate(self):
-        """訳のないタグを Google翻訳で訳し、まだ手で直していない行の訳を入れ直す。"""
+        """訳のないタグを自動翻訳で訳し、まだ手で直していない行の訳を入れ直す。
+
+        訳は設定中の JSON辞書にすぐ書かれる。このダイアログが持つ辞書データにも入れておき、
+        保存したときに消さないようにする（別の辞書ファイルを開いている場合は、保存でそのファイルに入る）。
+        """
         if not translate_missing(self, self.tag_rows):
             return
+        translator = get_translator()
+        if translator is not None and add_machine_translations(self.dictionary, translator.store.cache):
+            self._machine_translations_added = True
+        self._dictionary_translations = self._own_translations()
         for row, tag in enumerate(self.tag_rows):
             cell = self.table.item(row, 1)
             if cell is None or cell.text() != self.row_original_translations[row]:
@@ -159,10 +167,16 @@ class DictionaryEditorDialog(QDialog):
             source = current_categories.get(normalize_tag(tag), "other")
             if target and target != source:
                 moves.append((tag, target))
-        translations_changed = apply_translations(self.dictionary, self._edited_translations())
+        edits = self._edited_translations()
+        translations_changed = apply_translations(self.dictionary, edits) or self._machine_translations_added
         if not moves and not translations_changed:
             self.accept()
             return
+        self._keep_machine_translations_from_file(edits)
+        translator = get_translator()
+        if translator is not None:
+            # 空にした訳がキャッシュから戻ってこないようにする
+            translator.forget_cached(tag for tag, text in edits.items() if not str(text).strip())
 
         self.save_progress_label.show()
         self.save_progress.show()
@@ -187,6 +201,18 @@ class DictionaryEditorDialog(QDialog):
 
         self.dictionary_saved.emit()
         self.accept()
+
+    def _keep_machine_translations_from_file(self, edits):
+        """開いている間にファイルへ書かれた自動翻訳の訳（ほかの画面で訳した分など）を、保存で消さない。
+
+        このダイアログで手で直した・空にしたタグは除く（直した内容を優先する）。
+        """
+        try:
+            on_disk = DictionaryTranslations.from_dictionary(load_tag_dictionary(self.dictionary_path)).machine
+        except (OSError, ValueError):
+            return
+        edited = {normalize_tag(tag) for tag in edits}
+        add_machine_translations(self.dictionary, {k: v for k, v in on_disk.items() if k not in edited})
 
     def _move_tag(self, tag: str, target_category: str):
         self._move_tags([(tag, target_category)])

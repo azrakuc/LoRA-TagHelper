@@ -8,14 +8,14 @@ set_translator / set_ai_service で登録する。表や辞書エディタは ge
 import threading
 
 from PySide6.QtCore import QEventLoop, Qt
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QBrush, QColor, QFont
 from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog, QPushButton, QTableWidgetItem
 
 from core.i18n import N_, tr
 from core.tag_dictionary import normalize_tag
 from core.tag_translation import (
-    SERVICE_AI, SOURCE_CSV, SOURCE_DICTIONARY, SOURCE_MACHINE, TranslationError, ai_usage_status,
-    get_google_api_key,
+    SERVICE_AI, SOURCE_CSV, SOURCE_DICTIONARY, SOURCE_MACHINE, DictionaryTranslations, TranslationError,
+    ai_usage_status, get_google_api_key,
 )
 
 _translator = None
@@ -27,6 +27,8 @@ SOURCE_LABELS = {
     SOURCE_MACHINE: N_("自動翻訳"),
 }
 TRANSLATION_ROLE = Qt.UserRole + 10  # 訳のセル: 正規化したタグ
+# 自動翻訳の訳の文字色（暗い背景で読める琥珀色）。手で直すと通常の色に戻る
+MACHINE_TRANSLATION_COLOR = "#fbbf24"
 
 
 def set_translator(translator) -> None:
@@ -48,10 +50,13 @@ def get_ai_service():
 
 
 # ---------------------------------------------------------------- 表のセル
-def translation_item(tag: str, dictionary=None, editable: bool = True) -> QTableWidgetItem:
-    """訳のセル。出どころはツールチップに出し、自動翻訳の訳は斜体にする（未確定の訳）。"""
+def translation_item(tag: str, tables=None, editable: bool = True) -> QTableWidgetItem:
+    """訳のセル。出どころはツールチップに出し、自動翻訳の訳は色を変えて斜体にする（まだ確かめていない訳）。
+
+    tables は dictionary_translations() の戻り値（多数の行を作るときに1回だけ読んで渡す）。
+    """
     translator = get_translator()
-    text, source = translator.lookup(tag, dictionary) if translator else ("", "")
+    text, source = translator.lookup(tag, tables) if translator else ("", "")
     item = QTableWidgetItem(text)
     item.setData(TRANSLATION_ROLE, normalize_tag(tag))
     flags = Qt.ItemIsEnabled | Qt.ItemIsSelectable
@@ -59,6 +64,8 @@ def translation_item(tag: str, dictionary=None, editable: bool = True) -> QTable
         flags |= Qt.ItemIsEditable
     item.setFlags(flags)
     tip = (text + "\n" + tr("訳の出どころ: {source}", source=tr(SOURCE_LABELS[source]))) if source else tr("訳はありません")
+    if source == SOURCE_MACHINE:
+        tip += "\n" + tr("この色の訳は自動翻訳です。直すと確かめた訳として保存し、通常の色になります。")
     if editable:
         tip += "\n" + tr("ダブルクリックで編集すると、JSON辞書に保存します（空にすると辞書の訳を消します）")
     item.setToolTip(tip)
@@ -66,13 +73,14 @@ def translation_item(tag: str, dictionary=None, editable: bool = True) -> QTable
         font = QFont(item.font())
         font.setItalic(True)
         item.setFont(font)
+        item.setForeground(QBrush(QColor(MACHINE_TRANSLATION_COLOR)))
     return item
 
 
 def dictionary_translations():
     """多数の行を作る前に1回だけ辞書の訳を読む（translation_item に渡す）。"""
     translator = get_translator()
-    return translator.dictionary_translations() if translator else {}
+    return translator.dictionary_translations() if translator else DictionaryTranslations()
 
 
 def save_translation(parent, tag: str, text: str) -> bool:
@@ -283,7 +291,7 @@ def _prepare_google(parent, translator, keys):
 
 
 __all__ = [
-    "SOURCE_LABELS", "TRANSLATION_ROLE", "dictionary_translations", "get_ai_service", "get_translator",
+    "MACHINE_TRANSLATION_COLOR", "SOURCE_LABELS", "TRANSLATION_ROLE", "dictionary_translations", "get_ai_service", "get_translator",
     "make_translate_button", "run_with_progress", "save_translation", "set_ai_service", "set_translator",
     "translate_missing", "translation_item", "update_translate_button", "usage_status", "warn_if_usage_high",
 ]
