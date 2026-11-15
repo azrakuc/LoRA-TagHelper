@@ -45,7 +45,7 @@ LoRA-TagHelper is a tool for cleaning up the tags in a LoRA training dataset. A 
 - **Files do not change until you save.** All edits happen inside the app. A `.txt` is rewritten only when you press a save button.
 - **A backup is always made before saving.** Even after saving, you can go back from "📜 5. Deletion history".
 - **`Ctrl+Z` undoes changes.** You can go back up to 30 steps. Actions that changed nothing are not counted.
-- **Normal features run entirely on your computer.** Data is sent outside only when you use AI tag completion.
+- **Normal features run entirely on your computer.** Data is sent outside only when you use AI tag completion, or automatic tag translation if you set it up.
 
 ---
 
@@ -198,6 +198,24 @@ The sub-tabs at the top switch between "🏷️ Check tags" (要チェックタ�
 2. Type tags into "➕ Add tags" and press "Add to selected images" (選択した画像に追加).
    - Separate several tags with commas to add them at once.
    - Tags an image already has are not added again. Tags that differ only in case or in `_` versus spaces (for example `Smile` and `smile`, or `long_hair` and `long hair`) count as the same tag.
+
+### Viewing and editing tag translations
+
+The tables in "🏷️ Check tags" and "🧽 Remove unwanted tags" have a "Translation" column next to each tag. The dictionary editor (for example "🗂 Classify Other tags") has the same column.
+
+- Translations are looked up in this order:
+  1. Translations registered in the **JSON dictionary** (ones you edited)
+  2. The **Danbooru tag CSV** (set in tab 7, "🔤 Autocomplete dictionary")
+  3. **Automatic translation** results (only if you set it up in tab 7; shown in italics)
+- Hover over a translation to see the full text and where it came from.
+- **Edit a translation:** double-click the "Translation" cell and change it. It is saved to the JSON dictionary. Leave it empty to remove the dictionary entry and fall back to the CSV and so on.
+  - In the dictionary editor, translations are saved together with the categories when you press "Save".
+  - Without a JSON dictionary, translations cannot be saved. Create or select one in the settings.
+- **Fill gaps automatically:** "🌐 Translate missing" sends only the tags without a translation to the chosen service ([11.6](#116--tag-translations)).
+  - Before sending, the number of tags and the usage (requests today for the AI, characters this month for Google Translate) are shown for confirmation. If the limit would be exceeded, you are warned and "No" is the default.
+  - With the AI, progress is shown while waiting for responses. "Stop" cancels.
+  - After sending, an alert appears if usage is 80% (adjustable) or more of the limit.
+  - Automatic translations are not added to the dictionary. Edit a cell to register a good translation.
 
 ### Removing unwanted tags at once (🧽 不要タグ削除)
 
@@ -542,6 +560,21 @@ The screens can be shown in Japanese or English.
 - Tag names, category names from your JSON dictionary and file names are shown as written, in either language.
 - The files the app saves (`.txt`, dictionaries, settings, history) do not change with the display language.
 - To add another language, see "Translation files and adding a language" in the [specification](SPECIFICATION.en.md#translation-files-locales-and-adding-a-language).
+
+### 11.6 🌐 Tag translations
+
+Settings for automatic translation, used for the "Translation" column in tab 2 and the dictionary editor. Translations from the JSON dictionary and the Danbooru tag CSV work without any setup.
+
+- **Use automatic translation:** turns on "🌐 Translate missing". It is off at first.
+- **Service:** choose one of two.
+  - **AI (uses the AI tag completion settings and API key)** (default): uses the provider, model and API key from the "🤖 AI tag completion" tab. A Gemini API key can be created in Google AI Studio without billing. "Test connection" translates `smile` once (one request).
+  - **Google Translate (Cloud Translation API):** enter an API key. It is stored in Windows Credential Manager (the `GOOGLE_TRANSLATE_API_KEY` environment variable also works). A Google Cloud billing account is required even within the free tier.
+- **Alert at:** an alert appears when usage reaches this share of the limit (80% at first).
+- **Usage:**
+  - AI: requests today and the share of the "requests per day" limit in "🤖 AI tag completion". **This includes AI tag completion requests.** Once the limit is reached, AI tag completion is also unavailable for the rest of the day. Without a daily limit, no share or alert can be shown (check the actual free-tier values in AI Studio).
+  - Google Translate: characters sent this month and the share of the "Free tier" (500,000 characters at first). Setting up "Budgets & alerts" in Google Cloud is also a good idea.
+  - Both count only what this app sent.
+- **What is sent:** only the text of tags without a translation, never images. Results are cached (`tag_translation_cache.json`, next to the settings file), so the same tag is not sent again. On the Gemini free tier, what you send may be used to improve Google's services.
 
 ---
 

@@ -25,7 +25,8 @@ class OpenAICompatProvider(LLMProvider):
         )
         self._json_mode = config.openai_json_mode
 
-    def generate(self, system: str, user: str, image: bytes | None = None) -> LLMResult:
+    def generate(self, system: str, user: str, image: bytes | None = None, schema: dict | None = None) -> LLMResult:
+        # JSON モードは形を指定できないので、schema は使わない（指示文で形を伝える）
         if image is not None:
             b64 = base64.b64encode(image).decode("ascii")
             content: object = [

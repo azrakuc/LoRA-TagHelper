@@ -185,8 +185,16 @@ def merge_tag_dictionaries(
 
     merged["category_order"] = _merge_category_order(existing, incoming, categories)
     merged["rules"] = _merge_missing(incoming.get("rules", {}), existing.get("rules", {}))
+    # タグの訳（core.tag_translation）は両方を合わせる。同じタグは既存の訳を優先する
+    incoming_translations = incoming.get("translations")
+    if isinstance(incoming_translations, dict):
+        existing_translations = merged.get("translations")
+        table = dict(existing_translations) if isinstance(existing_translations, dict) else {}
+        for tag, text in incoming_translations.items():
+            table.setdefault(tag, text)
+        merged["translations"] = table
     for key, value in incoming.items():
-        if key not in {"categories", "category_order", "aliases", "rules", "updated_at", "version"}:
+        if key not in {"categories", "category_order", "aliases", "rules", "updated_at", "version", "translations"}:
             merged.setdefault(key, deepcopy(value))
     versions = [value for value in (existing.get("version"), incoming.get("version")) if isinstance(value, int)]
     if versions:
