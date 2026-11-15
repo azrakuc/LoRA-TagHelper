@@ -2,6 +2,7 @@ import logging
 import re
 from pathlib import Path
 from typing import List, Optional, Dict, Any, Union, Callable
+from .i18n import N_
 from .tag_parser import parse_tags, format_tags
 
 logger = logging.getLogger(__name__)
@@ -9,7 +10,7 @@ logger = logging.getLogger(__name__)
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
 
 # load() の progress_callback に渡すフェーズ名
-PHASE_LOAD_IMAGES = "画像確認・不足txt作成中"
+PHASE_LOAD_IMAGES = N_("画像確認・不足txt作成中")
 
 
 def natural_sort_key(path_or_str: Union[Path, str]) -> List[Union[int, str]]:

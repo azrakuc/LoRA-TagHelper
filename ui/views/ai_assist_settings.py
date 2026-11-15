@@ -66,7 +66,7 @@ class AIAssistSettingsWidget(QScrollArea):
         self.openai_key.setPlaceholderText(tr("ローカルLLMは空欄でOK（環境変数 OPENAI_API_KEY でも可）"))
         self.openai_json = QCheckBox(tr("JSONモードを指定（非対応サーバーは自動で無効化）"))
         self.openai_vision = QCheckBox(tr("画像入力に対応したモデル"))
-        openai_form.addRow("Base URL（…/v1）", self.openai_url)
+        openai_form.addRow(tr("Base URL（…/v1）"), self.openai_url)
         openai_form.addRow(tr("モデル"), self.openai_model)
         openai_form.addRow(tr("APIキー"), self.openai_key)
         openai_form.addRow(self.openai_json)

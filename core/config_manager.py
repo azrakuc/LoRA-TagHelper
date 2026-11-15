@@ -20,6 +20,7 @@ from .tag_dictionary import (
     build_category_labels,
     normalize_tag,
 )
+from core.i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -347,7 +348,7 @@ class ConfigManager:
                 continue
             numeric_position = int(position)
             if numeric_position < 1:
-                raise ValueError(f"タグ '{tag}' の固定位置は1以上で指定してください")
+                raise ValueError(tr("タグ '{tag}' の固定位置は1以上で指定してください", tag=tag))
             result[normalized_tag] = numeric_position - 1
         return result
 

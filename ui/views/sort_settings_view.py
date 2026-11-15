@@ -229,7 +229,7 @@ class TagSortSettingsWidget(QWidget):
         self.combo_groups.clear()
         for gid, name, desc in DEFAULT_TAG_GROUPS:
             if gid != "other":
-                self.combo_groups.addItem(f"{name} ({desc})", gid)
+                self.combo_groups.addItem(f"{tr(name)} ({tr(desc)})", gid)
         self.combo_groups.blockSignals(False)
 
         # カスタム辞書データのコピー
@@ -241,7 +241,7 @@ class TagSortSettingsWidget(QWidget):
         self._on_group_selected()
 
     def _populate_group_order(self, group_order: List[str]):
-        group_names = {gid: name for gid, name, _ in DEFAULT_TAG_GROUPS}
+        group_names = {gid: tr(name) for gid, name, _ in DEFAULT_TAG_GROUPS}
         self.list_group_order.clear()
         for gid in group_order:
             name = group_names.get(gid, gid)

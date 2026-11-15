@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 from .dictionary_io import backup_dictionary_file, save_dictionary_atomic
+from .i18n import tr
 from .tag_dictionary import load_tag_dictionary, normalize_tag
 
 SOURCE_DICTIONARY = "dictionary"
@@ -205,7 +206,7 @@ def google_translate(texts: List[str], api_key: str, *, source: str = "en", targ
         raise TranslationError(str(getattr(error, "reason", error))) from error
     translations = data.get("data", {}).get("translations", [])
     if len(translations) != len(texts):
-        raise TranslationError("応答の件数が送信した件数と一致しません")
+        raise TranslationError(tr("応答の件数が送信した件数と一致しません"))
     return [html.unescape(str(item.get("translatedText", ""))) for item in translations]
 
 
@@ -295,7 +296,7 @@ class TagTranslator:
     def set_dictionary_translation(self, tag: str, text: str) -> None:
         """JSON辞書の translations に訳を書く（空なら消す）。バックアップは起動中に1回だけ作る。"""
         if not self.config_mgr or not self.config_mgr.tag_dictionary_available:
-            raise ValueError("JSON辞書が設定されていません")
+            raise ValueError(tr("JSON辞書が設定されていません"))
         path = Path(self.config_mgr.tag_dictionary_path)
         dictionary = load_tag_dictionary(path)
         apply_translations(dictionary, {tag: text})

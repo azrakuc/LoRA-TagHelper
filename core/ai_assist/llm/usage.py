@@ -12,6 +12,7 @@ from datetime import date
 from pathlib import Path
 
 from ..models import Usage
+from core.i18n import tr
 
 
 class QuotaError(Exception):
@@ -56,10 +57,10 @@ class UsageTracker:
             while self._recent and now - self._recent[0] > 60:
                 self._recent.popleft()
             if self.rpd and self.today()["requests"] >= self.rpd:
-                raise QuotaError(f"本日のリクエスト上限（{self.rpd}回）に達しました")
+                raise QuotaError(tr("本日のリクエスト上限（{rpd}回）に達しました", rpd=self.rpd))
             if self.rpm and len(self._recent) >= self.rpm:
                 wait = int(60 - (now - self._recent[0])) + 1
-                raise QuotaError(f"1分あたりの上限（{self.rpm}回）です。{wait}秒後に再送してください")
+                raise QuotaError(tr("1分あたりの上限（{rpm}回）です。{wait}秒後に再送してください", rpm=self.rpm, wait=wait))
             self._recent.append(now)
 
     def record(self, usage: Usage | None, requests: int = 1) -> None:

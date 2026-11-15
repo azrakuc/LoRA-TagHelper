@@ -84,7 +84,7 @@ class SaveController(QObject):
         if progress is None:
             return
         done = current if phase == PHASE_BACKUP else self._save_backup_count + current
-        progress.setLabelText(tr("{phase}中… {current} / {phase_total}", phase=phase, current=current, phase_total=phase_total))
+        progress.setLabelText(tr("{phase}中… {current} / {phase_total}", phase=tr(phase), current=current, phase_total=phase_total))
         progress.setValue(min(done, progress.maximum()))
 
     def _finish_save(self, result, error: str):

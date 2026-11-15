@@ -5,33 +5,34 @@ from datetime import datetime, timezone
 from typing import Any, Dict
 
 from core.tag_dictionary import normalize_tag, tag_sort_key
+from core.i18n import tr
 
 
 def validate_merge_dictionary(dictionary: Any) -> Dict[str, Any]:
     if not isinstance(dictionary, dict):
-        raise ValueError("JSONの最上位はオブジェクトである必要があります")
+        raise ValueError(tr("JSONの最上位はオブジェクトである必要があります"))
     categories = dictionary.get("categories")
     order = dictionary.get("category_order")
     if not isinstance(categories, dict) or not isinstance(order, list):
-        raise ValueError("categories オブジェクトと category_order 配列が必要です")
+        raise ValueError(tr("categories オブジェクトと category_order 配列が必要です"))
     for category_id, category in categories.items():
         if not isinstance(category_id, str) or not isinstance(category, dict):
-            raise ValueError("categories の各項目はカテゴリIDとオブジェクトである必要があります")
+            raise ValueError(tr("categories の各項目はカテゴリIDとオブジェクトである必要があります"))
         if not isinstance(category.get("tags", []), list):
-            raise ValueError(f"カテゴリ {category_id} の tags は配列である必要があります")
+            raise ValueError(tr("カテゴリ {category_id} の tags は配列である必要があります", category_id=category_id))
         subcategories = category.get("subcategories", {})
         if not isinstance(subcategories, dict):
-            raise ValueError(f"カテゴリ {category_id} の subcategories はオブジェクトである必要があります")
+            raise ValueError(tr("カテゴリ {category_id} の subcategories はオブジェクトである必要があります", category_id=category_id))
         for subcategory_id, subcategory in subcategories.items():
             if not isinstance(subcategory_id, str) or not isinstance(subcategory, dict):
-                raise ValueError(f"カテゴリ {category_id} のサブカテゴリ形式が不正です")
+                raise ValueError(tr("カテゴリ {category_id} のサブカテゴリ形式が不正です", category_id=category_id))
             if not isinstance(subcategory.get("tags", []), list):
-                raise ValueError(f"サブカテゴリ {subcategory_id} の tags は配列である必要があります")
+                raise ValueError(tr("サブカテゴリ {subcategory_id} の tags は配列である必要があります", subcategory_id=subcategory_id))
     if not all(isinstance(category_id, str) for category_id in order):
-        raise ValueError("category_order はカテゴリIDの配列である必要があります")
+        raise ValueError(tr("category_order はカテゴリIDの配列である必要があります"))
     aliases = dictionary.get("aliases", {})
     if not isinstance(aliases, dict):
-        raise ValueError("aliases はオブジェクトである必要があります")
+        raise ValueError(tr("aliases はオブジェクトである必要があります"))
     return dictionary
 
 
