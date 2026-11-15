@@ -12,14 +12,14 @@ from core.dataset import DatasetModel
 from core.tag_cleaner import TagCleaner
 from core.config_manager import ConfigManager
 from core.history_manager import HistoryManager
-from core.tag_translation import STORE_FILE_NAME, GoogleTranslateStore, TagTranslator
+from core.tag_translation import STORE_FILE_NAME, TagTranslator, TranslationStore
 from core.backup_manager import BackupManager
 from core.undo_stack import UndoStack
 from ui.dataset_events import Change, DatasetEvents
 from core.tag_suggester import TagSuggester
 from ui.views.tag_set_equalizer_view import TagSetEqualizerView
 from ui.views.tag_cleansing_view import TagCleansingView
-from ui.widgets.translation_ui import set_translator
+from ui.widgets.translation_ui import set_ai_service, set_translator
 from ui.dialogs import confirm_with_unsaved_changes, inform_dataset_not_loaded
 from ui.restore_controller import RestoreController
 from ui.save_controller import SaveController
@@ -54,11 +54,13 @@ class MainWindow(QMainWindow):
             csv_path=self.config_mgr.autocomplete_csv_path or None,
             dictionary_path=self.config_mgr.tag_dictionary_path or None,
         )
-        # タグの訳（JSON辞書 → Danbooru タグ CSV → Google翻訳の結果）。表や辞書エディタが共有する
+        # タグの訳（JSON辞書 → Danbooru タグ CSV → 自動翻訳の結果）。表や辞書エディタが共有する。
+        # 自動翻訳の AI は AIタグ補完と同じ設定・APIキー・使用回数の記録を使う
         self.tag_translator = TagTranslator(
-            self.config_mgr, GoogleTranslateStore(Path(self.config_mgr.config_path).parent / STORE_FILE_NAME))
+            self.config_mgr, TranslationStore(Path(self.config_mgr.config_path).parent / STORE_FILE_NAME))
         self.tag_translator.set_csv_entries(self.tag_suggester.entries)
         set_translator(self.tag_translator)
+        set_ai_service(self.ai_service)
         self.dataset = DatasetModel()
         self.cleaner = TagCleaner(self.dataset)
         self.history_mgr = HistoryManager()

@@ -1,14 +1,19 @@
-"""タグの訳（日本語）を引く・保存する・Google翻訳で補う。
+"""タグの訳（日本語）を引く・保存する・自動翻訳で補う。
 
 訳は次の順に探す（先に見つかったものを使う）:
 
 1. JSON辞書の ``translations``（{正規化したタグ: 訳}）。手で書いた訳。保存先はここだけ。
 2. Danbooru タグ CSV（オートコンプリート辞書）の2列目。
-3. Google翻訳の結果（キャッシュファイル）。辞書には書かない。良い訳は手で辞書に登録する。
+3. 自動翻訳の結果（キャッシュファイル）。辞書には書かない。良い訳は手で辞書に登録する。
 
-Google翻訳（Cloud Translation API v2）は、設定でオンにして APIキーを登録した人だけが使う。
-送る前に今月の使用文字数を数え、無料枠（既定 50万文字/月）の 80% 以上でアラートを出せるようにする。
-数えるのはこのアプリが送った分だけ（同じ請求先アカウントのほかの利用は含まない）。
+自動翻訳は、設定でオンにした人だけが使う（最初はオフ）。翻訳サービスは2つから選ぶ:
+
+- ``ai``（既定）: AIタグ補完の設定（Gemini / OpenAI互換）をそのまま使う。APIキーも同じ。
+  使用回数は AIタグ補完と同じ記録（ai_usage.json）に数え、「1日あたりの上限」に対する割合でアラートを出す。
+- ``google``: Google翻訳（Cloud Translation API v2）。請求先アカウントの登録が必要。
+  月ごとの送信文字数を数え、無料枠（既定 50万文字/月）に対する割合でアラートを出す。
+
+どちらも数えるのはこのアプリが送った分だけ（同じキー・請求先のほかの利用は含まない）。
 """
 
 from __future__ import annotations
@@ -16,6 +21,7 @@ from __future__ import annotations
 import html
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -30,34 +36,65 @@ from .tag_dictionary import load_tag_dictionary, normalize_tag
 
 SOURCE_DICTIONARY = "dictionary"
 SOURCE_CSV = "csv"
-SOURCE_GOOGLE = "google"
+SOURCE_MACHINE = "machine"
+
+SERVICE_AI = "ai"
+SERVICE_GOOGLE = "google"
+SERVICES = (SERVICE_AI, SERVICE_GOOGLE)
 
 TRANSLATIONS_KEY = "translations"
-CONFIG_KEY = "google_translate"
-STORE_FILE_NAME = "google_translate.json"
+CONFIG_KEY = "tag_translation"
+LEGACY_CONFIG_KEY = "google_translate"  # 開発中の版の設定（Google翻訳のみ）
+STORE_FILE_NAME = "tag_translation_cache.json"
 KEYRING_PROVIDER = "google_translate"
 API_URL = "https://translation.googleapis.com/language/translate/v2"
 DEFAULT_FREE_CHARS = 500_000   # Cloud Translation の無料枠（1か月あたりの文字数）
 DEFAULT_ALERT_PERCENT = 80
-MAX_TEXTS_PER_REQUEST = 100    # API は1回で128件まで。余裕を持たせる
+MAX_TEXTS_PER_REQUEST = 100    # Google翻訳: API は1回で128件まで。余裕を持たせる
+AI_BATCH_SIZE = 30             # AI: 1回に送るタグの数（既定の最大出力トークン 1024 に収まる量）
+
+AI_TRANSLATION_SCHEMA = {
+    "type": "object",
+    "properties": {"t": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}}},
+    "required": ["t"],
+}
+AI_SYSTEM_PROMPT = (
+    "You translate Danbooru-style image tags into short, natural Japanese for a tag list.\n"
+    "Input: a JSON array of tags.\n"
+    'Output: JSON {"t": [[tag, japanese], ...]} with every input tag exactly as given, in the same order.\n'
+    "- Use common Japanese wording (e.g. long hair → 長い髪, 1girl → 女の子1人, hair bow → 髪のリボン).\n"
+    "- For character or series names, give the usual Japanese name in katakana or kanji.\n"
+    "- If a tag is a meaningless code or note, transliterate it in katakana.\n"
+    "- Keep each translation under 20 characters. No explanations."
+)
 
 
 class TranslationError(Exception):
-    """Google翻訳の呼び出しに失敗した（メッセージはそのまま画面に出す）。"""
+    """自動翻訳に失敗した（メッセージはそのまま画面に出す）。done は失敗までに訳せた件数。"""
+
+    def __init__(self, message: str, done: int = 0):
+        super().__init__(message)
+        self.done = done
 
 
 # ---------------------------------------------------------------- 設定
 @dataclass
-class GoogleTranslateSettings:
+class TranslationSettings:
     enabled: bool = False
-    free_chars: int = DEFAULT_FREE_CHARS
+    service: str = SERVICE_AI
+    free_chars: int = DEFAULT_FREE_CHARS    # Google翻訳の無料枠（文字/月）
     alert_percent: int = DEFAULT_ALERT_PERCENT
 
     @classmethod
-    def from_config(cls, config: dict) -> "GoogleTranslateSettings":
-        data = config.get(CONFIG_KEY) or {}
+    def from_config(cls, config: dict) -> "TranslationSettings":
+        data = config.get(CONFIG_KEY)
+        if data is None and isinstance(config.get(LEGACY_CONFIG_KEY), dict):
+            data = dict(config[LEGACY_CONFIG_KEY], service=SERVICE_GOOGLE)
+        data = data or {}
         settings = cls()
         settings.enabled = bool(data.get("enabled", False))
+        if data.get("service") in SERVICES:
+            settings.service = data["service"]
         try:
             settings.free_chars = max(1, int(data.get("free_chars", DEFAULT_FREE_CHARS)))
             settings.alert_percent = min(100, max(1, int(data.get("alert_percent", DEFAULT_ALERT_PERCENT))))
@@ -66,8 +103,9 @@ class GoogleTranslateSettings:
         return settings
 
     def to_config(self, config: dict) -> None:
-        config[CONFIG_KEY] = {"enabled": self.enabled, "free_chars": self.free_chars,
+        config[CONFIG_KEY] = {"enabled": self.enabled, "service": self.service, "free_chars": self.free_chars,
                               "alert_percent": self.alert_percent}
+        config.pop(LEGACY_CONFIG_KEY, None)
 
 
 def get_google_api_key() -> str:
@@ -81,13 +119,16 @@ def set_google_api_key(key: str) -> None:
     set_api_key(KEYRING_PROVIDER, key)
 
 
-# ---------------------------------------------------------------- 使用量とキャッシュ
+# ---------------------------------------------------------------- キャッシュと Google の使用量
 def _month(today: Optional[date] = None) -> str:
     return (today or date.today()).strftime("%Y-%m")
 
 
-class GoogleTranslateStore:
-    """Google翻訳の結果（キャッシュ）と、月ごとの送信文字数を1つのファイルに保存する。"""
+class TranslationStore:
+    """自動翻訳の結果（キャッシュ）と、Google翻訳の月ごとの送信文字数を1つのファイルに保存する。
+
+    AI の使用回数は AIタグ補完と同じ記録（UsageTracker）に数えるので、ここには持たない。
+    """
 
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -121,6 +162,7 @@ class GoogleTranslateStore:
 
 @dataclass
 class UsageStatus:
+    """使用量と上限（limit が 0 なら上限なし: 割合は 0、アラートは出さない）。"""
     used: int
     limit: int
     alert_percent: int
@@ -131,10 +173,14 @@ class UsageStatus:
 
     @property
     def alert(self) -> bool:
-        return self.percent >= self.alert_percent
+        return bool(self.limit) and self.percent >= self.alert_percent
 
-    def after(self, chars: int) -> "UsageStatus":
-        return UsageStatus(self.used + chars, self.limit, self.alert_percent)
+    def after(self, amount: int) -> "UsageStatus":
+        return UsageStatus(self.used + amount, self.limit, self.alert_percent)
+
+    @property
+    def over(self) -> bool:
+        return bool(self.limit) and self.used > self.limit
 
 
 # ---------------------------------------------------------------- Google翻訳 API
@@ -163,17 +209,46 @@ def google_translate(texts: List[str], api_key: str, *, source: str = "en", targ
     return [html.unescape(str(item.get("translatedText", ""))) for item in translations]
 
 
+# ---------------------------------------------------------------- AI（AIタグ補完の設定）
+def parse_ai_translations(text: str, keys: Iterable[str]) -> Dict[str, str]:
+    """AI の応答 {"t": [[tag, 訳], ...]} から、送ったタグの訳だけを取り出す（キーは正規化したタグ）。"""
+    wanted = {normalize_tag(key) for key in keys}
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
+    try:
+        data = json.loads(cleaned)
+    except ValueError:
+        return {}
+    pairs = data.get("t") if isinstance(data, dict) else data
+    result = {}
+    for pair in pairs if isinstance(pairs, list) else []:
+        if isinstance(pair, (list, tuple)) and len(pair) >= 2:
+            key, translated = normalize_tag(str(pair[0])), str(pair[1]).strip()
+            if key in wanted and translated:
+                result[key] = translated
+    return result
+
+
+def ai_usage_status(tracker, daily_limit: int, alert_percent: int) -> UsageStatus:
+    """今日の AI の使用回数（AIタグ補完と合わせた回数）と、1日あたりの上限。"""
+    used = int(tracker.today().get("requests", 0)) if tracker is not None else 0
+    return UsageStatus(used, max(0, int(daily_limit or 0)), alert_percent)
+
+
 # ---------------------------------------------------------------- 訳の検索・保存
 class TagTranslator:
     """タグ → (訳, 出どころ)。辞書の訳は ConfigManager から毎回読む（ファイルが変われば読み直される）。"""
 
-    def __init__(self, config_mgr, store: GoogleTranslateStore,
+    def __init__(self, config_mgr, store: TranslationStore,
                  translate_func: Callable[[List[str], str], List[str]] = google_translate):
         self.config_mgr = config_mgr
         self.store = store
         self.translate_func = translate_func
         self.csv_translations: Dict[str, str] = {}
         self._backed_up: set = set()
+
+    @property
+    def settings(self) -> TranslationSettings:
+        return TranslationSettings.from_config(self.config_mgr.config if self.config_mgr else {})
 
     # 出どころ
     def set_csv_entries(self, entries: Iterable) -> None:
@@ -200,7 +275,7 @@ class TagTranslator:
             return "", ""
         dictionary = self.dictionary_translations() if dictionary is None else dictionary
         for source, table in ((SOURCE_DICTIONARY, dictionary), (SOURCE_CSV, self.csv_translations),
-                              (SOURCE_GOOGLE, self.store.cache)):
+                              (SOURCE_MACHINE, self.store.cache)):
             text = table.get(key, "")
             if text:
                 return text, source
@@ -230,8 +305,8 @@ class TagTranslator:
         save_dictionary_atomic(path, dictionary)
 
     # Google翻訳
-    def usage_status(self) -> UsageStatus:
-        settings = GoogleTranslateSettings.from_config(self.config_mgr.config if self.config_mgr else {})
+    def google_usage_status(self) -> UsageStatus:
+        settings = self.settings
         return UsageStatus(self.store.month_usage(), settings.free_chars, settings.alert_percent)
 
     @staticmethod
@@ -247,12 +322,59 @@ class TagTranslator:
         try:
             for start in range(0, len(keys), MAX_TEXTS_PER_REQUEST):
                 chunk = keys[start:start + MAX_TEXTS_PER_REQUEST]
-                results = self.translate_func(chunk, api_key)
+                try:
+                    results = self.translate_func(chunk, api_key)
+                except TranslationError as error:
+                    raise TranslationError(str(error), done) from error
                 self.store.add_usage(self.count_chars(chunk))
                 for key, text in zip(chunk, results):
                     if text.strip():
                         self.store.cache[key] = text.strip()
                         done += 1
+        finally:
+            self.store.save()
+        return done
+
+    # AI
+    @staticmethod
+    def ai_request_count(keys: List[str]) -> int:
+        return (len(keys) + AI_BATCH_SIZE - 1) // AI_BATCH_SIZE
+
+    def translate_with_ai(self, keys: List[str], provider, tracker=None,
+                          cancelled: Optional[Callable[[], bool]] = None,
+                          progress: Optional[Callable[[int, int], None]] = None) -> int:
+        """keys を AI（AIタグ補完の設定）で訳してキャッシュに入れる。訳した件数を返す。
+
+        AI_BATCH_SIZE 件ずつ送り、送る前に tracker.check()（1分・1日の上限）、送った後に tracker.record()
+        で AIタグ補完と同じ記録に数える。上限やエラーで止まったときは TranslationError（done に件数）。
+        """
+        from .ai_assist.llm.base import EmptyResponseError, LLMError, ServerBusyError
+        from .ai_assist.llm.usage import QuotaError
+
+        done = 0
+        try:
+            for start in range(0, len(keys), AI_BATCH_SIZE):
+                if cancelled is not None and cancelled():
+                    break
+                chunk = keys[start:start + AI_BATCH_SIZE]
+                try:
+                    if tracker is not None:
+                        tracker.check()
+                    result = provider.generate(AI_SYSTEM_PROMPT, json.dumps(chunk, ensure_ascii=False),
+                                               schema=AI_TRANSLATION_SCHEMA)
+                except (EmptyResponseError, ServerBusyError) as error:
+                    if tracker is not None:
+                        tracker.record(error.usage, error.requests)
+                    raise TranslationError(str(error), done) from error
+                except (LLMError, QuotaError) as error:
+                    raise TranslationError(str(error), done) from error
+                if tracker is not None:
+                    tracker.record(result.usage, result.requests)
+                for key, text in parse_ai_translations(result.text, chunk).items():
+                    self.store.cache[key] = text
+                    done += 1
+                if progress is not None:
+                    progress(min(start + AI_BATCH_SIZE, len(keys)), len(keys))
         finally:
             self.store.save()
         return done
@@ -281,8 +403,9 @@ def apply_translations(dictionary: dict, translations: Dict[str, str]) -> bool:
 
 
 __all__ = [
-    "API_URL", "DEFAULT_ALERT_PERCENT", "DEFAULT_FREE_CHARS", "GoogleTranslateSettings", "GoogleTranslateStore",
-    "SOURCE_CSV", "SOURCE_DICTIONARY", "SOURCE_GOOGLE", "STORE_FILE_NAME", "TRANSLATIONS_KEY", "TagTranslator",
-    "TranslationError", "UsageStatus", "apply_translations", "get_google_api_key", "google_translate",
-    "set_google_api_key",
+    "AI_BATCH_SIZE", "AI_SYSTEM_PROMPT", "AI_TRANSLATION_SCHEMA", "API_URL", "DEFAULT_ALERT_PERCENT",
+    "DEFAULT_FREE_CHARS", "SERVICES", "SERVICE_AI", "SERVICE_GOOGLE", "SOURCE_CSV", "SOURCE_DICTIONARY",
+    "SOURCE_MACHINE", "STORE_FILE_NAME", "TRANSLATIONS_KEY", "TagTranslator", "TranslationError",
+    "TranslationSettings", "TranslationStore", "UsageStatus", "ai_usage_status", "apply_translations",
+    "get_google_api_key", "google_translate", "parse_ai_translations", "set_google_api_key",
 ]

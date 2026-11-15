@@ -1,26 +1,30 @@
-"""タグの訳を表に出す・手で直す・Google翻訳で補うための共通部品。
+"""タグの訳を表に出す・手で直す・自動翻訳（AI / Google翻訳）で補うための共通部品。
 
-訳の検索器（core.tag_translation.TagTranslator）はメインウィンドウが1つ作り、set_translator で登録する。
-表や辞書エディタは get_translator() で取り出す（登録されていなければ訳の列は空になる）。
+訳の検索器（core.tag_translation.TagTranslator）と AIタグ補完のサービスはメインウィンドウが作り、
+set_translator / set_ai_service で登録する。表や辞書エディタは get_translator() で取り出す
+（登録されていなければ訳の列は空になる）。
 """
 
-from PySide6.QtCore import Qt
+import threading
+
+from PySide6.QtCore import QEventLoop, Qt
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton, QTableWidgetItem
+from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog, QPushButton, QTableWidgetItem
 
 from core.i18n import N_, tr
 from core.tag_dictionary import normalize_tag
 from core.tag_translation import (
-    SOURCE_CSV, SOURCE_DICTIONARY, SOURCE_GOOGLE, GoogleTranslateSettings, TranslationError,
+    SERVICE_AI, SOURCE_CSV, SOURCE_DICTIONARY, SOURCE_MACHINE, TranslationError, ai_usage_status,
     get_google_api_key,
 )
 
 _translator = None
+_ai_service = None
 
 SOURCE_LABELS = {
     SOURCE_DICTIONARY: N_("JSON辞書"),
     SOURCE_CSV: N_("Danbooru タグ CSV"),
-    SOURCE_GOOGLE: N_("Google翻訳"),
+    SOURCE_MACHINE: N_("自動翻訳"),
 }
 TRANSLATION_ROLE = Qt.UserRole + 10  # 訳のセル: 正規化したタグ
 
@@ -34,8 +38,18 @@ def get_translator():
     return _translator
 
 
+def set_ai_service(service) -> None:
+    global _ai_service
+    _ai_service = service
+
+
+def get_ai_service():
+    return _ai_service
+
+
+# ---------------------------------------------------------------- 表のセル
 def translation_item(tag: str, dictionary=None, editable: bool = True) -> QTableWidgetItem:
-    """訳のセル。出どころはツールチップに出し、Google翻訳の訳は斜体にする（未確定の訳）。"""
+    """訳のセル。出どころはツールチップに出し、自動翻訳の訳は斜体にする（未確定の訳）。"""
     translator = get_translator()
     text, source = translator.lookup(tag, dictionary) if translator else ("", "")
     item = QTableWidgetItem(text)
@@ -48,7 +62,7 @@ def translation_item(tag: str, dictionary=None, editable: bool = True) -> QTable
     if editable:
         tip += "\n" + tr("ダブルクリックで編集すると、JSON辞書に保存します（空にすると辞書の訳を消します）")
     item.setToolTip(tip)
-    if source == SOURCE_GOOGLE:
+    if source == SOURCE_MACHINE:
         font = QFont(item.font())
         font.setItalic(True)
         item.setFont(font)
@@ -78,88 +92,198 @@ def save_translation(parent, tag: str, text: str) -> bool:
     return True
 
 
-def make_google_button(parent=None) -> QPushButton:
-    button = QPushButton(tr("🌐 未翻訳を Google翻訳"), parent)
-    update_google_button(button)
+# ---------------------------------------------------------------- 自動翻訳ボタン
+def make_translate_button(parent=None) -> QPushButton:
+    button = QPushButton(tr("🌐 未翻訳を自動翻訳"), parent)
+    update_translate_button(button)
     return button
 
 
-def update_google_button(button: QPushButton) -> None:
-    """Google翻訳を設定していない人には、押せないボタンとして見せる（設定のしかたをツールチップで案内）。"""
+def _service_name(settings) -> str:
+    if settings.service == SERVICE_AI:
+        service = get_ai_service()
+        model = service.settings.model_name if service is not None else ""
+        return tr("AI（{model}）", model=model) if model else tr("AI")
+    return tr("Google翻訳")
+
+
+def update_translate_button(button: QPushButton) -> None:
+    """自動翻訳を設定していない人には、押せないボタンとして見せる（設定のしかたをツールチップで案内）。"""
     translator = get_translator()
-    enabled = bool(translator and GoogleTranslateSettings.from_config(translator.config_mgr.config).enabled)
+    settings = translator.settings if translator else None
+    enabled = bool(settings and settings.enabled)
     button.setEnabled(enabled)
-    button.setToolTip(tr("訳のないタグだけを Google翻訳に送ります（タグの文字だけを送ります）")
-                      if enabled else tr("Google翻訳は、タブ7「🌐 タグの訳」で有効にすると使えます"))
+    button.setToolTip(tr("訳のないタグだけを {service} に送ります（タグの文字だけを送ります）", service=_service_name(settings))
+                      if enabled else tr("自動翻訳は、タブ7「🌐 タグの訳」で有効にすると使えます"))
 
 
-def translate_missing_with_google(parent, tags) -> bool:
-    """訳のないタグを Google翻訳で訳す。送る前に件数・文字数・今月の使用量を見せて確認する。
-
-    無料枠を超えそうなときは警告して［いいえ］を既定にし、送った後に使用量がアラートの割合
-    （既定 80%）以上ならアラートを出す。訳が増えたら True。
-    """
+# ---------------------------------------------------------------- 使用量
+def usage_status(settings=None):
+    """今の翻訳サービスの使用量。AI は今日のリクエスト回数、Google翻訳は今月の文字数。"""
     translator = get_translator()
     if translator is None:
-        return False
-    settings = GoogleTranslateSettings.from_config(translator.config_mgr.config)
-    if not settings.enabled:
-        QMessageBox.information(parent, tr("Google翻訳"), tr("Google翻訳は、タブ7「🌐 タグの訳」で有効にすると使えます"))
-        return False
-    api_key = get_google_api_key()
-    if not api_key:
-        QMessageBox.information(parent, tr("Google翻訳"), tr("APIキーが登録されていません。タブ7「🌐 タグの訳」で登録してください。"))
-        return False
-    keys = translator.untranslated(tags)
-    if not keys:
-        QMessageBox.information(parent, tr("Google翻訳"), tr("訳のないタグはありません。"))
-        return False
-    chars = translator.count_chars(keys)
-    status = translator.usage_status()
-    after = status.after(chars)
-    message = tr("訳のない {count} 個のタグ（{chars} 文字）を Google翻訳に送ります。\n"
-                 "今月の使用量: {used} / {limit} 文字（{percent}%）→ 送信後 {after_percent}%",
-                 count=len(keys), chars=f"{chars:,}", used=f"{status.used:,}", limit=f"{status.limit:,}",
-                 percent=f"{status.percent:.1f}", after_percent=f"{after.percent:.1f}")
-    over = after.used > after.limit
-    if over:
-        message += "\n\n" + tr("⚠ 無料枠を超えます。超えた分は料金がかかります。")
-    box = QMessageBox(QMessageBox.Warning if over else QMessageBox.Question, tr("Google翻訳"), message,
-                      QMessageBox.Yes | QMessageBox.No, parent)
-    box.setDefaultButton(QMessageBox.No if over else QMessageBox.Yes)
-    if box.exec() != QMessageBox.Yes:
-        return False
-
-    QApplication.setOverrideCursor(Qt.WaitCursor)
-    try:
-        done = translator.translate_with_google(keys, api_key)
-        error = None
-    except TranslationError as exc:
-        done, error = 0, exc
-    finally:
-        QApplication.restoreOverrideCursor()
-    if error is not None:
-        QMessageBox.critical(parent, tr("Google翻訳"), tr("翻訳できませんでした:\n{error}", error=error))
-    warn_if_usage_high(parent)
-    return bool(done)
+        return None
+    settings = settings or translator.settings
+    if settings.service == SERVICE_AI:
+        service = get_ai_service()
+        if service is None:
+            return None
+        return ai_usage_status(service.tracker, service.settings.rpd_limit, settings.alert_percent)
+    return translator.google_usage_status()
 
 
 def warn_if_usage_high(parent) -> None:
     translator = get_translator()
     if translator is None:
         return
-    status = translator.usage_status()
-    if status.alert:
-        QMessageBox.warning(
-            parent, tr("Google翻訳の使用量"),
-            tr("今月の Google翻訳の使用量が、無料枠の {percent}% に達しました（{used} / {limit} 文字）。\n"
-               "このアプリから送った分だけを数えています。Google Cloud の「予算とアラート」でも確認してください。",
-               percent=f"{status.percent:.1f}", used=f"{status.used:,}", limit=f"{status.limit:,}"),
-        )
+    settings = translator.settings
+    status = usage_status(settings)
+    if status is None or not status.alert:
+        return
+    if settings.service == SERVICE_AI:
+        text = tr("今日の AI の使用回数が、1日あたりの上限の {percent}% に達しました（{used} / {limit} 回）。\n"
+                  "AIタグ補完と合わせた回数です。上限は AI Studio で確認して、タブ7「🤖 AIタグ補完」で設定してください。",
+                  percent=f"{status.percent:.1f}", used=f"{status.used:,}", limit=f"{status.limit:,}")
+    else:
+        text = tr("今月の Google翻訳の使用量が、無料枠の {percent}% に達しました（{used} / {limit} 文字）。\n"
+                  "このアプリから送った分だけを数えています。Google Cloud の「予算とアラート」でも確認してください。",
+                  percent=f"{status.percent:.1f}", used=f"{status.used:,}", limit=f"{status.limit:,}")
+    QMessageBox.warning(parent, tr("自動翻訳の使用量"), text)
+
+
+# ---------------------------------------------------------------- 実行
+def run_with_progress(parent, label: str, total: int, work):
+    """work(cancelled, progress) を別スレッドで動かし、終わるまで進み具合を表示する（画面は固めない）。
+
+    cancelled() は［中止］が押されたら True。progress(done, total) で進み具合を伝える。
+    work の戻り値を返し、work の例外はそのまま投げ直す。
+    """
+    dialog = QProgressDialog(label, tr("中止"), 0, max(1, total), parent)
+    dialog.setWindowTitle(tr("自動翻訳"))
+    dialog.setWindowModality(Qt.WindowModal)
+    dialog.setMinimumDuration(0)
+    dialog.setValue(0)
+    cancel = threading.Event()
+    state = {"result": None, "error": None, "progress": 0}
+
+    def run():
+        try:
+            state["result"] = work(cancel.is_set, lambda done, _total: state.__setitem__("progress", done))
+        except Exception as error:  # noqa: BLE001 - 画面のスレッドで投げ直す
+            state["error"] = error
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    while thread.is_alive():
+        QApplication.processEvents(QEventLoop.AllEvents, 50)
+        thread.join(0.05)
+        dialog.setValue(min(state["progress"], dialog.maximum()))
+        if dialog.wasCanceled():
+            cancel.set()
+    dialog.close()
+    if state["error"] is not None:
+        raise state["error"]
+    return state["result"]
+
+
+def translate_missing(parent, tags) -> bool:
+    """訳のないタグを、設定した翻訳サービスで訳す。送る前に件数と使用量を見せて確認する。
+
+    上限（AI は1日あたりの回数、Google翻訳は無料枠）を超えそうなときは警告して［いいえ］を既定にし、
+    送った後に使用量がアラートの割合（既定 80%）以上ならアラートを出す。訳が増えたら True。
+    """
+    translator = get_translator()
+    if translator is None:
+        return False
+    settings = translator.settings
+    if not settings.enabled:
+        QMessageBox.information(parent, tr("自動翻訳"), tr("自動翻訳は、タブ7「🌐 タグの訳」で有効にすると使えます"))
+        return False
+    keys = translator.untranslated(tags)
+    if not keys:
+        QMessageBox.information(parent, tr("自動翻訳"), tr("訳のないタグはありません。"))
+        return False
+    if settings.service == SERVICE_AI:
+        prepared = _prepare_ai(parent, translator, keys, settings)
+    else:
+        prepared = _prepare_google(parent, translator, keys)
+    if prepared is None:
+        return False
+    message, over, work = prepared
+    box = QMessageBox(QMessageBox.Warning if over else QMessageBox.Question, tr("自動翻訳"), message,
+                      QMessageBox.Yes | QMessageBox.No, parent)
+    box.setDefaultButton(QMessageBox.No if over else QMessageBox.Yes)
+    if box.exec() != QMessageBox.Yes:
+        return False
+
+    try:
+        done = run_with_progress(parent, tr("{count} 個のタグを翻訳しています…", count=len(keys)), len(keys), work)
+        error = None
+    except TranslationError as exc:
+        done, error = exc.done, exc
+    if error is not None:
+        text = tr("翻訳できませんでした:\n{error}", error=error)
+        if done:
+            text += "\n" + tr("（止まるまでに {count} 個のタグを訳しました）", count=done)
+        QMessageBox.critical(parent, tr("自動翻訳"), text)
+    warn_if_usage_high(parent)
+    return bool(done)
+
+
+def _prepare_ai(parent, translator, keys, settings):
+    from core.ai_assist.llm import LLMError, create_provider
+
+    service = get_ai_service()
+    if service is None:
+        return None
+    try:
+        provider = create_provider(service.settings)
+    except LLMError as error:
+        QMessageBox.information(parent, tr("自動翻訳"),
+                                tr("AI に接続できません。タブ7「🤖 AIタグ補完」の設定を確認してください。\n{error}", error=error))
+        return None
+    requests = translator.ai_request_count(keys)
+    status = ai_usage_status(service.tracker, service.settings.rpd_limit, settings.alert_percent)
+    after = status.after(requests)
+    message = tr("訳のない {count} 個のタグを AI（{model}）に送ります（リクエスト {requests} 回）。",
+                 count=len(keys), model=service.settings.model_name, requests=requests)
+    if status.limit:
+        message += "\n" + tr("今日の使用回数: {used} / {limit} 回（{percent}%）→ 送信後 {after_percent}%",
+                             used=f"{status.used:,}", limit=f"{status.limit:,}",
+                             percent=f"{status.percent:.1f}", after_percent=f"{after.percent:.1f}")
+    else:
+        message += "\n" + tr("今日の使用回数: {used} 回（1日あたりの上限は未設定）", used=f"{status.used:,}")
+    message += "\n" + tr("AIタグ補完と同じ回数に数えます。")
+    if after.over:
+        message += "\n\n" + tr("⚠ 1日あたりの上限を超えます。上限に達した時点で止まり、その日は AIタグ補完も使えなくなります。")
+
+    def work(cancelled, progress):
+        return translator.translate_with_ai(keys, provider, service.tracker, cancelled, progress)
+    return message, after.over, work
+
+
+def _prepare_google(parent, translator, keys):
+    api_key = get_google_api_key()
+    if not api_key:
+        QMessageBox.information(parent, tr("自動翻訳"), tr("APIキーが登録されていません。タブ7「🌐 タグの訳」で登録してください。"))
+        return None
+    chars = translator.count_chars(keys)
+    status = translator.google_usage_status()
+    after = status.after(chars)
+    message = tr("訳のない {count} 個のタグ（{chars} 文字）を Google翻訳に送ります。\n"
+                 "今月の使用量: {used} / {limit} 文字（{percent}%）→ 送信後 {after_percent}%",
+                 count=len(keys), chars=f"{chars:,}", used=f"{status.used:,}", limit=f"{status.limit:,}",
+                 percent=f"{status.percent:.1f}", after_percent=f"{after.percent:.1f}")
+    if after.over:
+        message += "\n\n" + tr("⚠ 無料枠を超えます。超えた分は料金がかかります。")
+
+    def work(cancelled, progress):
+        return translator.translate_with_google(keys, api_key)
+    return message, after.over, work
 
 
 __all__ = [
-    "SOURCE_LABELS", "TRANSLATION_ROLE", "dictionary_translations", "get_translator", "make_google_button",
-    "save_translation", "set_translator", "translate_missing_with_google", "translation_item",
-    "update_google_button", "warn_if_usage_high",
+    "SOURCE_LABELS", "TRANSLATION_ROLE", "dictionary_translations", "get_ai_service", "get_translator",
+    "make_translate_button", "run_with_progress", "save_translation", "set_ai_service", "set_translator",
+    "translate_missing", "translation_item", "update_translate_button", "usage_status", "warn_if_usage_high",
 ]

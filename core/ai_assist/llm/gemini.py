@@ -122,7 +122,8 @@ class GeminiProvider(LLMProvider):
         self._use_schema = True
         self._requests = 0
 
-    def _gen_config(self, system: str, image: bool, max_output_tokens: int | None = None) -> types.GenerateContentConfig:
+    def _gen_config(self, system: str, image: bool, max_output_tokens: int | None = None,
+                    schema: dict | None = None) -> types.GenerateContentConfig:
         kw: dict = dict(
             system_instruction=system,
             temperature=self.config.temperature,
@@ -130,7 +131,7 @@ class GeminiProvider(LLMProvider):
             response_mime_type="application/json",
         )
         if self._use_schema:
-            kw["response_json_schema"] = COMPACT_SCHEMA
+            kw["response_json_schema"] = schema or COMPACT_SCHEMA
         level = self.config.gemini_thinking_level.strip().upper()
         if level:
             kw["thinking_config"] = types.ThinkingConfig(thinking_level=level)
@@ -138,13 +139,14 @@ class GeminiProvider(LLMProvider):
             kw["media_resolution"] = types.MediaResolution.MEDIA_RESOLUTION_LOW
         return types.GenerateContentConfig(**kw)
 
-    def generate(self, system: str, user: str, image: bytes | None = None) -> LLMResult:
+    def generate(self, system: str, user: str, image: bytes | None = None, schema: dict | None = None) -> LLMResult:
         contents: list = []
         if image is not None:
             contents.append(types.Part.from_bytes(data=image, mime_type="image/jpeg"))
         contents.append(user)
         has_image = image is not None
         self._requests = 0  # この問い合わせで API を呼んだ回数（_call が数える）
+        self._schema = schema
         try:
             try:
                 resp = self._call(system, contents, has_image)
@@ -193,7 +195,7 @@ class GeminiProvider(LLMProvider):
 
     def _call(self, system: str, contents: list, image: bool, max_output_tokens: int | None = None):
         """API を1回呼ぶ。サーバーの混雑（503 など）のときだけ、間隔を空けて最大2回まで再送する."""
-        config = self._gen_config(system, image, max_output_tokens)
+        config = self._gen_config(system, image, max_output_tokens, getattr(self, "_schema", None))
         attempts = len(_SERVER_RETRY_DELAYS) + 1
         for attempt in range(1, attempts + 1):
             self._requests += 1

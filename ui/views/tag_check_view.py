@@ -19,8 +19,8 @@ from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from ui.views.image_detail_view import ImageDetailDialog
 from ui.views.tag_check_remove import RemoveTagsTab
 from ui.widgets.translation_ui import (
-    TRANSLATION_ROLE, dictionary_translations, make_google_button, save_translation,
-    translate_missing_with_google, translation_item, update_google_button,
+    TRANSLATION_ROLE, dictionary_translations, make_translate_button, save_translation,
+    translate_missing, translation_item, update_translate_button,
 )
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
 from ui.style import LABEL_SECTION_TITLE, set_label_role
@@ -75,9 +75,9 @@ class TagCheckView(QWidget):
         set_label_role(lbl_tags_header, LABEL_SECTION_TITLE)
         header_row.addWidget(lbl_tags_header)
         header_row.addStretch()
-        self.btn_google_translate = make_google_button()
-        self.btn_google_translate.clicked.connect(self._translate_with_google)
-        header_row.addWidget(self.btn_google_translate)
+        self.btn_auto_translate = make_translate_button()
+        self.btn_auto_translate.clicked.connect(self._auto_translate)
+        header_row.addWidget(self.btn_auto_translate)
         left_layout.addLayout(header_row)
 
         # テーブル（「訳」の列だけダブルクリックで編集でき、JSON辞書に保存する）
@@ -272,9 +272,9 @@ class TagCheckView(QWidget):
         # 編集を確定した直後に表を作り直さないよう、イベントループに戻ってから更新する
         QTimer.singleShot(0, self.dictionary_saved.emit if saved else self.refresh_views)
 
-    def _translate_with_google(self):
+    def _auto_translate(self):
         tags = [s.tag for s in self.cleaner.get_summaries()]
-        if translate_missing_with_google(self, tags):
+        if translate_missing(self, tags):
             self.refresh_views()
 
     def set_suggester(self, suggester):
@@ -324,7 +324,7 @@ class TagCheckView(QWidget):
                 current_row = row
 
         self.table_tags.blockSignals(False)
-        update_google_button(self.btn_google_translate)
+        update_translate_button(self.btn_auto_translate)
 
         if current_row >= 0:
             self.table_tags.selectRow(current_row)
