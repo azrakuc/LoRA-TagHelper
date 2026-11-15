@@ -206,16 +206,17 @@ The tables in "🏷️ Check tags" and "🧽 Remove unwanted tags" have a "Trans
 - Translations are looked up in this order:
   1. Translations registered in the **JSON dictionary** (ones you edited)
   2. The **Danbooru tag CSV** (set in tab 7, "🔤 Autocomplete dictionary")
-  3. **Automatic translation** results (only if you set it up in tab 7; shown in italics)
+  3. **Automatic translations** (only if you set it up in tab 7; shown in **amber italics**)
 - Hover over a translation to see the full text and where it came from.
-- **Edit a translation:** double-click the "Translation" cell and change it. It is saved to the JSON dictionary. Leave it empty to remove the dictionary entry and fall back to the CSV and so on.
+- **Edit a translation:** double-click the "Translation" cell and change it. It is saved to the JSON dictionary. Editing an automatic translation makes it a confirmed translation shown in the normal color. Leave it empty to remove the dictionary entry (including the automatic one) and fall back to the CSV and so on.
   - In the dictionary editor, translations are saved together with the categories when you press "Save".
   - Without a JSON dictionary, translations cannot be saved. Create or select one in the settings.
 - **Fill gaps automatically:** "🌐 Translate missing" sends only the tags without a translation to the chosen service ([11.6](#116--tag-translations)).
   - Before sending, the number of tags and the usage (requests today for the AI, characters this month for Google Translate) are shown for confirmation. If the limit would be exceeded, you are warned and "No" is the default.
   - With the AI, progress is shown while waiting for responses. "Stop" cancels.
   - After sending, an alert appears if usage is 80% (adjustable) or more of the limit.
-  - Automatic translations are not added to the dictionary. Edit a cell to register a good translation.
+  - Automatic translations are saved to the JSON dictionary as soon as they arrive, so you do not need to register them by hand. The dictionary keeps them apart from the translations you edited.
+  - Without a JSON dictionary they stay only in the cache (`tag_translation_cache.json`) and are copied into the dictionary once you set one.
 
 ### Removing unwanted tags at once (🧽 不要タグ削除)
 
@@ -574,7 +575,7 @@ Settings for automatic translation, used for the "Translation" column in tab 2 a
   - AI: requests today and the share of the "requests per day" limit in "🤖 AI tag completion". **This includes AI tag completion requests.** Once the limit is reached, AI tag completion is also unavailable for the rest of the day. Without a daily limit, no share or alert can be shown (check the actual free-tier values in AI Studio).
   - Google Translate: characters sent this month and the share of the "Free tier" (500,000 characters at first). Setting up "Budgets & alerts" in Google Cloud is also a good idea.
   - Both count only what this app sent.
-- **What is sent:** only the text of tags without a translation, never images. Results are cached (`tag_translation_cache.json`, next to the settings file), so the same tag is not sent again. On the Gemini free tier, what you send may be used to improve Google's services.
+- **What is sent:** only the text of tags without a translation, never images. Results are saved to the JSON dictionary as automatic translations (or to `tag_translation_cache.json` next to the settings file when there is no JSON dictionary), so the same tag is not sent again. On the Gemini free tier, what you send may be used to improve Google's services.
 
 ---
 

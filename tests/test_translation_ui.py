@@ -238,9 +238,48 @@ class DictionaryEditorTest(TranslationUITestBase):
         self.assertEqual(dialog.table.item(cells["zxzx"], 1).text(), "G:zxzx")
         self.assertEqual(dialog.table.item(cells["hinagishi nozomi"], 1).text(), "雛岸のぞみ")
         dialog._save()
-        saved = json.loads(self.dictionary_path.read_text(encoding="utf-8"))["translations"]
-        # 手で直した訳だけを辞書に入れる（Google の訳はキャッシュのまま）
-        self.assertEqual(saved, {"hat": "帽子（辞書）", "hinagishi nozomi": "雛岸のぞみ"})
+        saved = json.loads(self.dictionary_path.read_text(encoding="utf-8"))
+        # 手で直した訳は translations、自動翻訳の訳は machine_translations に分けて入れる。
+        # 手で直したタグの自動翻訳の訳（G:hinagishi nozomi）は残さない
+        self.assertEqual(saved["translations"], {"hat": "帽子（辞書）", "hinagishi nozomi": "雛岸のぞみ"})
+        self.assertEqual(saved["machine_translations"], {"zxzx": "G:zxzx"})
+
+    def test_save_keeps_machine_translations_written_while_open(self):
+        from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
+        self.translator.store.cache["zxzx"] = "Z訳"
+        self.translator.save_machine_translations()
+        dialog = DictionaryEditorDialog(str(self.dictionary_path), ["hat", "zxzx"])
+        # 開いている間に、ほかの画面の自動翻訳が辞書ファイルに書いた
+        self.translator.store.cache["other tag"] = "別の訳"
+        self.translator.save_machine_translations()
+        cells = {dialog.table.item(r, 0).text(): r for r in range(dialog.table.rowCount())}
+        dialog.table.item(cells["zxzx"], 1).setText("")  # このダイアログで空にした訳は戻さない
+        dialog.table.item(cells["hat"], 1).setText("帽子")
+        dialog._save()
+        saved = json.loads(self.dictionary_path.read_text(encoding="utf-8"))
+        self.assertEqual(saved["translations"], {"hat": "帽子"})
+        self.assertEqual(saved["machine_translations"], {"other tag": "別の訳"})
+        self.assertNotIn("zxzx", self.translator.store.cache)
+
+
+class MachineTranslationColorTest(TranslationUITestBase):
+    def test_machine_translations_are_colored_and_hand_edits_are_not(self):
+        self.translator.store.cache["zxzx"] = "自動"
+        self.translator.save_machine_translations()
+        tables = translation_ui.dictionary_translations()
+        machine = translation_ui.translation_item("zxzx", tables)
+        self.assertEqual(machine.text(), "自動")
+        self.assertEqual(machine.foreground().color().name(), translation_ui.MACHINE_TRANSLATION_COLOR)
+        self.assertTrue(machine.font().italic())
+        for tag in ("hat", "smile"):  # 辞書（手）と CSV の訳は通常の色
+            item = translation_ui.translation_item(tag, tables)
+            self.assertNotEqual(item.foreground().color().name(), translation_ui.MACHINE_TRANSLATION_COLOR)
+            self.assertFalse(item.font().italic())
+        # 手で直すと通常の色になる
+        self.assertTrue(translation_ui.save_translation(None, "zxzx", "確かめた訳"))
+        edited = translation_ui.translation_item("zxzx", translation_ui.dictionary_translations())
+        self.assertEqual(edited.text(), "確かめた訳")
+        self.assertFalse(edited.font().italic())
 
 
 class SettingsWidgetTest(TranslationUITestBase):
