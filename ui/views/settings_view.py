@@ -17,6 +17,7 @@ from ui.widgets.tag_list_editor import TagListEditor
 class SettingsView(QWidget):
     settings_saved = Signal()
     dictionary_updated = Signal(str)
+    translation_settings_changed = Signal()  # 「🌐 タグの訳」の自動翻訳の設定をすぐ保存した
 
     def __init__(self, config_mgr: ConfigManager, parent=None, ai_service=None):
         super().__init__(parent)
@@ -121,6 +122,7 @@ class SettingsView(QWidget):
 
         # 画面が低いときに入力欄や注意書きが潰れないよう、スクロールできるようにする
         self.translation_settings_tab = TranslationSettingsWidget()
+        self.translation_settings_tab.settings_changed.connect(self._save_translation_settings)
         self.translation_settings_tab.setMinimumHeight(520)
         translation_scroll = QScrollArea()
         translation_scroll.setWidgetResizable(True)
@@ -203,6 +205,12 @@ class SettingsView(QWidget):
         for editor in (self.editor_always, self.editor_check,
                        self.sort_settings_tab.custom_tag_editor):
             editor.set_suggester(suggester)
+
+    def _save_translation_settings(self):
+        """自動翻訳のオン/オフなどは、変えたらすぐ保存する（接続テストだけして保存し忘れると、ボタンが押せないため）。"""
+        self.translation_settings_tab.settings().to_config(self.config_mgr.config)
+        self.config_mgr.save()
+        self.translation_settings_changed.emit()
 
     def _on_tags_changed(self):
         self._check_duplicates()

@@ -279,5 +279,28 @@ class SettingsWidgetTest(TranslationUITestBase):
         self.assertIn("未設定", widget.usage_label.text())
 
 
+class ImmediateSaveTest(TempDirTestCase):
+    """自動翻訳のオン/オフは、変えたらすぐ保存し、タブ2のボタンにすぐ反映する（保存し忘れでボタンが押せない問題）。"""
+
+    def test_checking_enable_saves_config_and_enables_tab2_buttons(self):
+        from ui.main_window import MainWindow
+        with mock.patch("core.history_manager.DEFAULT_HISTORY_FILE", self.tmp / "history.json"),                 mock.patch("ui.views.translation_settings.get_google_api_key", return_value=""):
+            config = ConfigManager(self.tmp / "config.json")
+            window = MainWindow(config)
+            self.addCleanup(window.deleteLater)
+            self.addCleanup(translation_ui.set_translator, None)
+            self.addCleanup(translation_ui.set_ai_service, None)
+            widget = window.settings_view.translation_settings_tab
+            widget.load(config.config)  # 読み込みでは保存しない
+            self.assertNotIn("tag_translation", json.loads((self.tmp / "config.json").read_text(encoding="utf-8")))
+            self.assertFalse(window.tag_check_view.btn_auto_translate.isEnabled())
+            widget.enabled.setChecked(True)  # ［設定を保存］は押さない
+        saved = json.loads((self.tmp / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["tag_translation"]["enabled"], True)
+        self.assertEqual(saved["tag_translation"]["service"], "ai")
+        self.assertTrue(window.tag_check_view.btn_auto_translate.isEnabled())
+        self.assertTrue(window.tag_check_view.remove_tab.translate_button.isEnabled())
+
+
 if __name__ == "__main__":
     unittest.main()

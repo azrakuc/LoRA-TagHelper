@@ -273,6 +273,11 @@ class TagCheckView(QWidget):
         # 編集を確定した直後に表を作り直さないよう、イベントループに戻ってから更新する
         QTimer.singleShot(0, self.dictionary_saved.emit if saved else self.refresh_views)
 
+    def update_translation_controls(self):
+        """自動翻訳の設定が変わった: ボタンの押せる・押せないを合わせる（表の作り直しはしない）。"""
+        update_translate_button(self.btn_auto_translate)
+        update_translate_button(self.remove_tab.translate_button)
+
     def _auto_translate(self):
         tags = [s.tag for s in self.cleaner.get_summaries()]
         if translate_missing(self, tags):
