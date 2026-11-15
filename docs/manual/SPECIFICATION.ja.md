@@ -586,6 +586,7 @@ tests/                   unittest
 - 重い処理は `start_worker` で別スレッドで実行します。
   - ワーカーのシグナルには、QObject の**バウンドメソッド**をつないでください。ラムダや関数をつなぐと、その処理がワーカー側のスレッドで動いてしまいます。
   - スレッドの後片付け（`on_thread_finished`）では、`finished_thread_is_current()` が真のときだけ参照を消してください。前の処理の後片付けは、次の処理を始めたあとに届くことがあります。
+- 部品のスタイルは `setStyleSheet("QLabel { color: ... }")` のように対象（セレクタ）を書いてください。対象のない `setStyleSheet("color: ...")` は、その部品と子の部品のツールチップにも効き、`ui/style.py` の `QToolTip`（白地に黒文字）より優先されて読めなくなります（`tests/test_tooltip_colors.py` で確認）。
 
 ### 翻訳ファイル（`locales/`）と新しい言語の追加
 

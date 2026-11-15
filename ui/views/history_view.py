@@ -131,7 +131,7 @@ class HistoryView(QWidget):
         # 下部詳細表示
         self.browser_detail = QTextBrowser()
         self.browser_detail.setMaximumHeight(150)
-        self.browser_detail.setStyleSheet("background-color: #141418; font-size: 12px;")
+        self.browser_detail.setStyleSheet("QTextBrowser { background-color: #141418; font-size: 12px; }")
         splitter.addWidget(self.browser_detail)
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 1)

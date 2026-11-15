@@ -48,7 +48,7 @@ class TagSortSettingsWidget(QWidget):
         top_layout = QHBoxLayout(top_box)
 
         lbl_fixed = QLabel(tr("デフォルト先頭固定タグ数:"))
-        lbl_fixed.setStyleSheet("font-weight: bold; color: #60a5fa;")
+        lbl_fixed.setStyleSheet("QLabel { font-weight: bold; color: #60a5fa; }")
         top_layout.addWidget(lbl_fixed)
 
         self.spin_default_fixed = QSpinBox()
@@ -135,7 +135,7 @@ class TagSortSettingsWidget(QWidget):
             "フォールバックさせず、強制的に 'その他' カテゴリへ送ります。\n"
             "辞書の意図通りのカテゴリ順に整列したい場合に推奨します。")
         )
-        self.chk_strict_mode.setStyleSheet("color: #d4d4d8; font-size: 12px; padding: 2px 0;")
+        self.chk_strict_mode.setStyleSheet("QCheckBox { color: #d4d4d8; font-size: 12px; padding: 2px 0; }")
         self.chk_strict_mode.stateChanged.connect(self._on_strict_mode_changed)
         layout.addWidget(self.chk_strict_mode)
 
@@ -171,16 +171,14 @@ class TagSortSettingsWidget(QWidget):
         self.lbl_custom_dictionary_disabled = QLabel(
             tr("JSON選択時はユーザーカスタム辞書は一時無効です。")
         )
-        self.lbl_custom_dictionary_disabled.setStyleSheet(
-            "color: #a1a1aa; font-size: 11px; font-style: italic;"
-        )
+        self.lbl_custom_dictionary_disabled.setStyleSheet("QLabel { color: #a1a1aa; font-size: 11px; font-style: italic; }")
         self.lbl_custom_dictionary_disabled.setWordWrap(True)
         self.lbl_custom_dictionary_disabled.hide()
         dict_layout.addWidget(self.lbl_custom_dictionary_disabled)
 
         grp_select_layout = QHBoxLayout()
         lbl_target_grp = QLabel(tr("編集対象グループ:"))
-        lbl_target_grp.setStyleSheet("font-weight: bold; color: #34d399;")
+        lbl_target_grp.setStyleSheet("QLabel { font-weight: bold; color: #34d399; }")
         grp_select_layout.addWidget(lbl_target_grp)
 
         self.combo_groups = QComboBox()

@@ -70,7 +70,7 @@ class ThumbnailCard(QFrame):
         self.btn_zoom = QPushButton("🔍")
         self.btn_zoom.setFixedSize(22, 20)
         self.btn_zoom.setToolTip(tr("画像を拡大表示"))
-        self.btn_zoom.setStyleSheet("padding: 0px; font-size: 11px;")
+        self.btn_zoom.setStyleSheet("QPushButton { padding: 0px; font-size: 11px; }")
         self.btn_zoom.clicked.connect(lambda: self.zoom_requested.emit(self))
         top_layout.addWidget(self.btn_zoom)
 
@@ -80,12 +80,12 @@ class ThumbnailCard(QFrame):
         self.img_label = QLabel()
         self.img_label.setFixedSize(self.thumb_size, self.thumb_size)
         self.img_label.setAlignment(Qt.AlignCenter)
-        self.img_label.setStyleSheet("background-color: #09090b; border-radius: 4px;")
+        self.img_label.setStyleSheet("QLabel { background-color: #09090b; border-radius: 4px; }")
         layout.addWidget(self.img_label)
 
         # ファイル名
         self.name_label = QLabel(self.item.filename)
-        self.name_label.setStyleSheet("font-size: 11px; color: #e4e4e7; font-weight: bold;")
+        self.name_label.setStyleSheet("QLabel { font-size: 11px; color: #e4e4e7; font-weight: bold; }")
         self.name_label.setWordWrap(False)
         self.name_label.setToolTip(self.item.filename)
         layout.addWidget(self.name_label)
@@ -233,10 +233,11 @@ class ThumbnailGrid(QScrollArea):
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self.setStyleSheet("background-color: #121215; border: 1px solid #27272a; border-radius: 6px;")
+        self.setStyleSheet("QScrollArea { background-color: #121215; border: 1px solid #27272a; border-radius: 6px; }")
 
         self.container = QWidget()
-        self.container.setStyleSheet("background-color: #121215;")
+        self.container.setObjectName("thumbnailContainer")
+        self.container.setStyleSheet("#thumbnailContainer { background-color: #121215; }")
         self.grid_layout = QGridLayout(self.container)
         self.grid_layout.setContentsMargins(12, 12, 12, 12)
         self.grid_layout.setSpacing(12)

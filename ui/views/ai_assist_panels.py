@@ -154,7 +154,7 @@ class ChatPanel(QSplitter):
             layout = QHBoxLayout(row)
             layout.setContentsMargins(0, 0, 0, 0)
             label = QLabel(f"Q. {question.question}")
-            label.setStyleSheet("font-weight: bold; color: #c4b5fd;")
+            label.setStyleSheet("QLabel { font-weight: bold; color: #c4b5fd; }")
             tip = (tr("はい → {yes_tags}\nいいえ → {no_tags}", yes_tags=', '.join(question.yes_tags) or tr('（なし）'), no_tags=', '.join(question.no_tags) or tr('（なし）')))
             label.setToolTip(tip)
             layout.addWidget(label, 1)

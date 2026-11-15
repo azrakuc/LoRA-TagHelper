@@ -44,7 +44,7 @@ class SettingsView(QWidget):
         """)
         warning_layout = QHBoxLayout(self.warning_frame)
         self.lbl_warning = QLabel()
-        self.lbl_warning.setStyleSheet("color: #fef3c7; font-weight: bold;")
+        self.lbl_warning.setStyleSheet("QLabel { color: #fef3c7; font-weight: bold; }")
         self.lbl_warning.setWordWrap(True)
         warning_layout.addWidget(self.lbl_warning)
         self.warning_frame.hide()

@@ -87,19 +87,19 @@ class DatasetView(QWidget):
         drop_layout.setSpacing(12)
 
         lbl_icon = QLabel("📁")
-        lbl_icon.setStyleSheet("font-size: 48px;")
+        lbl_icon.setStyleSheet("QLabel { font-size: 48px; }")
         lbl_icon.setAlignment(Qt.AlignCenter)
         drop_layout.addWidget(lbl_icon)
 
         lbl_prompt = QLabel(tr("LoRA学習用画像フォルダを選択してください\n(またはフォルダをここにドラッグ＆ドロップ)"))
-        lbl_prompt.setStyleSheet("font-size: 15px; font-weight: bold; color: #e4e4e7;")
+        lbl_prompt.setStyleSheet("QLabel { font-size: 15px; font-weight: bold; color: #e4e4e7; }")
         lbl_prompt.setAlignment(Qt.AlignCenter)
         drop_layout.addWidget(lbl_prompt)
 
         btn_select = QPushButton(tr("📂 フォルダを選択..."))
         btn_select.setObjectName("primaryBtn")
         btn_select.setFixedWidth(200)
-        btn_select.setStyleSheet("font-size: 14px; padding: 10px;")
+        btn_select.setStyleSheet("QPushButton { font-size: 14px; padding: 10px; }")
         btn_select.clicked.connect(self._select_folder)
         drop_layout.addWidget(btn_select, alignment=Qt.AlignCenter)
 
@@ -130,11 +130,11 @@ class DatasetView(QWidget):
         info_layout.setSpacing(8)
 
         self.lbl_current_path = QLabel(tr("選択フォルダ: なし"))
-        self.lbl_current_path.setStyleSheet("color: #60a5fa; font-weight: bold;")
+        self.lbl_current_path.setStyleSheet("QLabel { color: #60a5fa; font-weight: bold; }")
         info_layout.addWidget(self.lbl_current_path)
 
         self.lbl_stats = QLabel(tr("画像総数: 0 枚 | キャプション(txt)あり: 0 枚 | txtなし: 0 枚"))
-        self.lbl_stats.setStyleSheet("font-size: 13px; color: #d4d4d8;")
+        self.lbl_stats.setStyleSheet("QLabel { font-size: 13px; color: #d4d4d8; }")
         info_layout.addWidget(self.lbl_stats)
 
         main_layout.addWidget(self.info_group)
@@ -155,7 +155,7 @@ class DatasetView(QWidget):
         self.btn_start.setObjectName("primaryBtn")
         self.btn_start.setEnabled(False)
         self.btn_start.setFixedHeight(45)
-        self.btn_start.setStyleSheet("font-size: 15px; font-weight: bold;")
+        self.btn_start.setStyleSheet("QPushButton { font-size: 15px; font-weight: bold; }")
         self.btn_start.clicked.connect(self.start_cleaning_requested.emit)
         main_layout.addWidget(self.btn_start)
 
