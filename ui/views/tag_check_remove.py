@@ -162,6 +162,12 @@ class RemoveTagsTab(QWidget):
         self._populate_table()
         self._update_targets_view()
 
+    def reset(self):
+        """別のデータセットを読み込んだ: 削除対象と「次回からも自動で消す」を初期状態に戻す。"""
+        self._targets = []
+        self.always_check.setChecked(False)
+        self.direct_input.clear()
+
     def _populate_categories(self):
         # タブ3・4・画像比較と同じ判定と表示名
         self._classify = category_classifier(self.config_mgr)

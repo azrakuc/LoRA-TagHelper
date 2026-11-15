@@ -260,5 +260,20 @@ class EnglishMainWindowTest(unittest.TestCase):
         self.assertIsNone(JAPANESE.search(dialog.third_party_view.toPlainText()))
 
 
+
+class TrCallArgumentsTest(unittest.TestCase):
+    def test_no_tr_call_passes_a_value_named_text(self):
+        # tr(text, **values) の1つ目の引数名と同じ名前で値を渡すと TypeError になる（接続テストで起きた）
+        import ast
+        root = Path(__file__).resolve().parent.parent
+        bad = []
+        for path in list((root / "ui").rglob("*.py")) + list((root / "core").rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "tr"                         and any(keyword.arg == "text" for keyword in node.keywords):
+                    bad.append(f"{path.relative_to(root)}:{node.lineno}")
+        self.assertEqual(bad, [])
+
+
 if __name__ == "__main__":
     unittest.main()

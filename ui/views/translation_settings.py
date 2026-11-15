@@ -205,7 +205,7 @@ class TranslationSettingsWidget(QWidget):
         finally:
             self.update_usage()
         QMessageBox.information(self, tr("接続テスト"),
-                                tr("接続できました（smile → {text}）。", text=translator.store.cache.get("smile", "")))
+                                tr("接続できました（smile → {result}）。", result=translator.store.cache.get("smile", "")))
 
     def _test_google(self):
         """入力中のキーで「hello」を1件だけ訳してみる（5文字。成功したら使用量に足す）。"""
@@ -229,7 +229,7 @@ class TranslationSettingsWidget(QWidget):
             translator.store.add_usage(len("hello"))
             translator.store.save()
         self.update_usage()
-        QMessageBox.information(self, tr("接続テスト"), tr("接続できました（hello → {text}）。", text=result[0] if result else ""))
+        QMessageBox.information(self, tr("接続テスト"), tr("接続できました（hello → {result}）。", result=result[0] if result else ""))
 
 
 __all__ = ["TranslationSettingsWidget"]
