@@ -62,19 +62,19 @@ class PreviewView(QWidget):
         summary_layout.setSpacing(8)
 
         self.lbl_summary = QLabel(tr("変更対象画像数: 0 枚 | 削除タグ数: 0 個"))
-        self.lbl_summary.setStyleSheet("font-size: 13px; font-weight: bold; color: #93c5fd;")
+        self.lbl_summary.setStyleSheet("QLabel { font-size: 13px; font-weight: bold; color: #93c5fd; }")
         summary_layout.addWidget(self.lbl_summary)
         summary_layout.addStretch(1)
 
         self.btn_save = QPushButton(tr("💾 確定して保存 (txtを更新)"))
         self.btn_save.setObjectName("successBtn")
-        self.btn_save.setStyleSheet("font-size: 12px; padding: 5px 12px;")
+        self.btn_save.setStyleSheet("QPushButton { font-size: 12px; padding: 5px 12px; }")
         self.btn_save.setToolTip(tr("現在の差分をバックアップ後、txtファイルへ保存します"))
         self.btn_save.clicked.connect(self._on_save_clicked)
         summary_layout.addWidget(self.btn_save)
 
         lbl_fixed = QLabel(tr("先頭固定"))
-        lbl_fixed.setStyleSheet("color: #d4d4d8; font-size: 12px;")
+        lbl_fixed.setStyleSheet("QLabel { color: #d4d4d8; font-size: 12px; }")
         summary_layout.addWidget(lbl_fixed)
 
         self.spin_fixed = QSpinBox()
@@ -87,7 +87,7 @@ class PreviewView(QWidget):
 
         self.btn_auto_sort = QPushButton(tr("↕ タグを整列"))
         self.btn_auto_sort.setObjectName("primaryBtn")
-        self.btn_auto_sort.setStyleSheet("font-size: 12px; padding: 5px 12px;")
+        self.btn_auto_sort.setStyleSheet("QPushButton { font-size: 12px; padding: 5px 12px; }")
         self.btn_auto_sort.setToolTip(tr("設定中の辞書カテゴリ順でタグを並べ替えます"))
         self.btn_auto_sort.clicked.connect(self._on_auto_sort_clicked)
         summary_layout.addWidget(self.btn_auto_sort)
@@ -96,7 +96,7 @@ class PreviewView(QWidget):
 
         category_order_row = QHBoxLayout()
         category_order_label = QLabel(tr("カテゴリ順"))
-        category_order_label.setStyleSheet("font-weight: bold; color: #d4d4d8;")
+        category_order_label.setStyleSheet("QLabel { font-weight: bold; color: #d4d4d8; }")
         category_order_row.addWidget(category_order_label)
 
         self.list_category_order = QListWidget()
@@ -179,14 +179,11 @@ class PreviewView(QWidget):
         self.lbl_image_preview = QLabel(tr("画像を選択してください"))
         self.lbl_image_preview.setAlignment(Qt.AlignCenter)
         self.lbl_image_preview.setFixedSize(180, 130)
-        self.lbl_image_preview.setStyleSheet(
-            "background-color: #141418; color: #a1a1aa; "
-            "border: 1px solid #3f3f46; border-radius: 4px;"
-        )
+        self.lbl_image_preview.setStyleSheet("QLabel { background-color: #141418; color: #a1a1aa; border: 1px solid #3f3f46; border-radius: 4px; }")
         right_layout.addWidget(self.lbl_image_preview, alignment=Qt.AlignLeft)
 
         self.browser_diff = QTextBrowser()
-        self.browser_diff.setStyleSheet("font-family: Consolas, monospace; font-size: 13px; background-color: #141418;")
+        self.browser_diff.setStyleSheet("QTextBrowser { font-family: Consolas, monospace; font-size: 13px; background-color: #141418; }")
         right_layout.addWidget(self.browser_diff)
 
         splitter.addWidget(right_widget)

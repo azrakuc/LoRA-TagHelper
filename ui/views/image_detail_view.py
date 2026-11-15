@@ -38,7 +38,7 @@ class ImageDetailDialog(QDialog):
         # トップバー（ファイル名、インデックス、前後ナビゲーション）
         top_bar = QHBoxLayout()
         self.lbl_title = QLabel()
-        self.lbl_title.setStyleSheet("font-size: 15px; font-weight: bold; color: #60a5fa;")
+        self.lbl_title.setStyleSheet("QLabel { font-size: 15px; font-weight: bold; color: #60a5fa; }")
         top_bar.addWidget(self.lbl_title)
 
         top_bar.addStretch()
@@ -48,7 +48,7 @@ class ImageDetailDialog(QDialog):
         top_bar.addWidget(self.btn_prev)
 
         self.lbl_counter = QLabel()
-        self.lbl_counter.setStyleSheet("color: #a1a1aa; padding: 0 8px;")
+        self.lbl_counter.setStyleSheet("QLabel { color: #a1a1aa; padding: 0 8px; }")
         top_bar.addWidget(self.lbl_counter)
 
         self.btn_next = QPushButton(tr("次の画像 ▶"))
@@ -67,7 +67,7 @@ class ImageDetailDialog(QDialog):
 
         self.lbl_image = QLabel()
         self.lbl_image.setAlignment(Qt.AlignCenter)
-        self.lbl_image.setStyleSheet("background-color: #09090b; border: 1px solid #27272a; border-radius: 6px;")
+        self.lbl_image.setStyleSheet("QLabel { background-color: #09090b; border: 1px solid #27272a; border-radius: 6px; }")
         img_layout.addWidget(self.lbl_image)
 
         self.lbl_info = QLabel()
@@ -83,11 +83,11 @@ class ImageDetailDialog(QDialog):
         edit_layout.setSpacing(8)
 
         lbl_edit_title = QLabel(tr("キャプション / タグ編集 (カンマ区切り)"))
-        lbl_edit_title.setStyleSheet("font-weight: bold; color: #f4f4f5;")
+        lbl_edit_title.setStyleSheet("QLabel { font-weight: bold; color: #f4f4f5; }")
         edit_layout.addWidget(lbl_edit_title)
 
         self.txt_caption = QTextEdit()
-        self.txt_caption.setStyleSheet("font-size: 13px; line-height: 1.4;")
+        self.txt_caption.setStyleSheet("QTextEdit { font-size: 13px; line-height: 1.4; }")
         self.txt_caption.textChanged.connect(self._on_text_changed)
         edit_layout.addWidget(self.txt_caption)
 
@@ -99,18 +99,18 @@ class ImageDetailDialog(QDialog):
 
         # 確認チェックボックス
         self.chk_confirm = QCheckBox(tr("この画像を確認済みにする"))
-        self.chk_confirm.setStyleSheet("font-weight: bold; font-size: 13px; color: #34d399;")
+        self.chk_confirm.setStyleSheet("QCheckBox { font-weight: bold; font-size: 13px; color: #34d399; }")
         self.chk_confirm.toggled.connect(self._on_check_toggled)
         edit_layout.addWidget(self.chk_confirm)
 
         # 元のキャプション表示（比較用）
         lbl_orig_title = QLabel(tr("元のキャプション:"))
-        lbl_orig_title.setStyleSheet("color: #71717a; font-size: 11px; margin-top: 10px;")
+        lbl_orig_title.setStyleSheet("QLabel { color: #71717a; font-size: 11px; margin-top: 10px; }")
         edit_layout.addWidget(lbl_orig_title)
 
         self.lbl_orig_caption = QLabel()
         self.lbl_orig_caption.setWordWrap(True)
-        self.lbl_orig_caption.setStyleSheet("color: #71717a; font-size: 11px; background-color: #18181b; padding: 6px; border-radius: 4px;")
+        self.lbl_orig_caption.setStyleSheet("QLabel { color: #71717a; font-size: 11px; background-color: #18181b; padding: 6px; border-radius: 4px; }")
         edit_layout.addWidget(self.lbl_orig_caption)
 
         edit_layout.addStretch()

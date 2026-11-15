@@ -125,6 +125,7 @@ QT_QPA_PLATFORM=offscreen .venv/Scripts/python.exe -m unittest discover -s tests
 - **重い処理は `ui/workers.py` の `start_worker` で別スレッドで実行します。**
   - シグナルには QObject のバウンドメソッドをつなぎます。
   - 後片付けでは `finished_thread_is_current()` を確かめてから参照を消します。
+- **部品のスタイルには対象を書きます。** `setStyleSheet("QLabel { color: ... }")` のように書き、`setStyleSheet("color: ...")` とは書きません。対象のないスタイルはその部品と子の部品のツールチップにも効き、白地に薄い文字・暗い背景に黒文字になって読めなくなります。テスト（`tests/test_tooltip_colors.py`）で失敗します。
 - **改行コードは LF です。** リポジトリのファイルはすべて LF で入っています。`core.autocrlf=true` の環境で `git checkout` などをすると CRLF で書き出されることがあるので、コミットの前に確認してください。
   ```bash
   tr -cd '\r' < 対象ファイル | wc -c   # 0 なら LF のみ

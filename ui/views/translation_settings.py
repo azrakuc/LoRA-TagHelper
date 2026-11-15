@@ -25,7 +25,7 @@ from ui.widgets.translation_ui import get_ai_service, get_translator, run_with_p
 def _note(text: str) -> QLabel:
     label = QLabel(text)
     label.setWordWrap(True)
-    label.setStyleSheet("color: #a1a1aa; font-size: 11px;")
+    label.setStyleSheet("QLabel { color: #a1a1aa; font-size: 11px; }")
     return label
 
 
@@ -192,7 +192,7 @@ class TranslationSettingsWidget(QWidget):
         if status.alert:
             text += "　" + tr("⚠ アラートの割合を超えています")
         self.usage_label.setText(text)
-        self.usage_label.setStyleSheet("color: #f87171; font-weight: bold;" if status.alert else "")
+        self.usage_label.setStyleSheet("QLabel { color: #f87171; font-weight: bold; }" if status.alert else "")
 
     def showEvent(self, event):
         # AIタグ補完の設定（モデル・1日あたりの上限）を変えた後に開いても、最新の値で表示する

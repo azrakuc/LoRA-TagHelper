@@ -75,7 +75,7 @@ class DictionaryEditorDialog(QDialog):
         layout.addWidget(self.table)
 
         self.save_progress_label = QLabel(tr("辞書を保存しています…"))
-        self.save_progress_label.setStyleSheet("color: #8ab4f8; font-weight: bold;")
+        self.save_progress_label.setStyleSheet("QLabel { color: #8ab4f8; font-weight: bold; }")
         self.save_progress_label.hide()
         layout.addWidget(self.save_progress_label)
         self.save_progress = QProgressBar()
