@@ -45,7 +45,14 @@ def start_worker(
     Pass bound methods of QObjects (e.g. ``self._on_done``) as callbacks so that Qt
     delivers them on the GUI thread. Plain functions/lambdas would be called directly
     from the worker thread. The caller must keep a reference to ``worker`` until
-    ``on_thread_finished`` runs.
+    ``on_thread_finished`` runs, then drop it: the worker is owned by Python and is
+    deleted on the GUI thread when the last reference goes.
+
+    The worker is deliberately not deleted with ``deleteLater`` on the worker thread.
+    That deletion ran while the GUI thread was handling ``on_finished``: the worker
+    thread held Qt's internal lock and waited for the GIL, and the GUI thread held the
+    GIL and waited for that lock, so the app could freeze (a deadlock; seen in about a
+    third of stress runs of the translation tests, 2026-11-16).
     """
     thread = QThread(parent)
     worker.moveToThread(thread)
@@ -54,7 +61,6 @@ def start_worker(
         worker.progress.connect(on_progress)
     worker.finished.connect(on_finished)
     worker.finished.connect(thread.quit)
-    worker.finished.connect(worker.deleteLater)
     thread.finished.connect(thread.deleteLater)
     if on_thread_finished is not None:
         thread.finished.connect(on_thread_finished)
