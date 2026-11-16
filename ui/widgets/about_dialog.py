@@ -1,4 +1,4 @@
-"""「ヘルプ → LoRA-TagHelper について」の画面。著作権表示とライセンス、使っているライブラリを表示する。"""
+"""「ヘルプ → LoRA-TagHelper について」の画面。バージョン、著作権表示とライセンス、使っているライブラリを表示する。"""
 
 from pathlib import Path
 
@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.i18n import N_, tr
+from core.version import __version__
 from ui.style import LABEL_HINT, LABEL_SECTION_TITLE, set_label_role
 
 APP_NAME = "LoRA-TagHelper"
@@ -48,6 +49,9 @@ class AboutDialog(QDialog):
         title = QLabel(APP_NAME)
         set_label_role(title, LABEL_SECTION_TITLE)
         layout.addWidget(title)
+
+        self.version_label = QLabel(tr("バージョン {version}", version=__version__))
+        layout.addWidget(self.version_label)
 
         description = QLabel(tr(APP_DESCRIPTION))
         description.setWordWrap(True)

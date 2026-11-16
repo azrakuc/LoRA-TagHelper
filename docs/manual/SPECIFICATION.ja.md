@@ -532,6 +532,7 @@ core/                    Qt に依存しない処理
   tag_translation.py     タグの訳（辞書・CSV・自動翻訳の順に検索、辞書への保存、AI / Google翻訳での自動翻訳と使用量）
   tag_sorter.py          整列と分類
   tag_dictionary.py      JSON 辞書の読み込み、正規化、並び順のキー
+  version.py             アプリのバージョン（Git のタグ vX.Y と同じ番号）
   file_safety.py         壊れたファイルを `.bak` に退避する共通の処理（設定・履歴・自動翻訳のキャッシュ）
   dictionary_io.py       辞書のバックアップ（新しい 30 個を残す）、一時ファイル経由の保存、設定画面の辞書操作（確認・テンプレート作成・マージ）
   dictionary_merger.py   辞書のマージと、食い違いの検出
@@ -571,7 +572,7 @@ ui/                      PySide6 の画面
     sort_settings_view.py      タブ7「タグ自動整列・辞書設定」
     ai_assist_settings.py      タブ7「AIタグ補完」
     translation_settings.py    タブ7「タグの訳」（自動翻訳の設定と使用量）
-  widgets/               サムネイル一覧、辞書エディタ、候補パネル、オートコンプリート欄、タグ一覧の編集（tag_list_editor.py）、著作権とライセンスの表示（about_dialog.py）、訳のセルと自動翻訳の確認・実行（translation_ui.py）
+  widgets/               サムネイル一覧、辞書エディタ、候補パネル、オートコンプリート欄、タグ一覧の編集（tag_list_editor.py）、バージョン・著作権・ライセンスの表示（about_dialog.py）、訳のセルと自動翻訳の確認・実行（translation_ui.py）
   workers.py             バックグラウンド処理の共通部品（FunctionWorker / start_worker / finished_thread_is_current）
   thumbnails.py          サムネイルの読み込み（QImageReader で縮小しながら読む）と共有キャッシュ
   style.py               テーマとラベルの見た目（チェックボックスの印は icons/ の SVG）
@@ -635,7 +636,7 @@ python -m unittest discover -s tests -t .
 - 画面のテストは、PySide6 がない環境では飛ばします。
 - AI のテストは、pydantic と rapidfuzz がない環境では飛ばします。
 - 画面のない環境で動かすときは、`QT_QPA_PLATFORM=offscreen` を設定します。
-- すべての依存ライブラリがそろった環境では、414件のテストが通ります。
+- すべての依存ライブラリがそろった環境では、419件のテストが通ります。
 - AI のテストは偽の LLM を使います。実際の API には接続しません。
 
 ---

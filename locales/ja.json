@@ -689,6 +689,7 @@
     "APIキーの保存": "APIキーの保存",
     "全文: {url}": "全文: {url}",
     "{app} について": "{app} について",
+    "バージョン {version}": "バージョン {version}",
     "{license} で公開しています。": "{license} で公開しています。",
     "ライセンス": "ライセンス",
     "{name}  —  {license}（{use}）": "{name}  —  {license}（{use}）",

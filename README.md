@@ -4,6 +4,8 @@
 
 A desktop tool for organizing and cleaning up the tags in the captions (`.txt`) of LoRA training images.
 
+Current version: **v0.12**. All versions are listed under [Tags](https://github.com/azrakuc/LoRA-TagHelper/tags).
+
 ## Features
 
 - **Automatic removal of unwanted tags:** Registered tags, such as quality tags, are removed automatically when a folder is loaded (exact matches only).
@@ -46,6 +48,8 @@ The libraries this tool uses keep their own licenses (PySide6 is LGPL-3.0; the o
 ## 日本語
 
 LoRA 学習用画像のキャプション（`.txt`）に書かれたタグを、整理・クレンジングするためのデスクトップツールです。
+
+現在のバージョンは **v0.12** です。これまでのバージョンは [Tags](https://github.com/azrakuc/LoRA-TagHelper/tags) で見られます。
 
 ### 主な機能
 

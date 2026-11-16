@@ -536,6 +536,7 @@ core/                    Logic with no Qt dependency
   tag_translation.py     Tag translations (lookup in dictionary, CSV, automatic order; saving to the dictionary; AI / Google automatic translation and usage)
   tag_sorter.py          Sorting and categorization
   tag_dictionary.py      JSON dictionary loading, normalization, sort keys
+  version.py             The app version (same number as the Git tag vX.Y)
   file_safety.py         Shared helper that moves a corrupt file aside to `.bak` (settings, history, translation cache)
   dictionary_io.py       Dictionary backups (newest 30 kept), saving through a temporary file, settings-tab dictionary operations (check, template, merge)
   dictionary_merger.py   Dictionary merging and conflict detection
@@ -573,7 +574,7 @@ ui/                      PySide6 screens
     sort_settings_view.py      Tab 7 "Tag sorting & dictionary"
     ai_assist_settings.py      Tab 7 "AI tag completion"
     translation_settings.py    Tab 7 "Tag translations" (automatic translation settings and usage)
-  widgets/               Thumbnail grid, dictionary editor, candidate panel, autocomplete fields, tag list editor (tag_list_editor.py), copyright and license (about_dialog.py), translation cells and running automatic translation (translation_ui.py)
+  widgets/               Thumbnail grid, dictionary editor, candidate panel, autocomplete fields, tag list editor (tag_list_editor.py), version, copyright and license (about_dialog.py), translation cells and running automatic translation (translation_ui.py)
   workers.py             Shared background-task helpers (FunctionWorker / start_worker / finished_thread_is_current)
   thumbnails.py          Thumbnail loading (scaled while decoding with QImageReader) and shared caches
   style.py               Theme and label styles (check box marks are the SVGs in icons/)
@@ -636,7 +637,7 @@ python -m unittest discover -s tests -t .
 - UI tests are skipped when PySide6 is not installed.
 - AI tests are skipped when pydantic or rapidfuzz is not installed.
 - To run without a display, set `QT_QPA_PLATFORM=offscreen`.
-- With all dependencies installed, 414 tests pass.
+- With all dependencies installed, 419 tests pass.
 - The AI tests use a fake LLM. They never connect to a real API.
 
 ---
