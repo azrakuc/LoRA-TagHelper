@@ -19,7 +19,7 @@ from core.tag_translation import (
     SERVICE_AI, SERVICE_GOOGLE, TranslationError, TranslationSettings, UsageStatus, ai_usage_status,
     get_google_api_key, google_translate, set_google_api_key,
 )
-from ui.widgets.translation_ui import get_ai_service, get_translator, run_with_progress
+from ui.widgets.translation_ui import get_ai_service, get_translator, run_translation
 
 
 def _note(text: str) -> QLabel:
@@ -212,14 +212,14 @@ class TranslationSettingsWidget(QWidget):
             QMessageBox.critical(self, tr("接続テスト"), tr("接続できませんでした:\n{error}", error=error))
             return
         translator.store.cache.pop("smile", None)
-        try:
-            run_with_progress(self, tr("接続を確かめています…"), 1,
-                              lambda cancelled, progress: translator.translate_with_ai(["smile"], provider, service.tracker))
-        except TranslationError as error:
+
+        def fetch(batch, cancelled, progress):
+            translator.fetch_with_ai(["smile"], provider, batch, service.tracker)
+        _done, error = run_translation(self, tr("接続を確かめています…"), 1, translator, fetch)
+        self.update_usage()
+        if error is not None:
             QMessageBox.critical(self, tr("接続テスト"), tr("接続できませんでした:\n{error}", error=error))
             return
-        finally:
-            self.update_usage()
         QMessageBox.information(self, tr("接続テスト"),
                                 tr("接続できました（smile → {result}）。", result=translator.store.cache.get("smile", "")))
         self._offer_to_enable()

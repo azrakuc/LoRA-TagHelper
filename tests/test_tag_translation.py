@@ -10,7 +10,7 @@ from core.dictionary_merger import merge_tag_dictionaries
 from core.tag_dictionary import build_empty_dictionary_template
 from core.tag_suggester import TagSuggestion
 from core.tag_translation import (
-    SOURCE_CSV, SOURCE_DICTIONARY, SOURCE_MACHINE, TranslationSettings, TranslationStore,
+    SOURCE_CSV, SOURCE_DICTIONARY, SOURCE_MACHINE, TranslationBatch, TranslationSettings, TranslationStore,
     TagTranslator, TranslationError, add_machine_translations, apply_translations, google_translate,
 )
 from tests.helpers import TempDirTestCase
@@ -270,6 +270,97 @@ class TranslationStoreCorruptFileTest(TempDirTestCase):
         store.save()
         self.assertEqual(TranslationStore(self.path).cache, {"smile": "笑顔"})
         self.assertEqual(len(list(self.tmp.glob("tag_translation_cache.json.*.bak"))), 1)
+
+
+class FetchAndCommitTest(TranslatorTestBase):
+    """レビュー #20 M3: 通信（fetch_*）は別スレッドで動かせるよう何も保存せず、保存（commit）は終わってから 1 回だけ行う。"""
+
+    def setUp(self):
+        super().setUp()
+        from core.ai_assist.llm.usage import UsageTracker
+        self.tracker = UsageTracker(self.tmp / "ai_usage.json", rpm=0, rpd=100)
+        self.cache_path = self.tmp / "google_translate.json"
+
+    def test_google_fetch_only_collects_and_commit_saves(self):
+        batch = TranslationBatch()
+        self.translator.fetch_with_google(["zxzx", "blush"], "KEY", batch)
+        self.assertEqual(batch.results, {"zxzx": "訳:zxzx", "blush": "訳:blush"})
+        self.assertEqual(batch.chars_sent, self.translator.count_chars(["zxzx", "blush"]))
+        # fetch は、キャッシュ・使用量・ファイル・辞書のどれにも触れない
+        self.assertEqual((self.translator.store.cache, self.translator.store.usage), ({}, {}))
+        self.assertFalse(self.cache_path.exists())
+        self.assertNotIn("machine_translations", json.loads(self.dictionary_path.read_text(encoding="utf-8")))
+        self.assertEqual(self.translator.commit(batch), 2)
+        self.assertEqual(self.translator.lookup("zxzx"), ("訳:zxzx", SOURCE_MACHINE))
+        self.assertEqual(TranslationStore(self.cache_path).month_usage(), batch.chars_sent)
+        self.assertEqual(json.loads(self.dictionary_path.read_text(encoding="utf-8"))["machine_translations"]["blush"], "訳:blush")
+
+    def test_ai_fetch_only_collects_and_commit_saves(self):
+        batch = TranslationBatch()
+        self.translator.fetch_with_ai(["zxzx"], FakeProvider(), batch, self.tracker)
+        self.assertEqual(batch.results, {"zxzx": "AI:zxzx"})
+        self.assertEqual(self.translator.store.cache, {})
+        self.assertFalse(self.cache_path.exists())
+        self.assertEqual(self.tracker.today()["requests"], 1)      # 使用回数は通信のたびに数える
+        self.assertEqual(self.translator.commit(batch), 1)
+        self.assertEqual(TranslationStore(self.cache_path).cache, {"zxzx": "AI:zxzx"})
+
+    def test_google_cancel_between_requests(self):
+        # Google 翻訳でも、リクエストとリクエストの間（100 件ごと）で中止できる
+        keys = [f"tag{i}" for i in range(250)]
+        batch = TranslationBatch()
+        progress = []
+        self.translator.fetch_with_google(keys, "KEY", batch, cancelled=lambda: len(self.sent) >= 1,
+                                          progress=lambda done, total: progress.append((done, total)))
+        self.assertEqual([len(texts) for texts, _ in self.sent], [100])    # 最初の 1 回だけ送った
+        self.assertEqual(len(batch.results), 100)
+        self.assertEqual(progress, [(100, 250)])
+        self.assertEqual(batch.chars_sent, self.translator.count_chars(keys[:100]))
+
+    def test_google_progress_is_reported_per_request(self):
+        progress = []
+        self.translator.fetch_with_google([f"tag{i}" for i in range(250)], "KEY", TranslationBatch(),
+                                          progress=lambda done, total: progress.append((done, total)))
+        self.assertEqual(progress, [(100, 250), (200, 250), (250, 250)])
+
+    def test_error_carries_what_was_collected_so_far(self):
+        calls = []
+
+        def flaky(texts, api_key):
+            calls.append(texts)
+            if len(calls) == 2:
+                raise TranslationError("HTTP 403")
+            return ["x"] * len(texts)
+        self.translator.translate_func = flaky
+        batch = TranslationBatch()
+        with self.assertRaises(TranslationError) as raised:
+            self.translator.fetch_with_google([f"t{i}" for i in range(150)], "KEY", batch)
+        self.assertEqual(raised.exception.done, 100)
+        self.assertIs(raised.exception.batch, batch)
+        self.assertEqual(len(batch.results), 100)
+        self.assertEqual(batch.chars_sent, self.translator.count_chars([f"t{i}" for i in range(100)]))
+
+    def test_unexpected_error_becomes_a_translation_error_and_keeps_partial_results(self):
+        from core.ai_assist.llm.usage import UsageTracker
+
+        class Boom(FakeProvider):
+            def generate(self, system, user, image=None, schema=None):
+                if self.calls:
+                    raise RuntimeError("provider bug")
+                return super().generate(system, user, image, schema)
+        from core.tag_translation import AI_BATCH_SIZE
+        batch = TranslationBatch()
+        keys = [f"t{i}" for i in range(AI_BATCH_SIZE * 2)]
+        with self.assertLogs("core.tag_translation", level="ERROR"):
+            with self.assertRaises(TranslationError) as raised:
+                self.translator.fetch_with_ai(keys, Boom(), batch, UsageTracker(self.tmp / "u.json", rpm=0, rpd=100))
+        self.assertIn("provider bug", str(raised.exception))
+        self.assertEqual((raised.exception.done, len(batch.results)), (AI_BATCH_SIZE, AI_BATCH_SIZE))
+
+    def test_translate_with_wrappers_still_collect_and_save_in_one_call(self):
+        self.assertEqual(self.translator.translate_with_google(["zxzx"], "KEY"), 1)
+        self.assertEqual(TranslationStore(self.cache_path).cache["zxzx"], "訳:zxzx")
+        self.assertEqual(self.translator.translate_with_google(["a", "b"], "KEY", cancelled=lambda: True), 0)
 
 
 class FakeProvider:

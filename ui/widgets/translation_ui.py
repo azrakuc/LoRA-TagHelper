@@ -5,21 +5,26 @@ set_translator / set_ai_service で登録する。表や辞書エディタは ge
 （登録されていなければ訳の列は空になる）。
 """
 
+import logging
 import threading
 
-from PySide6.QtCore import QEventLoop, Qt
+from PySide6.QtCore import QEventLoop, QObject, Qt
 from PySide6.QtGui import QBrush, QColor, QFont
-from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog, QPushButton, QTableWidgetItem
+from PySide6.QtWidgets import QMessageBox, QProgressDialog, QPushButton, QTableWidgetItem
 
 from core.i18n import N_, tr
 from core.tag_dictionary import normalize_tag
 from core.tag_translation import (
-    SERVICE_AI, SOURCE_CSV, SOURCE_DICTIONARY, SOURCE_MACHINE, DictionaryTranslations, TranslationError,
-    ai_usage_status, get_google_api_key,
+    SERVICE_AI, SOURCE_CSV, SOURCE_DICTIONARY, SOURCE_MACHINE, DictionaryTranslations, TranslationBatch,
+    TranslationError, ai_usage_status, get_google_api_key,
 )
+from ui.workers import FunctionWorker, start_worker
+
+logger = logging.getLogger(__name__)
 
 _translator = None
 _ai_service = None
+_active_runs = []  # 実行中の自動翻訳（スレッドが終わるまで残す。終了時の待機が見る）
 
 SOURCE_LABELS = {
     SOURCE_DICTIONARY: N_("JSON辞書"),
@@ -160,38 +165,103 @@ def warn_if_usage_high(parent) -> None:
 
 
 # ---------------------------------------------------------------- 実行
-def run_with_progress(parent, label: str, total: int, work):
-    """work(cancelled, progress) を別スレッドで動かし、終わるまで進み具合を表示する（画面は固めない）。
+def translation_running() -> bool:
+    """自動翻訳の通信が動いているか。アプリを終えるときに、終わるのを待つかどうかの判断に使う。"""
+    return bool(_active_runs)
 
-    cancelled() は［中止］が押されたら True。progress(done, total) で進み具合を伝える。
-    work の戻り値を返し、work の例外はそのまま投げ直す。
+
+def request_cancel() -> None:
+    """動いている自動翻訳を、次のリクエストの前で止める（［中止］と同じ）。アプリを終えるときにも使う。"""
+    for run in list(_active_runs):
+        run.cancel.set()
+
+
+class _Run(QObject):
+    """別スレッドで動かす1回分の処理。結果と進み具合は、画面のスレッドで受け取る。
+
+    start_worker の決まり（コールバックは QObject のメソッドにする）に合わせて、受け取る側を QObject にしてある。
+    """
+
+    def __init__(self, dialog, work, loop):
+        super().__init__()
+        self.cancel = threading.Event()
+        self.dialog = dialog
+        self.work = work
+        self.loop = loop
+        self.outcome = None  # ("ok", 戻り値) または ("error", 例外)
+
+    def call(self, _report_progress, *_args):  # 別スレッドで動く（FunctionWorker から呼ばれる）
+        try:
+            return ("ok", self.work(self.cancel.is_set, lambda done, total: _report_progress("", done, total)))
+        except Exception as error:  # noqa: BLE001 - 画面のスレッドで投げ直す
+            return ("error", error)
+
+    def on_progress(self, _phase, done, _total):
+        self.dialog.setValue(min(done, self.dialog.maximum()))
+
+    def on_finished(self, outcome, _error):
+        self.outcome = outcome
+        self.loop.quit()
+
+    def on_thread_finished(self):
+        if self in _active_runs:
+            _active_runs.remove(self)
+
+
+def run_with_progress(parent, label: str, total: int, work):
+    """work(cancelled, progress) を QThread（start_worker）で動かし、終わるまで進み具合を表示する（画面は固めない）。
+
+    cancelled() は［中止］が押されたら（または request_cancel() が呼ばれたら）True。
+    progress(done, total) で進み具合を伝える。work の戻り値を返し、work の例外はそのまま投げ直す。
+    待つのは、この関数の中だけで回すイベントループ（busy loop ではない）。
     """
     dialog = QProgressDialog(label, tr("中止"), 0, max(1, total), parent)
     dialog.setWindowTitle(tr("自動翻訳"))
     dialog.setWindowModality(Qt.WindowModal)
     dialog.setMinimumDuration(0)
     dialog.setValue(0)
-    cancel = threading.Event()
-    state = {"result": None, "error": None, "progress": 0}
-
-    def run():
-        try:
-            state["result"] = work(cancel.is_set, lambda done, _total: state.__setitem__("progress", done))
-        except Exception as error:  # noqa: BLE001 - 画面のスレッドで投げ直す
-            state["error"] = error
-
-    thread = threading.Thread(target=run, daemon=True)
-    thread.start()
-    while thread.is_alive():
-        QApplication.processEvents(QEventLoop.AllEvents, 50)
-        thread.join(0.05)
-        dialog.setValue(min(state["progress"], dialog.maximum()))
-        if dialog.wasCanceled():
-            cancel.set()
+    loop = QEventLoop()
+    run = _Run(dialog, work, loop)
+    dialog.canceled.connect(run.cancel.set)
+    _active_runs.append(run)
+    worker = FunctionWorker(run.call)
+    start_worker(run, worker, on_finished=run.on_finished, on_progress=run.on_progress,
+                 on_thread_finished=run.on_thread_finished)
+    loop.exec()
+    dialog.canceled.disconnect(run.cancel.set)  # 閉じるときの canceled で、終わった処理を中止扱いにしない
     dialog.close()
-    if state["error"] is not None:
-        raise state["error"]
-    return state["result"]
+    kind, value = run.outcome
+    if kind == "error":
+        raise value
+    return value
+
+
+def run_translation(parent, label: str, total: int, translator, fetch):
+    """fetch(batch, cancelled, progress) を別スレッドで動かし、訳せた分を画面のスレッドで保存する。
+
+    別スレッドでは通信だけを行い、キャッシュ・使用量・JSON辞書への書き込み（translator.commit）は、終わってから
+    画面のスレッドで行う（別スレッドと画面が同じキャッシュとファイルを同時に触らないように。レビュー #20 M3）。
+    途中で止まったとき（エラー・上限・中止）も、訳せた分は保存する。
+
+    戻り値は (保存した件数, TranslationError または None)。保存に失敗したときはその理由を画面に出す。
+    """
+    batch = TranslationBatch()
+    error = None
+
+    def work(cancelled, progress):
+        fetch(batch, cancelled, progress)
+
+    try:
+        run_with_progress(parent, label, total, work)
+    except TranslationError as exc:
+        error = exc
+    done = 0
+    try:
+        done = translator.commit(batch)
+    except OSError as exc:
+        logger.warning("自動翻訳の訳を保存できませんでした: %s", exc)
+        QMessageBox.critical(parent, tr("自動翻訳"), tr("訳を保存できませんでした:\n{error}", error=exc))
+    return done, error
 
 
 def translate_missing(parent, tags) -> bool:
@@ -217,18 +287,15 @@ def translate_missing(parent, tags) -> bool:
         prepared = _prepare_google(parent, translator, keys)
     if prepared is None:
         return False
-    message, over, work = prepared
+    message, over, fetch = prepared
     box = QMessageBox(QMessageBox.Warning if over else QMessageBox.Question, tr("自動翻訳"), message,
                       QMessageBox.Yes | QMessageBox.No, parent)
     box.setDefaultButton(QMessageBox.No if over else QMessageBox.Yes)
     if box.exec() != QMessageBox.Yes:
         return False
 
-    try:
-        done = run_with_progress(parent, tr("{count} 個のタグを翻訳しています…", count=len(keys)), len(keys), work)
-        error = None
-    except TranslationError as exc:
-        done, error = exc.done, exc
+    done, error = run_translation(parent, tr("{count} 個のタグを翻訳しています…", count=len(keys)), len(keys),
+                                  translator, fetch)
     if error is not None:
         text = tr("翻訳できませんでした:\n{error}", error=error)
         if done:
@@ -265,9 +332,9 @@ def _prepare_ai(parent, translator, keys, settings):
     if after.over:
         message += "\n\n" + tr("⚠ 1日あたりの上限を超えます。上限に達した時点で止まり、その日は AIタグ補完も使えなくなります。")
 
-    def work(cancelled, progress):
-        return translator.translate_with_ai(keys, provider, service.tracker, cancelled, progress)
-    return message, after.over, work
+    def fetch(batch, cancelled, progress):
+        translator.fetch_with_ai(keys, provider, batch, service.tracker, cancelled, progress)
+    return message, after.over, fetch
 
 
 def _prepare_google(parent, translator, keys):
@@ -285,13 +352,14 @@ def _prepare_google(parent, translator, keys):
     if after.over:
         message += "\n\n" + tr("⚠ 無料枠を超えます。超えた分は料金がかかります。")
 
-    def work(cancelled, progress):
-        return translator.translate_with_google(keys, api_key)
-    return message, after.over, work
+    def fetch(batch, cancelled, progress):
+        translator.fetch_with_google(keys, api_key, batch, cancelled, progress)
+    return message, after.over, fetch
 
 
 __all__ = [
     "MACHINE_TRANSLATION_COLOR", "SOURCE_LABELS", "TRANSLATION_ROLE", "dictionary_translations", "get_ai_service", "get_translator",
-    "make_translate_button", "run_with_progress", "save_translation", "set_ai_service", "set_translator",
-    "translate_missing", "translation_item", "update_translate_button", "usage_status", "warn_if_usage_high",
+    "make_translate_button", "request_cancel", "run_translation", "run_with_progress", "save_translation",
+    "set_ai_service", "set_translator", "translate_missing", "translation_item", "translation_running",
+    "update_translate_button", "usage_status", "warn_if_usage_high",
 ]

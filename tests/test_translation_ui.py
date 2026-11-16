@@ -151,6 +151,144 @@ class GoogleFlowTest(TranslationUITestBase):
         self.assertEqual(self.sent, [])
 
 
+class BackgroundRunTest(TranslationUITestBase):
+    """レビュー #20 M3: 通信は QThread で行い、保存は画面のスレッドで行う。終了時の待機と中止に対応する。"""
+
+    def setUp(self):
+        super().setUp()
+        import threading
+        self.threading = threading
+        self.main_thread = threading.get_ident()
+        self.work_threads = []
+        self.save_threads = []
+        real_save = TranslationStore.save
+
+        def recording_save(store):
+            self.save_threads.append(threading.get_ident())
+            return real_save(store)
+        p = mock.patch.object(TranslationStore, "save", recording_save)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def wait_until_idle(self, timeout=5.0):
+        import time
+        deadline = time.monotonic() + timeout
+        while translation_ui.translation_running() and time.monotonic() < deadline:
+            APP.processEvents()
+            time.sleep(0.005)
+
+    def test_ai_request_runs_off_the_gui_thread_and_saves_on_it(self):
+        self.enable_ai()
+        threads = self.work_threads
+        real_generate = self.provider.generate
+
+        def generate(*args, **kwargs):
+            threads.append(self.threading.get_ident())
+            return real_generate(*args, **kwargs)
+        self.provider.generate = generate
+        self.assertTrue(translation_ui.translate_missing(None, ["zxzx"]))
+        self.assertEqual(len(threads), 1)
+        self.assertNotEqual(threads[0], self.main_thread)             # 通信は別スレッド
+        self.assertTrue(self.save_threads)
+        self.assertEqual(set(self.save_threads), {self.main_thread})  # キャッシュの保存は画面のスレッド
+        self.assertEqual(self.translator.lookup("zxzx")[0], "AI:zxzx")
+        self.wait_until_idle()
+        self.assertFalse(translation_ui.translation_running())
+
+    def test_google_request_runs_off_the_gui_thread_and_saves_on_it(self):
+        self.enable_google()
+        threads = self.work_threads
+        real = self.translator.translate_func
+
+        def func(texts, key):
+            threads.append(self.threading.get_ident())
+            return real(texts, key)
+        self.translator.translate_func = func
+        self.assertTrue(translation_ui.translate_missing(None, ["zxzx"]))
+        self.assertNotEqual(threads[0], self.main_thread)
+        self.assertEqual(set(self.save_threads), {self.main_thread})
+        self.assertEqual(self.translator.store.month_usage(), len("zxzx"))   # 使用量も画面のスレッドで足す
+        self.wait_until_idle()
+
+    def test_running_state_is_visible_while_working_for_the_closing_wait(self):
+        self.enable_ai()
+        seen = []
+        real_generate = self.provider.generate
+
+        def generate(*args, **kwargs):
+            seen.append(translation_ui.translation_running())
+            return real_generate(*args, **kwargs)
+        self.provider.generate = generate
+        translation_ui.translate_missing(None, ["zxzx"])
+        self.assertEqual(seen, [True])
+        self.wait_until_idle()
+        self.assertFalse(translation_ui.translation_running())
+
+    def test_main_window_waits_for_translation_when_closing(self):
+        from ui.main_window import MainWindow
+        window = MainWindow.__new__(MainWindow)
+        window.tag_cleansing_view = mock.Mock(ai_view=None)
+        window.save_controller = mock.Mock(running=False)
+        window.dataset_view = mock.Mock(_load_thread=None)
+        self.assertFalse(MainWindow._background_work_running(window))
+        dummy = object()
+        translation_ui._active_runs.append(dummy)
+        self.addCleanup(lambda: dummy in translation_ui._active_runs and translation_ui._active_runs.remove(dummy))
+        self.assertTrue(MainWindow._background_work_running(window))
+
+    def test_request_cancel_stops_google_between_requests(self):
+        self.enable_google(free_chars=10_000_000)
+        keys = [f"tag{i}" for i in range(250)]
+        real = self.translator.translate_func
+        calls = []
+
+        def func(texts, key):
+            calls.append(len(texts))
+            if len(calls) == 1:
+                translation_ui.request_cancel()      # 1 回目の通信中に［中止］（終了時の中止と同じ経路）
+            return real(texts, key)
+        self.translator.translate_func = func
+        self.assertTrue(translation_ui.translate_missing(None, keys))
+        self.assertEqual(calls, [100])                # 残りの 150 件は送らない
+        self.assertEqual(len([k for k in keys if self.translator.lookup(k)[0]]), 100)   # 訳せた分は残る
+        self.wait_until_idle()
+
+    def test_error_midway_keeps_the_translated_part(self):
+        from core.tag_translation import AI_BATCH_SIZE
+        self.enable_ai()
+        keys = [f"t{i}" for i in range(AI_BATCH_SIZE * 2)]
+        real_generate = self.provider.generate
+
+        def generate(system, user, image=None, schema=None):
+            if self.provider.calls:
+                from core.ai_assist.llm.base import LLMError
+                raise LLMError("2 回目で失敗")
+            return real_generate(system, user, image, schema)
+        self.provider.generate = generate
+        self.assertTrue(translation_ui.translate_missing(None, keys))
+        self.assertIn("2 回目で失敗", self.infos[-1])                     # 翻訳できませんでした（critical）
+        self.assertIn(str(AI_BATCH_SIZE), self.infos[-1])               # 止まるまでに訳した件数
+        self.assertEqual(len([k for k in keys if self.translator.lookup(k)[0]]), AI_BATCH_SIZE)
+        self.assertEqual(set(self.save_threads), {self.main_thread})
+        self.wait_until_idle()
+
+    def test_unexpected_error_is_shown_not_raised(self):
+        self.enable_ai()
+        self.provider.generate = mock.Mock(side_effect=RuntimeError("想定外"))
+        with self.assertLogs("core.tag_translation", level="ERROR"):
+            self.assertFalse(translation_ui.translate_missing(None, ["zxzx"]))
+        self.assertIn("想定外", self.infos[-1])
+        self.wait_until_idle()
+
+    def test_save_failure_is_reported(self):
+        self.enable_ai()
+        with mock.patch.object(TranslationStore, "save", side_effect=OSError("disk full")):
+            with self.assertLogs("ui.widgets.translation_ui", level="WARNING"):
+                translation_ui.translate_missing(None, ["zxzx"])
+        self.assertIn("disk full", self.infos[-1])
+        self.wait_until_idle()
+
+
 class TagCheckTableTest(TranslationUITestBase):
     def test_translation_column_and_edit_saves_to_dictionary(self):
         from core.dataset import DatasetModel

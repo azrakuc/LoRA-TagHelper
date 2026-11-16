@@ -76,12 +76,26 @@ AI_SYSTEM_PROMPT = (
 )
 
 
-class TranslationError(Exception):
-    """自動翻訳に失敗した（メッセージはそのまま画面に出す）。done は失敗までに訳せた件数。"""
+@dataclass
+class TranslationBatch:
+    """通信で訳せた分（まだ保存していない）。fetch_* が集め、commit が保存する。
 
-    def __init__(self, message: str, done: int = 0):
+    別スレッドで通信し、保存は画面のスレッドで行うために分けてある（レビュー #20 M3）。
+    """
+    results: Dict[str, str] = field(default_factory=dict)   # 正規化したタグ → 訳
+    chars_sent: int = 0                                      # Google翻訳: 送れた文字数（使用量に足す）
+
+
+class TranslationError(Exception):
+    """自動翻訳に失敗した（メッセージはそのまま画面に出す）。done は失敗までに訳せた件数。
+
+    batch は、失敗までに訳せた分（保存はこれから）。画面側はこれを commit して、訳せた分を残す。
+    """
+
+    def __init__(self, message: str, done: int = 0, batch: Optional["TranslationBatch"] = None):
         super().__init__(message)
         self.done = done
+        self.batch = batch
 
 
 # ---------------------------------------------------------------- 設定
@@ -362,6 +376,20 @@ class TagTranslator:
             return 0
         return len(added)
 
+    def commit(self, batch: TranslationBatch) -> int:
+        """fetch_* で訳せた分と、Google翻訳で送った文字数を、キャッシュ・使用量・JSON辞書に保存する。件数を返す。
+
+        別スレッドで通信したときは、終わってから画面のスレッドで呼ぶ（キャッシュと辞書のファイルを、
+        別スレッドと画面が同時に触らないようにするため）。
+        """
+        for key, text in batch.results.items():
+            self.store.cache[key] = text
+        if batch.chars_sent:
+            self.store.add_usage(batch.chars_sent)
+        self.store.save()
+        self.save_machine_translations()
+        return len(batch.results)
+
     # Google翻訳
     def google_usage_status(self) -> UsageStatus:
         settings = self.settings
@@ -371,73 +399,94 @@ class TagTranslator:
     def count_chars(keys: Iterable[str]) -> int:
         return sum(len(key) for key in keys)
 
-    def translate_with_google(self, keys: List[str], api_key: str) -> int:
-        """keys（正規化したタグ）を Google翻訳で訳してキャッシュに入れる。訳した件数を返す。
+    def fetch_with_google(self, keys: List[str], api_key: str, batch: TranslationBatch,
+                          cancelled: Optional[Callable[[], bool]] = None,
+                          progress: Optional[Callable[[int, int], None]] = None) -> None:
+        """keys（正規化したタグ）を Google翻訳で訳して batch に集める。何も保存しない（別スレッドで動かせる）。
 
-        送った文字数は、成功した分だけ今月の使用量に足す。
+        MAX_TEXTS_PER_REQUEST 件ずつ送り、1回送るごとに cancelled() を確かめる（中止できる）。
+        送った文字数は、成功した分だけ batch.chars_sent に足す。失敗は TranslationError（batch を持つ）。
         """
-        done = 0
         try:
             for start in range(0, len(keys), MAX_TEXTS_PER_REQUEST):
+                if cancelled is not None and cancelled():
+                    break
                 chunk = keys[start:start + MAX_TEXTS_PER_REQUEST]
-                try:
-                    results = self.translate_func(chunk, api_key)
-                except TranslationError as error:
-                    raise TranslationError(str(error), done) from error
-                self.store.add_usage(self.count_chars(chunk))
+                results = self.translate_func(chunk, api_key)
+                batch.chars_sent += self.count_chars(chunk)
                 for key, text in zip(chunk, results):
                     if text.strip():
-                        self.store.cache[key] = text.strip()
-                        done += 1
+                        batch.results[key] = text.strip()
+                if progress is not None:
+                    progress(min(start + MAX_TEXTS_PER_REQUEST, len(keys)), len(keys))
+        except TranslationError as error:
+            raise TranslationError(str(error), len(batch.results), batch) from error
+        except Exception as error:  # noqa: BLE001 - 想定外のエラーでも、訳せた分を残して画面に出す
+            logger.exception("Google翻訳で想定外のエラーが起きました")
+            raise TranslationError(str(error), len(batch.results), batch) from error
+
+    def translate_with_google(self, keys: List[str], api_key: str,
+                              cancelled: Optional[Callable[[], bool]] = None,
+                              progress: Optional[Callable[[int, int], None]] = None) -> int:
+        """keys を Google翻訳で訳して、その場で保存する（fetch_with_google + commit）。訳した件数を返す。"""
+        batch = TranslationBatch()
+        try:
+            self.fetch_with_google(keys, api_key, batch, cancelled, progress)
         finally:
-            self.store.save()
-            self.save_machine_translations()
-        return done
+            self.commit(batch)
+        return len(batch.results)
 
     # AI
     @staticmethod
     def ai_request_count(keys: List[str]) -> int:
         return (len(keys) + AI_BATCH_SIZE - 1) // AI_BATCH_SIZE
 
-    def translate_with_ai(self, keys: List[str], provider, tracker=None,
-                          cancelled: Optional[Callable[[], bool]] = None,
-                          progress: Optional[Callable[[int, int], None]] = None) -> int:
-        """keys を AI（AIタグ補完の設定）で訳してキャッシュに入れる。訳した件数を返す。
+    def fetch_with_ai(self, keys: List[str], provider, batch: TranslationBatch, tracker=None,
+                      cancelled: Optional[Callable[[], bool]] = None,
+                      progress: Optional[Callable[[int, int], None]] = None) -> None:
+        """keys を AI（AIタグ補完の設定）で訳して batch に集める。何も保存しない（別スレッドで動かせる）。
 
         AI_BATCH_SIZE 件ずつ送り、送る前に tracker.check()（1分・1日の上限）、送った後に tracker.record()
-        で AIタグ補完と同じ記録に数える。上限やエラーで止まったときは TranslationError（done に件数）。
+        で AIタグ補完と同じ記録に数える（tracker は排他制御してあるので、別スレッドから呼んでよい）。
+        上限やエラーで止まったときは TranslationError（done と batch を持つ）。
         """
         from .ai_assist.llm.base import EmptyResponseError, LLMError, ServerBusyError
         from .ai_assist.llm.usage import QuotaError
 
-        done = 0
-        try:
-            for start in range(0, len(keys), AI_BATCH_SIZE):
-                if cancelled is not None and cancelled():
-                    break
-                chunk = keys[start:start + AI_BATCH_SIZE]
-                try:
-                    if tracker is not None:
-                        tracker.check()
-                    result = provider.generate(AI_SYSTEM_PROMPT, json.dumps(chunk, ensure_ascii=False),
-                                               schema=AI_TRANSLATION_SCHEMA)
-                except (EmptyResponseError, ServerBusyError) as error:
-                    if tracker is not None:
-                        tracker.record(error.usage, error.requests)
-                    raise TranslationError(str(error), done) from error
-                except (LLMError, QuotaError) as error:
-                    raise TranslationError(str(error), done) from error
+        for start in range(0, len(keys), AI_BATCH_SIZE):
+            if cancelled is not None and cancelled():
+                break
+            chunk = keys[start:start + AI_BATCH_SIZE]
+            try:
                 if tracker is not None:
-                    tracker.record(result.usage, result.requests)
-                for key, text in parse_ai_translations(result.text, chunk).items():
-                    self.store.cache[key] = text
-                    done += 1
-                if progress is not None:
-                    progress(min(start + AI_BATCH_SIZE, len(keys)), len(keys))
+                    tracker.check()
+                result = provider.generate(AI_SYSTEM_PROMPT, json.dumps(chunk, ensure_ascii=False),
+                                           schema=AI_TRANSLATION_SCHEMA)
+            except (EmptyResponseError, ServerBusyError) as error:
+                if tracker is not None:
+                    tracker.record(error.usage, error.requests)
+                raise TranslationError(str(error), len(batch.results), batch) from error
+            except (LLMError, QuotaError) as error:
+                raise TranslationError(str(error), len(batch.results), batch) from error
+            except Exception as error:  # noqa: BLE001 - 想定外のエラーでも、訳せた分を残して画面に出す
+                logger.exception("AI の翻訳で想定外のエラーが起きました")
+                raise TranslationError(str(error), len(batch.results), batch) from error
+            if tracker is not None:
+                tracker.record(result.usage, result.requests)
+            batch.results.update(parse_ai_translations(result.text, chunk))
+            if progress is not None:
+                progress(min(start + AI_BATCH_SIZE, len(keys)), len(keys))
+
+    def translate_with_ai(self, keys: List[str], provider, tracker=None,
+                          cancelled: Optional[Callable[[], bool]] = None,
+                          progress: Optional[Callable[[int, int], None]] = None) -> int:
+        """keys を AI で訳して、その場で保存する（fetch_with_ai + commit）。訳した件数を返す。"""
+        batch = TranslationBatch()
+        try:
+            self.fetch_with_ai(keys, provider, batch, tracker, cancelled, progress)
         finally:
-            self.store.save()
-            self.save_machine_translations()
-        return done
+            self.commit(batch)
+        return len(batch.results)
 
 
 @dataclass
@@ -515,7 +564,7 @@ __all__ = [
     "AI_BATCH_SIZE", "AI_SYSTEM_PROMPT", "AI_TRANSLATION_SCHEMA", "API_URL", "DEFAULT_ALERT_PERCENT", "DictionaryTranslations",
     "MACHINE_TRANSLATIONS_KEY", "add_machine_translations",
     "DEFAULT_FREE_CHARS", "SERVICES", "SERVICE_AI", "SERVICE_GOOGLE", "SOURCE_CSV", "SOURCE_DICTIONARY",
-    "SOURCE_MACHINE", "STORE_FILE_NAME", "TRANSLATIONS_KEY", "TagTranslator", "TranslationError",
+    "SOURCE_MACHINE", "STORE_FILE_NAME", "TRANSLATIONS_KEY", "TagTranslator", "TranslationBatch", "TranslationError",
     "TranslationSettings", "TranslationStore", "UsageStatus", "ai_usage_status", "apply_translations",
     "get_google_api_key", "google_translate", "parse_ai_translations", "set_google_api_key",
 ]

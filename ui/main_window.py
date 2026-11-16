@@ -19,7 +19,7 @@ from ui.dataset_events import Change, DatasetEvents
 from core.tag_suggester import TagSuggester
 from ui.views.tag_set_equalizer_view import TagSetEqualizerView
 from ui.views.tag_cleansing_view import TagCleansingView
-from ui.widgets.translation_ui import set_ai_service, set_translator
+from ui.widgets.translation_ui import request_cancel, set_ai_service, set_translator, translation_running
 from ui.dialogs import confirm_with_unsaved_changes, inform_dataset_not_loaded
 from ui.restore_controller import RestoreController
 from ui.save_controller import SaveController
@@ -466,13 +466,15 @@ class MainWindow(QMainWindow):
             self.save_controller.running
             or self.dataset_view._load_thread is not None
             or (ai_view is not None and ai_view.has_running_work())
+            or translation_running()
         )
 
     def closeEvent(self, event):
         # 実行中のスレッドを残したまま終了すると異常終了し、txt の保存が途中で止まる恐れもある。
         # スレッドの終了通知は GUI スレッドで処理されるため、イベントを処理しながら待つ。
         if self._background_work_running():
-            self.status_bar.showMessage(tr("実行中の処理（保存・読み込み・AIの応答）の完了を待っています…"))
+            request_cancel()  # 自動翻訳は、次のリクエストの前で止める（訳せた分は保存される）
+            self.status_bar.showMessage(tr("実行中の処理（保存・読み込み・AIの応答・自動翻訳）の完了を待っています…"))
             QApplication.setOverrideCursor(Qt.WaitCursor)
             try:
                 while self._background_work_running():
