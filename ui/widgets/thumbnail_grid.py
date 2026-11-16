@@ -71,7 +71,8 @@ class ThumbnailCard(QFrame):
         self.btn_zoom.setFixedSize(22, 20)
         self.btn_zoom.setToolTip(tr("画像を拡大表示"))
         self.btn_zoom.setStyleSheet("QPushButton { padding: 0px; font-size: 11px; }")
-        self.btn_zoom.clicked.connect(lambda: self.zoom_requested.emit(self))
+        # lambda でカード自身をつかむと、Qt 側の参照で循環ができてカードが消えなくなる（#23）。メソッドにつなぐ
+        self.btn_zoom.clicked.connect(self._on_zoom_clicked)
         top_layout.addWidget(self.btn_zoom)
 
         layout.addLayout(top_layout)
@@ -112,6 +113,9 @@ class ThumbnailCard(QFrame):
         # 非同期/遅延ロード
         self.load_thumbnail()
         self.update_tooltip()
+
+    def _on_zoom_clicked(self):
+        self.zoom_requested.emit(self)
 
     def load_thumbnail(self):
         if not self.item.image_path.exists():

@@ -636,7 +636,7 @@ python -m unittest discover -s tests -t .
 - UI tests are skipped when PySide6 is not installed.
 - AI tests are skipped when pydantic or rapidfuzz is not installed.
 - To run without a display, set `QT_QPA_PLATFORM=offscreen`.
-- With all dependencies installed, 413 tests pass.
+- With all dependencies installed, 414 tests pass.
 - The AI tests use a fake LLM. They never connect to a real API.
 
 ---

@@ -321,6 +321,26 @@ class ThumbnailTest(TempDirTestCase):
         self.assertTrue(without_confirm.chk_confirm.isHidden())
         self.assertIs(with_confirm.chk_confirm.window(), with_confirm)
 
+    def test_thumbnail_card_is_freed_when_released(self):
+        # Issue #23: カード自身をつかんだ lambda を子の部品のシグナルにつなぐと、Qt 側の参照で循環ができて
+        # カードが消えず、Python の終了処理で QApplication より後に消されてプロセスが落ちていた
+        import gc
+        import weakref
+
+        from core.dataset import ImageItem
+        from ui.widgets.thumbnail_grid import ThumbnailCard
+
+        card = ThumbnailCard(ImageItem(self.make_image("free.png", 40, 40)), thumb_size=40)
+        zoomed = []
+        card.zoom_requested.connect(zoomed.append)
+        card.btn_zoom.click()                     # 拡大ボタンは今までどおり zoom_requested を出す
+        self.assertEqual(zoomed, [card])
+        zoomed.clear()
+        ref = weakref.ref(card)
+        del card
+        gc.collect()
+        self.assertIsNone(ref())
+
     def test_thumbnail_card_uses_shared_loader(self):
         from core.dataset import ImageItem
         from ui.widgets.thumbnail_grid import ThumbnailCard
@@ -331,9 +351,12 @@ class ThumbnailTest(TempDirTestCase):
         self.assertEqual((pixmap.width(), pixmap.height()), (140, 70))
         broken = self.tmp / "broken.png"
         broken.write_bytes(b"not an image")
-        self.assertEqual(ThumbnailCard(ImageItem(broken), thumb_size=140).img_label.text(), "Error")
+        # カードを変数で持つ（持たないと、ラベルを読む前にカードごと消える。#23 でカードが正しく消えるようになった）
+        broken_card = ThumbnailCard(ImageItem(broken), thumb_size=140)
+        self.assertEqual(broken_card.img_label.text(), "Error")
         missing = ImageItem(self.tmp / "missing.png")
-        self.assertEqual(ThumbnailCard(missing, thumb_size=140).img_label.text(), "No Image")
+        missing_card = ThumbnailCard(missing, thumb_size=140)
+        self.assertEqual(missing_card.img_label.text(), "No Image")
 
 
 @unittest.skipUnless(HAS_QT, "PySide6 is not installed")
