@@ -498,7 +498,7 @@ swimsuit = 5
 - "Select JSON...": choose a dictionary file. When it loads, the number of categories and tags is shown in green.
 - "Create new dictionary...": creates an empty dictionary template.
 - "Merge updates from another JSON...": brings the contents of another dictionary into the current one.
-  - The current dictionary is backed up to `.lora_taghelper_backups` first.
+  - The current dictionary is backed up to `.lora_taghelper_backups` first (the newest 30 per dictionary are kept; older ones are deleted automatically).
   - New categories, tags and aliases are added. Existing category definitions and rules stay as they are in the current dictionary.
   - When the two dictionaries put the same tag in different categories, you choose from a list. The incoming side is selected at first, so switch only the rows you want to keep to "current dictionary". "Prefer incoming for all" and "Prefer current for all" also work.
 - "Clear": stops using the dictionary and goes back to the built-in categories.

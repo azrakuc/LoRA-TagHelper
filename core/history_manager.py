@@ -1,40 +1,16 @@
 import logging
 import json
 import os
-import shutil
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import List, Dict, Any, Optional
+from core.file_safety import backup_corrupt_file
 from core.i18n import tr
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_HISTORY_FILE = Path(__file__).resolve().parent.parent / "history.json"
-
-
-def _backup_corrupt_file(path: Path) -> Optional[Path]:
-    """壊れた履歴ファイルを `<name>.<timestamp>.bak` へ退避して返す。
-
-    退避先が既にあればタイムスタンプを 1 マイクロ秒ずつ進め、既存の
-    バックアップを上書きしない。退避に失敗した場合は None を返す。
-    """
-    timestamp = datetime.now()
-    for _ in range(10_000):
-        candidate = path.with_name(
-            f"{path.name}.{timestamp.strftime('%Y%m%d-%H%M%S-%f')}.bak"
-        )
-        if candidate.exists():
-            timestamp += timedelta(microseconds=1)
-            continue
-        try:
-            shutil.move(str(path), str(candidate))
-            return candidate
-        except OSError as e:
-            logger.warning("壊れた履歴ファイルの退避に失敗しました: %s", e)
-            return None
-    logger.warning("壊れた履歴ファイルの退避先を確保できませんでした: %s", path)
-    return None
 
 
 class HistoryRecord:
@@ -111,7 +87,7 @@ class HistoryManager:
                     else:
                         raise ValueError(tr("履歴JSONの形式が不正です"))
             except Exception as e:
-                backup_path = _backup_corrupt_file(self.history_file)
+                backup_path = backup_corrupt_file(self.history_file, "履歴ファイル")
                 if backup_path is not None:
                     logger.warning(
                         "履歴読み込みエラー: %s。壊れた履歴を %s に退避しました。",

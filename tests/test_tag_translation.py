@@ -208,16 +208,68 @@ class GoogleTest(TranslatorTestBase):
 
         def fake_urlopen(request, timeout):
             captured["url"] = request.full_url
+            captured["headers"] = {key.lower(): value for key, value in request.header_items()}
             captured["body"] = json.loads(request.data.decode("utf-8"))
             return Response({"data": {"translations": [{"translatedText": "長い髪 &amp; 目"}]}})
 
         with mock.patch("urllib.request.urlopen", fake_urlopen):
             self.assertEqual(google_translate(["long hair"], "K&Y"), ["長い髪 & 目"])
-        self.assertIn("key=K%26Y", captured["url"])
+        # レビュー #20 L2: API キーは URL ではなくヘッダーで送る（URL は記録に残りやすい）
+        self.assertNotIn("K", captured["url"].split("translate/v2", 1)[1])
+        self.assertNotIn("key=", captured["url"])
+        self.assertEqual(captured["headers"]["x-goog-api-key"], "K&Y")
         self.assertEqual(captured["body"], {"q": ["long hair"], "source": "en", "target": "ja", "format": "text"})
         with mock.patch("urllib.request.urlopen", lambda r, timeout: Response({"data": {"translations": []}})):
             with self.assertRaises(TranslationError):
                 google_translate(["a"], "K")
+
+
+class TranslationStoreCorruptFileTest(TempDirTestCase):
+    """レビュー #20 L1: 壊れたキャッシュは、黙って捨てず `.bak` に退避してログに出す（設定・履歴と同じ方式）。"""
+
+    def setUp(self):
+        super().setUp()
+        self.path = self.tmp / "tag_translation_cache.json"
+
+    def test_valid_file_is_loaded(self):
+        self.path.write_text(json.dumps({"cache": {"smile": "笑顔"}, "usage": {"2026-11": 1200}}), encoding="utf-8")
+        store = TranslationStore(self.path)
+        self.assertEqual(store.cache, {"smile": "笑顔"})
+        self.assertEqual(store.usage, {"2026-11": 1200})
+        self.assertEqual(list(self.tmp.glob("*.bak")), [])
+
+    def test_missing_file_starts_empty_without_noise(self):
+        with self.assertNoLogs("core.file_safety", level="WARNING"):
+            store = TranslationStore(self.path)
+        self.assertEqual((store.cache, store.usage), ({}, {}))
+        self.assertEqual(list(self.tmp.glob("*.bak")), [])
+
+    def _assert_moved_aside(self, content):
+        self.path.write_text(content, encoding="utf-8")
+        with self.assertLogs("core.tag_translation", level="WARNING"):
+            store = TranslationStore(self.path)
+        self.assertEqual((store.cache, store.usage), ({}, {}))
+        backups = list(self.tmp.glob("tag_translation_cache.json.*.bak"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_text(encoding="utf-8"), content)   # 中身はそのまま残る
+        self.assertFalse(self.path.exists())
+        return store
+
+    def test_invalid_json_is_moved_aside(self):
+        self._assert_moved_aside('{"cache": {"smile": ')
+
+    def test_wrong_structure_is_moved_aside(self):
+        self._assert_moved_aside('["not", "an", "object"]')
+
+    def test_bad_usage_value_is_moved_aside(self):
+        self._assert_moved_aside('{"cache": {}, "usage": {"2026-11": "many"}}')
+
+    def test_saving_after_recovery_keeps_the_backup(self):
+        store = self._assert_moved_aside("{broken")
+        store.cache["smile"] = "笑顔"
+        store.save()
+        self.assertEqual(TranslationStore(self.path).cache, {"smile": "笑顔"})
+        self.assertEqual(len(list(self.tmp.glob("tag_translation_cache.json.*.bak"))), 1)
 
 
 class FakeProvider:

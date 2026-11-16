@@ -249,6 +249,10 @@ class ConfigManagerTest(TempDirTestCase):
         manager.tag_dictionary_group_order = ["other", "attire", "missing", "attire"]
         self.assertEqual(manager.get_tag_dictionary_group_order(), ["attire", "hair", "other"])
         self.assertEqual(manager.tag_group_order, ["attire", "hair", "other"])
+        # レビュー #20 L3: 辞書が読めないときは、組み込みの順に戻し、理由をログに出す
+        dictionary_path.write_text("{broken", encoding="utf-8")
+        with self.assertLogs("core.config_manager", level="WARNING"):
+            self.assertEqual(manager.tag_group_order, DEFAULT_GROUP_ORDER)
         manager.config["sort_strict_mode"] = True
         self.assertTrue(manager.sort_strict_mode)
 

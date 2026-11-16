@@ -25,7 +25,6 @@ import json
 import os
 import re
 import urllib.error
-import urllib.parse
 import urllib.request
 import uuid
 import logging
@@ -35,6 +34,7 @@ from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 from .dictionary_io import backup_dictionary_file, save_dictionary_atomic
+from .file_safety import backup_corrupt_file
 from .i18n import tr
 from .tag_dictionary import load_tag_dictionary, normalize_tag
 
@@ -141,12 +141,24 @@ class TranslationStore:
         self.path = Path(path)
         self.cache: Dict[str, str] = {}
         self.usage: Dict[str, int] = {}
+        self._load()
+
+    def _load(self) -> None:
+        if not self.path.exists():
+            return
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-            self.cache = {str(k): str(v) for k, v in (data.get("cache") or {}).items()}
-            self.usage = {str(k): int(v) for k, v in (data.get("usage") or {}).items()}
-        except (OSError, ValueError, TypeError, AttributeError):
-            pass
+            cache = {str(k): str(v) for k, v in (data.get("cache") or {}).items()}
+            usage = {str(k): int(v) for k, v in (data.get("usage") or {}).items()}
+        except OSError as error:
+            logger.warning("自動翻訳のキャッシュを読めませんでした（空で始めます）: %s", error)
+        except (ValueError, TypeError, AttributeError) as error:
+            # 壊れている: 初期値で始めて上書きすると、訳と Google 翻訳の今月の使用量が失われるので、退避して残す
+            backup = backup_corrupt_file(self.path, "自動翻訳のキャッシュ")
+            logger.warning("自動翻訳のキャッシュが壊れていたため、空で始めます（%s）。壊れたファイルは %s に退避しました",
+                           error, backup)
+        else:
+            self.cache, self.usage = cache, usage
 
     def month_usage(self, today: Optional[date] = None) -> int:
         return self.usage.get(_month(today), 0)
@@ -195,9 +207,10 @@ def google_translate(texts: List[str], api_key: str, *, source: str = "en", targ
                      timeout: float = 20.0) -> List[str]:
     """Cloud Translation API (v2) で texts を訳す。順番どおりの訳を返す。"""
     body = json.dumps({"q": texts, "source": source, "target": target, "format": "text"}).encode("utf-8")
+    # API キーは URL に付けず、ヘッダーで送る（URL はアクセス記録などに残りやすい。レビュー #20 L2）
     request = urllib.request.Request(
-        f"{API_URL}?key={urllib.parse.quote(api_key)}", data=body, method="POST",
-        headers={"Content-Type": "application/json; charset=utf-8"},
+        API_URL, data=body, method="POST",
+        headers={"Content-Type": "application/json; charset=utf-8", "X-goog-api-key": api_key},
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:

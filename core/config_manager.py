@@ -2,9 +2,7 @@ import logging
 import copy
 import json
 import os
-import shutil
 import uuid
-from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, List, Dict, Any, Optional
 
@@ -20,6 +18,7 @@ from .tag_dictionary import (
     build_category_labels,
     normalize_tag,
 )
+from core.file_safety import backup_corrupt_file
 from core.i18n import tr
 
 logger = logging.getLogger(__name__)
@@ -173,30 +172,6 @@ DEFAULT_CONFIG = {
 }
 
 
-def _backup_corrupt_file(path: Path) -> Optional[Path]:
-    """壊れた設定ファイルを `<name>.<timestamp>.bak` へ退避して返す。
-
-    退避先が既にあればタイムスタンプを 1 マイクロ秒ずつ進め、既存の
-    バックアップを上書きしない。退避に失敗した場合は None を返す。
-    """
-    timestamp = datetime.now()
-    for _ in range(10_000):
-        candidate = path.with_name(
-            f"{path.name}.{timestamp.strftime('%Y%m%d-%H%M%S-%f')}.bak"
-        )
-        if candidate.exists():
-            timestamp += timedelta(microseconds=1)
-            continue
-        try:
-            shutil.move(str(path), str(candidate))
-            return candidate
-        except OSError as e:
-            logger.warning("壊れた設定ファイルの退避に失敗しました: %s", e)
-            return None
-    logger.warning("壊れた設定ファイルの退避先を確保できませんでした: %s", path)
-    return None
-
-
 def _file_signature(path: Path) -> tuple:
     """ファイルが変わったことを検知するためのキー（実体パス・更新時刻・サイズ）。"""
     stat = path.stat()
@@ -233,7 +208,7 @@ class ConfigManager:
                     data = json.load(f)
                     self.config = _merge_with_defaults(data)
             except Exception as e:
-                backup_path = _backup_corrupt_file(self.config_path)
+                backup_path = backup_corrupt_file(self.config_path, "設定ファイル")
                 if backup_path is not None:
                     logger.warning(
                         "設定読み込みエラー: %s。デフォルト値を使用します。"
@@ -357,8 +332,8 @@ class ConfigManager:
         if self.tag_dictionary_path:
             try:
                 return self.get_tag_dictionary_group_order()
-            except Exception:
-                pass
+            except Exception as error:  # noqa: BLE001 - 辞書が読めなくても組み込みの順で動かす
+                logger.warning("JSON辞書のカテゴリ順を読めないため、組み込みの順を使います: %s", error)
         return list(self.config.get("tag_group_order", DEFAULT_GROUP_ORDER))
 
     @tag_group_order.setter

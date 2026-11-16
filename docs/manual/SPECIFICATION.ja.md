@@ -335,9 +335,9 @@ CSV がない場合は、組み込みの基本タグだけを候補にします�
 
 - **探す順:** JSON辞書の `translations`（`{正規化したタグ: 訳}`）→ Danbooru タグ CSV の2列目 → JSON辞書の `machine_translations`（自動翻訳の訳）→ 自動翻訳のキャッシュ。自動翻訳の訳（後ろの2つ）は琥珀色（`#fbbf24`）の斜体で表示します。キーは [5章](#5-タグの扱い解析一致判定表記) の正規化で比べます。
 - **保存:** 手で直した訳は JSON辞書の `translations` に書き、そのタグを `machine_translations` から外します（空なら両方とキャッシュから削除）。自動翻訳の訳は、訳した直後に `machine_translations` に書きます（手の訳があるタグは書かない）。起動時と設定の保存時にも、キャッシュにだけある訳を写します。辞書への書き込みは、起動中に1回だけ辞書のバックアップを作ります。辞書エディタは分類と一緒に保存し、開いている間にファイルへ書かれた自動翻訳の訳は消しません。辞書の統合では `translations` と `machine_translations` をそれぞれ合わせ（同じタグは既存の訳を優先）、手の訳があるタグは `machine_translations` から外します。
-- **自動翻訳:** 設定は `config.json` の `tag_translation`（`enabled`・`service`・`free_chars`・`alert_percent`。既定はオフ・`ai`・500,000 文字・80%）。結果は `tag_translation_cache.json`（設定ファイルと同じ場所、Git 管理外）と JSON辞書の `machine_translations` に保存し、同じタグは再送しません。
+- **自動翻訳:** 設定は `config.json` の `tag_translation`（`enabled`・`service`・`free_chars`・`alert_percent`。既定はオフ・`ai`・500,000 文字・80%）。結果は `tag_translation_cache.json`（設定ファイルと同じ場所、Git 管理外）と JSON辞書の `machine_translations` に保存し、同じタグは再送しません。キャッシュが壊れていたときは、`tag_translation_cache.json.<日時>.bak` に移して残し、空で始めます（設定・履歴と同じ）。キャッシュが壊れていたときは、`tag_translation_cache.json.<日時>.bak` に移して残し、空で始めます（設定・履歴と同じ）。
   - `ai`: AIタグ補完の `create_provider()` で作った接続に、訳のないタグを30件ずつ送り、`{"t": [[tag, 訳], ...]}` の JSON で受け取ります（Gemini には応答のスキーマを渡す。`LLMProvider.generate(schema=...)`）。送る前に `UsageTracker.check()`、送った後に `record()` を呼び、AIタグ補完と同じ記録（`ai_usage.json`）に数えます。上限は AIタグ補完の `rpd_limit` で、別スレッドで実行して進み具合を表示します。
-  - `google`: Cloud Translation API v2 に100件ずつ送ります。月ごとの送信文字数を同じキャッシュファイルに記録します。APIキーは資格情報マネージャー（`google_translate`）か環境変数 `GOOGLE_TRANSLATE_API_KEY`。
+  - `google`: Cloud Translation API v2 に100件ずつ送ります。月ごとの送信文字数を同じキャッシュファイルに記録します。APIキーは資格情報マネージャー（`google_translate`）か環境変数 `GOOGLE_TRANSLATE_API_KEY` に置き、通信では URL ではなく `X-goog-api-key` ヘッダーで送ります。
   - 送る前に件数と使用量を確認し、上限を超える場合は警告して［いいえ］を既定にします。送った後、使用量がアラートの割合以上ならアラートを出します。使用量はこのアプリから送った分だけを数えます。
 
 ## 5. タグの扱い（解析・一致判定・表記）
@@ -376,7 +376,7 @@ CSV がない場合は、組み込みの基本タグだけを候補にします�
 | `history.json` | アプリのフォルダ | 削除履歴 | 対象外 |
 | `ai_usage.json` ／ `ai_cache.json` | `config.json` と同じフォルダ | AI の使用量 ／ 応答キャッシュ | 対象外 |
 | `.lora_taghelper_backups/<日時>/` | 各データセットのフォルダ | 保存・復元・空ファイル作成の前の `.txt` のバックアップ | 対象外 |
-| `.lora_taghelper_backups/<名前>.<日時>.bak` | JSON 辞書と同じフォルダ | 辞書を更新する前のバックアップ | 対象外 |
+| `.lora_taghelper_backups/<名前>.<日時>.bak` | JSON 辞書と同じフォルダ | 辞書を更新する前のバックアップ。辞書ごとに新しい 30 個を残し、古いものは保存のたびに削除する | 対象外 |
 | `.lora_taghelper_ai/state.json` | 各データセットのフォルダ | AIタグ補完の会話の状態 | 対象外 |
 | `output/` | アプリのフォルダ | 辞書 JSON、CSV などの生成物（既定の CSV: `output/danbooru-machine-jp.csv`、推奨辞書: `output/tag_dictionary_refined.json`） | 対象外 |
 | `config.example.json` | アプリのフォルダ | 設定ファイルの例 | 対象 |
@@ -531,7 +531,8 @@ core/                    Qt に依存しない処理
   tag_translation.py     タグの訳（辞書・CSV・自動翻訳の順に検索、辞書への保存、AI / Google翻訳での自動翻訳と使用量）
   tag_sorter.py          整列と分類
   tag_dictionary.py      JSON 辞書の読み込み、正規化、並び順のキー
-  dictionary_io.py       辞書のバックアップ、一時ファイル経由の保存、設定画面の辞書操作（確認・テンプレート作成・マージ）
+  file_safety.py         壊れたファイルを `.bak` に退避する共通の処理（設定・履歴・自動翻訳のキャッシュ）
+  dictionary_io.py       辞書のバックアップ（新しい 30 個を残す）、一時ファイル経由の保存、設定画面の辞書操作（確認・テンプレート作成・マージ）
   dictionary_merger.py   辞書のマージと、食い違いの検出
   tag_quality_checker.py 集計と問題の検出
   tag_suggester.py       オートコンプリートの候補

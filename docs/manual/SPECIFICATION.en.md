@@ -339,9 +339,9 @@ Tab 2's tables (check tags and unwanted-tag removal) and the dictionary editor s
 
 - **Lookup order:** the JSON dictionary's `translations` (`{normalized tag: translation}`) → the second column of the Danbooru tag CSV → the JSON dictionary's `machine_translations` (automatic translations) → the automatic translation cache. The last two are shown in amber (`#fbbf24`) italics. Keys are compared after the normalization in chapter 5.
 - **Saving:** translations edited by hand are written to the dictionary's `translations` and the tag is removed from `machine_translations` (empty removes it from both and from the cache). Automatic translations are written to `machine_translations` right after they arrive (not for tags with a hand-edited translation). At startup and when the settings are saved, translations that are only in the cache are copied there too. Writing to the dictionary backs it up once per session. The dictionary editor saves translations together with the categories and keeps automatic translations written to the file while it was open. Merging dictionaries combines `translations` and `machine_translations` separately (the existing translation wins for the same tag) and drops automatic translations for tags that have a hand-edited one.
-- **Automatic translation:** settings are `tag_translation` in `config.json` (`enabled`, `service`, `free_chars`, `alert_percent`; defaults off, `ai`, 500,000 characters, 80%). Results are stored in `tag_translation_cache.json` (next to the settings file, not tracked by Git) and in the JSON dictionary's `machine_translations`, so the same tag is not sent again.
+- **Automatic translation:** settings are `tag_translation` in `config.json` (`enabled`, `service`, `free_chars`, `alert_percent`; defaults off, `ai`, 500,000 characters, 80%). Results are stored in `tag_translation_cache.json` (next to the settings file, not tracked by Git) and in the JSON dictionary's `machine_translations`, so the same tag is not sent again. A corrupt cache is moved to `tag_translation_cache.json.<timestamp>.bak` and the app starts with an empty one (as with the settings and history files).
   - `ai`: untranslated tags are sent 30 at a time through the AI tag completion connection (`create_provider()`), and `{"t": [[tag, translation], ...]}` JSON comes back (Gemini receives the response schema via `LLMProvider.generate(schema=...)`). `UsageTracker.check()` runs before and `record()` after each request, so requests are counted in the same record as AI tag completion (`ai_usage.json`). The limit is AI tag completion's `rpd_limit`. It runs on a worker thread with a progress dialog.
-  - `google`: Cloud Translation API v2, 100 at a time. Monthly character counts are kept in the same cache file. The API key lives in Credential Manager (`google_translate`) or the `GOOGLE_TRANSLATE_API_KEY` environment variable.
+  - `google`: Cloud Translation API v2, 100 at a time. Monthly character counts are kept in the same cache file. The API key lives in Credential Manager (`google_translate`) or the `GOOGLE_TRANSLATE_API_KEY` environment variable, and is sent in the `X-goog-api-key` header, not in the URL.
   - Before sending, the number of tags and usage are confirmed; if the limit would be exceeded, a warning defaults to "No". After sending, an alert appears when usage reaches the alert share. Usage counts only what this app sent.
 
 ## 5. Tag handling (parsing, matching, notation)
@@ -380,7 +380,7 @@ Tab 2's tables (check tags and unwanted-tag removal) and the dictionary editor s
 | `history.json` | App folder | Deletion history | No |
 | `ai_usage.json` / `ai_cache.json` | Same folder as `config.json` | AI usage / response cache | No |
 | `.lora_taghelper_backups/<timestamp>/` | Each dataset folder | `.txt` backups made before saving, restoring and creating empty files | No |
-| `.lora_taghelper_backups/<name>.<timestamp>.bak` | Next to the JSON dictionary | Dictionary backups made before each update | No |
+| `.lora_taghelper_backups/<name>.<timestamp>.bak` | Next to the JSON dictionary | Dictionary backups made before each update. The newest 30 per dictionary are kept; older ones are deleted at each save | No |
 | `.lora_taghelper_ai/state.json` | Each dataset folder | AI tag completion conversation state | No |
 | `output/` | App folder | Generated dictionaries and CSVs. Default CSV: `output/danbooru-machine-jp.csv`. Recommended dictionary: `output/tag_dictionary_refined.json` | No |
 | `config.example.json` | App folder | Example settings file | Yes |
@@ -535,7 +535,8 @@ core/                    Logic with no Qt dependency
   tag_translation.py     Tag translations (lookup in dictionary, CSV, automatic order; saving to the dictionary; AI / Google automatic translation and usage)
   tag_sorter.py          Sorting and categorization
   tag_dictionary.py      JSON dictionary loading, normalization, sort keys
-  dictionary_io.py       Dictionary backups, saving through a temporary file, settings-tab dictionary operations (check, template, merge)
+  file_safety.py         Shared helper that moves a corrupt file aside to `.bak` (settings, history, translation cache)
+  dictionary_io.py       Dictionary backups (newest 30 kept), saving through a temporary file, settings-tab dictionary operations (check, template, merge)
   dictionary_merger.py   Dictionary merging and conflict detection
   tag_quality_checker.py Statistics and problem detection
   tag_suggester.py       Autocomplete candidates

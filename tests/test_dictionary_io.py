@@ -8,7 +8,9 @@ from unittest import mock
 
 from tests.helpers import TempDirTestCase
 from core.backup_manager import BACKUP_DIR_NAME
-from core.dictionary_io import backup_dictionary_file, save_dictionary_atomic
+from core.dictionary_io import (
+    DICTIONARY_BACKUP_KEEP, backup_dictionary_file, prune_dictionary_backups, save_dictionary_atomic,
+)
 
 
 class SaveDictionaryAtomicTest(TempDirTestCase):
@@ -36,6 +38,105 @@ class SaveDictionaryAtomicTest(TempDirTestCase):
         with self.assertRaises(TypeError):
             save_dictionary_atomic(path, {"v": object()})
         self.assertEqual(path.read_text(encoding="utf-8"), '{"v": 1}')
+
+
+class PruneDictionaryBackupsTest(TempDirTestCase):
+    """#20 M1: dictionary backups are capped (newest N kept) so the folder does not grow forever."""
+
+    def setUp(self):
+        super().setUp()
+        self.backup_dir = self.tmp / BACKUP_DIR_NAME
+        self.backup_dir.mkdir()
+
+    def make(self, name):
+        path = self.backup_dir / name
+        path.write_text("x", encoding="utf-8")
+        return path
+
+    def names(self):
+        return sorted(p.name for p in self.backup_dir.iterdir())
+
+    def test_default_keeps_the_newest_30(self):
+        self.assertEqual(DICTIONARY_BACKUP_KEEP, 30)
+
+    def test_deletes_only_the_oldest_beyond_the_limit(self):
+        for day in range(1, 11):
+            self.make(f"dict.json.202611{day:02d}-120000-000000.bak")
+        deleted = prune_dictionary_backups(self.backup_dir, "dict.json", keep=4)
+        self.assertEqual(len(deleted), 6)
+        self.assertEqual(self.names(), [f"dict.json.202611{day:02d}-120000-000000.bak" for day in range(7, 11)])
+
+    def test_both_name_formats_are_ordered_by_time(self):
+        # 古い形式（マイクロ秒なし）と新しい形式が混ざっても、時刻の順に数える
+        old_format = self.make("dict.json.20261101-132543.bak")
+        same_second_later = self.make("dict.json.20261101-132543-500000.bak")
+        newest = self.make("dict.json.20261102-000000-000001.bak")
+        prune_dictionary_backups(self.backup_dir, "dict.json", keep=2)
+        self.assertFalse(old_format.exists())
+        self.assertTrue(same_second_later.exists())
+        self.assertTrue(newest.exists())
+
+    def test_other_files_are_never_touched(self):
+        other_dictionary = self.make("other.json.20200101-000000-000000.bak")
+        dataset_backup = self.backup_dir / "20200101_000000"      # データセットの復元ポイント（フォルダ）
+        dataset_backup.mkdir()
+        note = self.make("notes.txt")
+        stray = self.make("dict.json.bak")
+        for day in range(1, 6):
+            self.make(f"dict.json.202611{day:02d}-120000-000000.bak")
+        prune_dictionary_backups(self.backup_dir, "dict.json", keep=1)
+        for path in (other_dictionary, dataset_backup, note, stray):
+            self.assertTrue(path.exists(), path.name)
+        self.assertEqual(len([n for n in self.names() if n.startswith("dict.json.2026")]), 1)
+
+    def test_nothing_is_deleted_when_under_the_limit(self):
+        self.make("dict.json.20261101-120000-000000.bak")
+        self.assertEqual(prune_dictionary_backups(self.backup_dir, "dict.json", keep=5), [])
+        self.assertEqual(len(self.names()), 1)
+
+    def test_at_least_one_is_always_kept(self):
+        self.make("dict.json.20261101-120000-000000.bak")
+        self.make("dict.json.20261102-120000-000000.bak")
+        prune_dictionary_backups(self.backup_dir, "dict.json", keep=0)
+        self.assertEqual(self.names(), ["dict.json.20261102-120000-000000.bak"])
+
+    def test_missing_folder_is_not_an_error(self):
+        self.assertEqual(prune_dictionary_backups(self.tmp / "nope", "dict.json"), [])
+
+    def test_failing_to_delete_one_file_does_not_stop_the_rest(self):
+        for day in range(1, 6):
+            self.make(f"dict.json.202611{day:02d}-120000-000000.bak")
+        real_unlink = type(self.backup_dir).unlink
+
+        def flaky(path, *args, **kwargs):
+            if path.name.endswith("20261101-120000-000000.bak"):
+                raise PermissionError("in use")
+            return real_unlink(path, *args, **kwargs)
+
+        with mock.patch.object(type(self.backup_dir), "unlink", flaky):
+            with self.assertLogs("core.dictionary_io", level="WARNING"):
+                deleted = prune_dictionary_backups(self.backup_dir, "dict.json", keep=2)
+        self.assertEqual(len(deleted), 2)  # 5 個のうち古い 3 個を消そうとして、1 個は失敗
+        self.assertIn("dict.json.20261101-120000-000000.bak", self.names())
+
+    def test_backup_dictionary_file_prunes_after_copying(self):
+        path = self.tmp / "dict.json"
+        path.write_text('{"v": 1}', encoding="utf-8")
+        for day in range(1, 36):
+            self.make(f"dict.json.2026{(day - 1) // 28 + 1:02d}{(day - 1) % 28 + 1:02d}-120000-000000.bak")
+        backup = backup_dictionary_file(path)
+        remaining = [n for n in self.names() if n.startswith("dict.json.")]
+        self.assertEqual(len(remaining), DICTIONARY_BACKUP_KEEP)
+        self.assertIn(backup.name, remaining)           # 今作ったバックアップは必ず残る
+        self.assertNotIn("dict.json.20260101-120000-000000.bak", remaining)
+
+    def test_a_pruning_failure_does_not_fail_the_backup(self):
+        path = self.tmp / "dict.json"
+        path.write_text('{"v": 1}', encoding="utf-8")
+        with mock.patch("core.dictionary_io.prune_dictionary_backups", side_effect=OSError("boom")):
+            with self.assertLogs("core.dictionary_io", level="WARNING"):
+                backup = backup_dictionary_file(path)
+        self.assertTrue(backup.exists())
 
 
 class BackupDictionaryFileTest(TempDirTestCase):
