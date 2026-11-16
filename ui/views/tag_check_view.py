@@ -489,9 +489,8 @@ class TagCheckView(QWidget):
         if summary.unchecked_count > 0:
             res = QMessageBox.warning(
                 self,
-                "未確認画像が含まれています",
-                f"タグ「{summary.tag}」には未確認の画像が {summary.unchecked_count} 枚残っています。\n\n"
-                "未確認の画像も含め、すべての該当画像からこのタグを削除しますか？",
+                tr("未確認画像が含まれています"),
+                tr("タグ「{tag}」には未確認の画像が {unchecked_count} 枚残っています。\n\n未確認の画像も含め、すべての該当画像からこのタグを削除しますか？", tag=summary.tag, unchecked_count=summary.unchecked_count),
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No
             )

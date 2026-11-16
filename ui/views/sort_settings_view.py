@@ -304,8 +304,8 @@ class TagSortSettingsWidget(QWidget):
         except (OSError, TypeError, ValueError) as error:
             QMessageBox.critical(
                 self,
-                "辞書作成エラー",
-                f"辞書テンプレートを作成できませんでした:\n{error}",
+                tr("辞書作成エラー"),
+                tr("辞書テンプレートを作成できませんでした:\n{error}", error=error),
             )
             return
 
@@ -343,8 +343,8 @@ class TagSortSettingsWidget(QWidget):
             existing, incoming = load_dictionaries_for_merge(target_path, incoming_path)
         except (OSError, ValueError, TypeError) as error:
             QMessageBox.critical(
-                self, "辞書を読み込めません",
-                f"マージ元またはマージ先のJSON辞書を読み込めませんでした。\n\n{error}",
+                self, tr("辞書を読み込めません"),
+                tr("マージ元またはマージ先のJSON辞書を読み込めませんでした。\n\n{error}", error=error),
             )
             return
 
@@ -355,8 +355,8 @@ class TagSortSettingsWidget(QWidget):
             merged, backup_path = save_merged_dictionary(target_path, existing, incoming, dialog.selected_choices())
         except (OSError, TypeError, ValueError) as error:
             QMessageBox.critical(
-                self, "辞書マージエラー",
-                f"辞書をマージできませんでした。元の辞書をバックアップしています。\n\n{error}",
+                self, tr("辞書マージエラー"),
+                tr("辞書をマージできませんでした。元の辞書をバックアップしています。\n\n{error}", error=error),
             )
             return
 

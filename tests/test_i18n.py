@@ -95,6 +95,43 @@ class LocaleFilesTest(unittest.TestCase):
         for translated in load_messages("en").values():
             self.assertIsNone(JAPANESE.search(translated), translated)
 
+    def test_dialog_texts_go_through_tr(self):
+        # レビュー #22: ダイアログ（QMessageBox など）は開いたときに作られるので、画面の部品を調べるテストでは
+        # 見つからない。コードを見て、QMessageBox に渡す日本語の文字列が tr() を通っていることを確かめる
+        import ast
+
+        from tools.update_locales import source_files
+
+        def has_japanese(node):
+            return any(isinstance(sub, ast.Constant) and isinstance(sub.value, str) and JAPANESE.search(sub.value)
+                       for sub in ast.walk(node))
+
+        def is_tr_call(node):
+            return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("tr", "N_")
+
+        def literal_outside_tr(node):
+            """node の中に、tr() / N_() の外にある日本語の文字列があるか（tr(...) の中は見ない）。"""
+            if is_tr_call(node):
+                return False
+            if isinstance(node, ast.Constant):
+                return isinstance(node.value, str) and bool(JAPANESE.search(node.value))
+            return any(literal_outside_tr(child) for child in ast.iter_child_nodes(node))
+
+        problems, checked = [], 0
+        for path in source_files():
+            if "ui" not in path.parts:
+                continue
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                        and ast.unparse(node.func.value) in ("QMessageBox", "QInputDialog", "QFileDialog")):
+                    continue
+                checked += 1
+                for argument in list(node.args) + [keyword.value for keyword in node.keywords]:
+                    if has_japanese(argument) and literal_outside_tr(argument):
+                        problems.append(f"{path.name}:{node.lineno}: {ast.unparse(argument)[:60]}")
+        self.assertGreater(checked, 50)
+        self.assertEqual(problems, [])
+
     def test_no_stray_accelerators_in_menus_tabs_and_buttons(self):
         # メニュー・タブ・ボタンなどでは「&」がショートカットの印になる。文字の & は && と書く。
         # ツールチップやメッセージでは & はそのまま出るので対象外

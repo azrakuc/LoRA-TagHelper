@@ -190,7 +190,7 @@ class DictionaryEditorDialog(QDialog):
             backup_dictionary_file(self.dictionary_path)
             save_dictionary_atomic(self.dictionary_path, self.dictionary)
         except (OSError, TypeError, ValueError) as error:
-            QMessageBox.critical(self, "辞書保存エラー", f"辞書を保存できませんでした:\n{error}")
+            QMessageBox.critical(self, tr("辞書保存エラー"), tr("辞書を保存できませんでした:\n{error}", error=error))
             return
         finally:
             self.save_progress.hide()

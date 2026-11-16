@@ -95,7 +95,7 @@ class SaveController(QObject):
         self._save_progress_dialog = None
         self.tabs.setEnabled(True)
         if error:
-            QMessageBox.critical(self.window, "保存エラー", f"txtの保存中にエラーが発生しました:\n{error}")
+            QMessageBox.critical(self.window, tr("保存エラー"), tr("txtの保存中にエラーが発生しました:\n{error}", error=error))
             return
 
         message = (
@@ -108,7 +108,7 @@ class SaveController(QObject):
                 f"{filename}: {reason}" for filename, reason in result.failed_files[:5]
             )
             message += tr("\n\n失敗詳細:\n{details}", details=details)
-            QMessageBox.warning(self.window, "保存完了 (一部失敗)", message)
+            QMessageBox.warning(self.window, tr("保存完了 (一部失敗)"), message)
         else:
             QMessageBox.information(self.window, tr("保存完了"), message)
         # 保存に失敗した画像があれば、タグコピペの貼り付け印は残す

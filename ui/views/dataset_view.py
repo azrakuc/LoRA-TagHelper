@@ -234,10 +234,8 @@ class DatasetView(QWidget):
             self.loading_changed.emit(False)
             QMessageBox.critical(
                 self,
-                "データ読み込みエラー",
-                "バックアップまたはデータ読み込みに失敗しました。\n"
-                "空txtの作成はバックアップ完了後に行われます。\n\n"
-                f"{error}",
+                tr("データ読み込みエラー"),
+                tr("バックアップまたはデータ読み込みに失敗しました。\n空txtの作成はバックアップ完了後に行われます。\n\n{error}", error=error),
             )
             return
 

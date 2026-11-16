@@ -151,7 +151,7 @@ class TagListEditor(QGroupBox):
                 self.tags_changed.emit()
             QMessageBox.information(self, tr("インポート完了"), tr("{added_count} 件のタグを追加しました。", added_count=added_count))
         except Exception as e:
-            QMessageBox.critical(self, "エラー", f"ファイルの読み込みに失敗しました:\n{e}")
+            QMessageBox.critical(self, tr("エラー"), tr("ファイルの読み込みに失敗しました:\n{error}", error=e))
 
     def _export_to_txt(self):
         path, _ = QFileDialog.getSaveFileName(self, tr("タグリストをエクスポート"), "tags.txt", tr("テキストファイル (*.txt)"))
@@ -162,7 +162,7 @@ class TagListEditor(QGroupBox):
             Path(path).write_text("\n".join(tags), encoding="utf-8")
             QMessageBox.information(self, tr("エクスポート完了"), tr("{tags_count} 件のタグを保存しました。", tags_count=len(tags)))
         except Exception as e:
-            QMessageBox.critical(self, "エラー", f"保存に失敗しました:\n{e}")
+            QMessageBox.critical(self, tr("エラー"), tr("保存に失敗しました:\n{error}", error=e))
 
 
 __all__ = ["TagListEditor"]

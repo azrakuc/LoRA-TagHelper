@@ -48,7 +48,7 @@ class RestoreController(QObject):
         """削除履歴タブの［選択したポイントへ復元］。"""
         project_path = Path(folder_path)
         if not project_path.is_dir():
-            QMessageBox.warning(self.window, "プロジェクトが見つかりません", f"フォルダーが存在しません:\n{project_path}")
+            QMessageBox.warning(self.window, tr("プロジェクトが見つかりません"), tr("フォルダーが存在しません:\n{project_path}", project_path=project_path))
             return
 
         is_active_project = bool(
@@ -60,8 +60,8 @@ class RestoreController(QObject):
         if success_count == 0 and fail_count:
             QMessageBox.critical(
                 self.window,
-                "復元できませんでした",
-                "選択した復元ポイントを読み込めません。内容と対象プロジェクトを確認してください。",
+                tr("復元できませんでした"),
+                tr("選択した復元ポイントを読み込めません。内容と対象プロジェクトを確認してください。"),
             )
             return
 
@@ -99,9 +99,8 @@ class RestoreController(QObject):
             target_backup = next(p for p in backups if p.name == choice)
             confirm = QMessageBox.warning(
                 self.window,
-                "復元の確認",
-                f"バックアップ「{choice}」から元のキャプションを復元しますか？\n"
-                "現在の変更内容は上書きされます。",
+                tr("復元の確認"),
+                tr("バックアップ「{choice}」から元のキャプションを復元しますか？\n現在の変更内容は上書きされます。", choice=choice),
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No
             )
@@ -139,9 +138,8 @@ class RestoreController(QObject):
         except OSError as error:
             QMessageBox.critical(
                 self.window,
-                "txtバックアップエラー",
-                "既存txtのバックアップに失敗したため、再読み込みを中止しました。\n\n"
-                f"{error}",
+                tr("txtバックアップエラー"),
+                tr("既存txtのバックアップに失敗したため、再読み込みを中止しました。\n\n{error}", error=error),
             )
             return
 

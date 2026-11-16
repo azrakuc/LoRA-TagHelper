@@ -233,15 +233,15 @@ class SettingsView(QWidget):
         if not self.sort_settings_tab.validate_fixed_positions():
             QMessageBox.critical(
                 self,
-                "位置指定エラー",
-                "タグ位置の書式または重複を確認してください。設定は保存されませんでした。",
+                tr("位置指定エラー"),
+                tr("タグ位置の書式または重複を確認してください。設定は保存されませんでした。"),
             )
             return
         if not self.sort_settings_tab.validate_dictionary_selection():
             QMessageBox.critical(
                 self,
-                "辞書設定エラー",
-                "選択したJSON辞書を読み込めません。ファイルを確認するか、辞書選択を解除してください。",
+                tr("辞書設定エラー"),
+                tr("選択したJSON辞書を読み込めません。ファイルを確認するか、辞書選択を解除してください。"),
             )
             return
 
@@ -252,8 +252,8 @@ class SettingsView(QWidget):
             if not csv_path.is_file() or csv_path.suffix.lower() != ".csv":
                 QMessageBox.critical(
                     self,
-                    "CSV辞書設定エラー",
-                    "選択したオートコンプリート辞書CSVが見つかりません。ファイルを選び直すか、標準設定に戻してください。",
+                    tr("CSV辞書設定エラー"),
+                    tr("選択したオートコンプリート辞書CSVが見つかりません。ファイルを選び直すか、標準設定に戻してください。"),
                 )
                 return
         self.config_mgr.always_delete_tags = self.editor_always.get_tags()
@@ -285,7 +285,7 @@ class SettingsView(QWidget):
         self._check_duplicates()
 
         if key_error:
-            QMessageBox.warning(self, "APIキー", key_error)
+            QMessageBox.warning(self, tr("APIキー"), key_error)
         message = tr("設定とタグリストを保存しました。")
         if language_changed:
             message += "\n" + tr("表示言語は次回の起動から反映されます。")

@@ -551,7 +551,7 @@ class PreviewView(QWidget):
                 self.config_mgr.sort_strict_mode if self.config_mgr else False
             )
         except Exception as error:
-            QMessageBox.critical(self, "辞書読み込みエラー", f"タグ辞書を読み込めませんでした:\n{error}")
+            QMessageBox.critical(self, tr("辞書読み込みエラー"), tr("タグ辞書を読み込めませんでした:\n{error}", error=error))
             return
 
         source_tags_by_path = {}
