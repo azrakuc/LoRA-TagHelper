@@ -513,10 +513,12 @@ If a save, a load or an AI response is still in progress, the app waits for it t
 | Feature | Destination | What is sent |
 |---|---|---|
 | AI tag completion | The configured provider (Gemini or an OpenAI-compatible API) | Existing tags, your input, rejected tags, answered questions and dictionary hints. A resized image only when "📷 Attach image" is on |
+| Automatic tag translation (only when turned on in the settings; off by default) | `ai`: the provider set for AI tag completion (Gemini or an OpenAI-compatible API). `google`: Google's Cloud Translation API | Only the names of tags that have no translation yet (normalized). To the AI, the instruction asking for the translation is sent along with them. Images, captions and text you typed are not sent |
 | Everything else | Nothing is sent | — |
 
-- API keys are never stored in `config.json`.
-- With a local LLM such as Ollama, you can use AI tag completion without sending anything off the machine.
+- API keys are never stored in `config.json` (they go to the Credential Manager or an environment variable; the Google Translate key too).
+- With a local LLM such as Ollama, you can use AI tag completion and automatic tag translation (`ai`) without sending anything off the machine.
+- Automatic tag translation shows the number of tags and the usage and asks for confirmation before sending ([4.10](#410-tag-translations)).
 - Before using an external service, check how that provider handles your data.
 
 ---
