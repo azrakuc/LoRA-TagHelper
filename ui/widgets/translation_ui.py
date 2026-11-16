@@ -189,6 +189,11 @@ class _Run(QObject):
         self.work = work
         self.loop = loop
         self.outcome = None  # ("ok", 戻り値) または ("error", 例外)
+        # start_worker の決まり: on_thread_finished が来るまで worker とスレッドへの参照を持ち続ける。
+        # 持たないと、run_with_progress を抜けた時点で Python 側が worker を消し、スレッドの後片付けと
+        # ぶつかってプロセスが落ちる（Segmentation fault。#21 の後に見つけた不具合）
+        self.worker = None
+        self.thread = None
 
     def call(self, _report_progress, *_args):  # 別スレッドで動く（FunctionWorker から呼ばれる）
         try:
@@ -204,6 +209,9 @@ class _Run(QObject):
         self.loop.quit()
 
     def on_thread_finished(self):
+        # スレッドの後片付けが終わってから参照を手放す（worker とスレッドは deleteLater で消える）
+        self.worker = None
+        self.thread = None
         if self in _active_runs:
             _active_runs.remove(self)
 
@@ -224,9 +232,9 @@ def run_with_progress(parent, label: str, total: int, work):
     run = _Run(dialog, work, loop)
     dialog.canceled.connect(run.cancel.set)
     _active_runs.append(run)
-    worker = FunctionWorker(run.call)
-    start_worker(run, worker, on_finished=run.on_finished, on_progress=run.on_progress,
-                 on_thread_finished=run.on_thread_finished)
+    run.worker = FunctionWorker(run.call)
+    run.thread = start_worker(run, run.worker, on_finished=run.on_finished, on_progress=run.on_progress,
+                              on_thread_finished=run.on_thread_finished)
     loop.exec()
     dialog.canceled.disconnect(run.cancel.set)  # 閉じるときの canceled で、終わった処理を中止扱いにしない
     dialog.close()

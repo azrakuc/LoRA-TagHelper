@@ -635,7 +635,7 @@ python -m unittest discover -s tests -t .
 - 画面のテストは、PySide6 がない環境では飛ばします。
 - AI のテストは、pydantic と rapidfuzz がない環境では飛ばします。
 - 画面のない環境で動かすときは、`QT_QPA_PLATFORM=offscreen` を設定します。
-- すべての依存ライブラリがそろった環境では、412件のテストが通ります。
+- すべての依存ライブラリがそろった環境では、413件のテストが通ります。
 - AI のテストは偽の LLM を使います。実際の API には接続しません。
 
 ---

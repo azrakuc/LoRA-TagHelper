@@ -224,6 +224,26 @@ class BackgroundRunTest(TranslationUITestBase):
         self.wait_until_idle()
         self.assertFalse(translation_ui.translation_running())
 
+    def test_worker_and_thread_are_kept_until_the_thread_finishes(self):
+        # start_worker の決まり: on_thread_finished まで worker とスレッドへの参照を持つ。持たないと、
+        # 関数を抜けた時点で worker が消され、スレッドの後片付けとぶつかってプロセスが落ちていた
+        self.enable_ai()
+        seen = []
+        real_generate = self.provider.generate
+
+        def generate(*args, **kwargs):
+            run = translation_ui._active_runs[-1]
+            seen.append((run.worker is not None, run.thread is not None))
+            return real_generate(*args, **kwargs)
+        self.provider.generate = generate
+        translation_ui.translate_missing(None, ["zxzx"])
+        self.assertEqual(seen, [(True, True)])
+        runs = list(translation_ui._active_runs)
+        self.wait_until_idle()
+        for run in runs:   # 後片付けが済んだら手放す
+            self.assertIsNone(run.worker)
+            self.assertIsNone(run.thread)
+
     def test_main_window_waits_for_translation_when_closing(self):
         from ui.main_window import MainWindow
         window = MainWindow.__new__(MainWindow)
