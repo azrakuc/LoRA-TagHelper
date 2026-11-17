@@ -59,7 +59,6 @@ class AboutVersionTest(unittest.TestCase):
         for language, expected in (("ja", f"バージョン {__version__}"), ("en", f"Version {__version__}")):
             set_language(language)
             dialog = AboutDialog()
-            self.addCleanup(dialog.deleteLater)
             self.assertEqual(dialog.version_label.text(), expected)
 
 

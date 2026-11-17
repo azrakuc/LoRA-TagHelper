@@ -53,9 +53,9 @@ class CompareTab(QWidget):
         self.compare_filter.textChanged.connect(self._on_compare_filter_changed)
         controls.addWidget(self.compare_filter, 1)
         select_all = QPushButton(tr("表示中を全選択"))
-        select_all.clicked.connect(lambda: self._set_all_compare_selection(True))
+        select_all.clicked.connect(self._select_all_compare)
         clear = QPushButton(tr("選択をすべて解除"))
-        clear.clicked.connect(lambda: self._set_all_compare_selection(False))
+        clear.clicked.connect(self._clear_compare_selection)
         controls.addWidget(select_all); controls.addWidget(clear)
         layout.addLayout(controls)
         splitter = QSplitter(Qt.Horizontal)
@@ -68,9 +68,9 @@ class CompareTab(QWidget):
         self.compare_grid.action_selection_changed.connect(self._schedule_comparison)
         left_layout.addWidget(self.compare_grid)
         page_controls = QHBoxLayout()
-        self.compare_prev = QPushButton(tr("← 前へ")); self.compare_prev.clicked.connect(lambda: self._change_compare_page(-1))
+        self.compare_prev = QPushButton(tr("← 前へ")); self.compare_prev.clicked.connect(self._previous_compare_page)
         self.compare_page_label = QLabel("0 / 0")
-        self.compare_next = QPushButton(tr("次へ →")); self.compare_next.clicked.connect(lambda: self._change_compare_page(1))
+        self.compare_next = QPushButton(tr("次へ →")); self.compare_next.clicked.connect(self._next_compare_page)
         page_controls.addWidget(self.compare_prev); page_controls.addStretch(); page_controls.addWidget(self.compare_page_label); page_controls.addStretch(); page_controls.addWidget(self.compare_next)
         left_layout.addLayout(page_controls)
         right = QWidget(); right_layout = QVBoxLayout(right)
@@ -181,6 +181,18 @@ class CompareTab(QWidget):
     def _schedule_comparison(self):
         self._sync_compare_selection()
         self._compare_update_timer.start()
+
+    def _select_all_compare(self):
+        self._set_all_compare_selection(True)
+
+    def _clear_compare_selection(self):
+        self._set_all_compare_selection(False)
+
+    def _previous_compare_page(self):
+        self._change_compare_page(-1)
+
+    def _next_compare_page(self):
+        self._change_compare_page(1)
 
     def _set_all_compare_selection(self, selected):
         for card in self.compare_grid.cards:

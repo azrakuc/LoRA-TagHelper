@@ -484,7 +484,6 @@ class ImmediateSaveTest(TempDirTestCase):
         with mock.patch("core.history_manager.DEFAULT_HISTORY_FILE", self.tmp / "history.json"),                 mock.patch("ui.views.translation_settings.get_google_api_key", return_value=""):
             config = ConfigManager(self.tmp / "config.json")
             window = MainWindow(config)
-            self.addCleanup(window.deleteLater)
             self.addCleanup(translation_ui.set_translator, None)
             self.addCleanup(translation_ui.set_ai_service, None)
             widget = window.settings_view.translation_settings_tab

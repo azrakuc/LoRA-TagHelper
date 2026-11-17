@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QInputDialog, QMessageBox
 
 from core.dataset import DatasetModel
@@ -14,22 +14,27 @@ from core.i18n import tr
 class RestoreController(QObject):
     """ディスク上の txt からデータセットを読み込み直す操作（削除履歴・メニューからの復元、再読み込み）。
 
-    rebuild_check_summaries(reset_removed_count=...) と show_status(message, msec) は MainWindow から受け取る。
+    show_status(message, msec) は MainWindow から受け取る（ステータスバーのメソッド）。要チェックタグの集計の
+    作り直しは、シグナル rebuild_requested(reset_removed_count) で MainWindow に頼む。
     結果は変更通知（Change.LOADED）で各タブへ伝える。
     """
 
-    def __init__(self, window, dataset, cleaner, config_mgr, backup_mgr, undo_stack, events,
-                 rebuild_check_summaries, show_status):
+    rebuild_requested = Signal(bool)  # reset_removed_count
+
+    def __init__(self, window, dataset, cleaner, config_mgr, backup_mgr, undo_stack, events, show_status):
         super().__init__(window)
-        self.window = window
         self.dataset = dataset
         self.cleaner = cleaner
         self.config_mgr = config_mgr
         self.backup_mgr = backup_mgr
         self.undo_stack = undo_stack
         self.events = events
-        self._rebuild_check_summaries = rebuild_check_summaries
         self._show_status = show_status
+
+    @property
+    def window(self):
+        """ダイアログの親（MainWindow）。属性で持つと循環ができて MainWindow が消えなくなるので、親から取る（#23）。"""
+        return self.parent()
 
     def restore_from_backup(self, backup_dir: Path, dataset: DatasetModel):
         """バックアップから txt を戻す。開いているデータセットを読み込み直したときは Undo 履歴を消す。
@@ -66,7 +71,7 @@ class RestoreController(QObject):
             return
 
         if is_active_project:
-            self._rebuild_check_summaries(reset_removed_count=True)
+            self.rebuild_requested.emit(True)
             self.events.notify(Change.LOADED, clear_copy=True)
 
         message = tr("復元したtxt: {success_count}件", success_count=success_count)
@@ -146,7 +151,7 @@ class RestoreController(QObject):
         self.undo_stack.clear()
         self.dataset.load(str(folder), create_missing_txt=True)
         self.cleaner.tag_summaries.clear()
-        self._rebuild_check_summaries(reset_removed_count=True)
+        self.rebuild_requested.emit(True)
         self.events.notify(Change.LOADED, clear_copy=True)
         message = tr("ディスクから最新のキャプションを {items_count} 枚分読み込みました。", items_count=len(self.dataset.items))
         if self.dataset.created_txt_count:

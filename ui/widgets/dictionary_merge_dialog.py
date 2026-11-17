@@ -27,8 +27,8 @@ class DictionaryMergeDialog(QDialog):
         shortcuts = QHBoxLayout()
         self.btn_prefer_incoming = QPushButton(tr("すべて取り込み側を優先"))
         self.btn_prefer_existing = QPushButton(tr("すべて現在の辞書を優先"))
-        self.btn_prefer_incoming.clicked.connect(lambda: self._set_all("incoming"))
-        self.btn_prefer_existing.clicked.connect(lambda: self._set_all("existing"))
+        self.btn_prefer_incoming.clicked.connect(self._prefer_incoming)
+        self.btn_prefer_existing.clicked.connect(self._prefer_existing)
         shortcuts.addWidget(self.btn_prefer_incoming)
         shortcuts.addWidget(self.btn_prefer_existing)
         shortcuts.addStretch(1)
@@ -82,6 +82,12 @@ class DictionaryMergeDialog(QDialog):
             return str(category_label)
         subcategory = category.get("subcategories", {}).get(subcategory_id, {})
         return f"{category_label} > {subcategory.get('label', subcategory_id)}"
+
+    def _prefer_incoming(self):
+        self._set_all("incoming")
+
+    def _prefer_existing(self):
+        self._set_all("existing")
 
     def _set_all(self, source):
         for selector in self.choice_widgets.values():

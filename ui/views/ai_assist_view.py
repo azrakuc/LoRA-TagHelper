@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from functools import partial
 from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
@@ -113,10 +114,11 @@ class AITagAssistView(QWidget):
         shortcut("Ctrl+Enter", self.add_checked)
         shortcut("Ctrl+I", self.image_toggle.toggle)
         shortcut("Ctrl+L", self.input.setFocus)
-        shortcut("Alt+Right", lambda: self.navigate(1))
-        shortcut("Alt+Left", lambda: self.navigate(-1))
+        shortcut("Alt+Right", self._navigate_next)
+        shortcut("Alt+Left", self._navigate_previous)
         for i in range(1, 10):
-            shortcut(f"Alt+{i}", lambda i=i: self.candidates.toggle_index(i - 1))
+            # partial が持つのは candidates（子の部品）だけで、self は持たない
+            shortcut(f"Alt+{i}", partial(self.candidates.toggle_index, i - 1))
         shortcut(QKeySequence(Qt.Key.Key_Delete), self.remove_added, self.added_list)
 
     def rebuild_focus_bar(self) -> None:
@@ -273,6 +275,12 @@ class AITagAssistView(QWidget):
                 self.batch_session = ImageSession()
         self._sync_focus_buttons()
         self._refresh_panels()
+
+    def _navigate_next(self) -> None:
+        self.navigate(1)
+
+    def _navigate_previous(self) -> None:
+        self.navigate(-1)
 
     def navigate(self, step: int) -> None:
         if not self._paths:

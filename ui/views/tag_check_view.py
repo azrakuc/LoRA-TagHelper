@@ -126,11 +126,11 @@ class TagCheckView(QWidget):
         # 全画像確認状態の一括切替
         check_all_layout = QHBoxLayout()
         self.btn_check_all = QPushButton(tr("このタグの全画像を『確認済』にする"))
-        self.btn_check_all.clicked.connect(lambda: self._set_all_checked(True))
+        self.btn_check_all.clicked.connect(self._check_all_images)
         check_all_layout.addWidget(self.btn_check_all)
 
         self.btn_uncheck_all = QPushButton(tr("全画像を『未確認』にする"))
-        self.btn_uncheck_all.clicked.connect(lambda: self._set_all_checked(False))
+        self.btn_uncheck_all.clicked.connect(self._uncheck_all_images)
         check_all_layout.addWidget(self.btn_uncheck_all)
         action_layout.addLayout(check_all_layout)
 
@@ -168,12 +168,12 @@ class TagCheckView(QWidget):
 
         self.btn_select_all = QPushButton(tr("☑ 全選択"))
         self.btn_select_all.setStyleSheet("QPushButton { padding: 3px 8px; font-size: 11px; }")
-        self.btn_select_all.clicked.connect(lambda: self.thumb_grid.set_all_action_selected(True))
+        self.btn_select_all.clicked.connect(self._select_all_cards)
         grid_top_bar.addWidget(self.btn_select_all)
 
         self.btn_unselect_all = QPushButton(tr("☐ 全解除"))
         self.btn_unselect_all.setStyleSheet("QPushButton { padding: 3px 8px; font-size: 11px; }")
-        self.btn_unselect_all.clicked.connect(lambda: self.thumb_grid.set_all_action_selected(False))
+        self.btn_unselect_all.clicked.connect(self._unselect_all_cards)
         grid_top_bar.addWidget(self.btn_unselect_all)
 
         self.lbl_selection_count = QLabel(tr("選択中: 0 / 0 枚"))
@@ -471,6 +471,18 @@ class TagCheckView(QWidget):
             self.undo_stack.push_once(self.dataset, self._caption_edit_session)
             set_tags(self.current_item, new_tags)
         self.data_changed.emit()
+
+    def _check_all_images(self):
+        self._set_all_checked(True)
+
+    def _uncheck_all_images(self):
+        self._set_all_checked(False)
+
+    def _select_all_cards(self):
+        self.thumb_grid.set_all_action_selected(True)
+
+    def _unselect_all_cards(self):
+        self.thumb_grid.set_all_action_selected(False)
 
     def _set_all_checked(self, checked: bool):
         if not self.current_tag:

@@ -145,7 +145,6 @@ class TagCheckIntegrationTest(TempDirTestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         window = MainWindow(config)
-        self.addCleanup(window.deleteLater)
         return window
 
     def test_subtabs_in_tab2_and_not_in_tab6(self):

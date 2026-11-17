@@ -22,7 +22,6 @@ class SaveController(QObject):
 
     def __init__(self, window, dataset, backup_mgr, events, tabs):
         super().__init__(window)
-        self.window = window
         self.dataset = dataset
         self.backup_mgr = backup_mgr
         self.events = events
@@ -31,6 +30,11 @@ class SaveController(QObject):
         self._save_worker = None
         self._save_progress_dialog = None
         self._save_backup_count = 0
+
+    @property
+    def window(self):
+        """ダイアログの親（MainWindow）。属性で持つと循環ができて MainWindow が消えなくなるので、親から取る（#23）。"""
+        return self.parent()
 
     @property
     def running(self) -> bool:

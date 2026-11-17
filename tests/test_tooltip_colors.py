@@ -87,7 +87,6 @@ class TooltipColorTest(TempDirTestCase):
         from core.config_manager import ConfigManager
         from ui.views.sort_settings_view import TagSortSettingsWidget
         widget = TagSortSettingsWidget(ConfigManager(self.tmp / "config.json"))
-        self.addCleanup(widget.deleteLater)
         widget.show()
         self.assertEqual(self.tooltip_colors(widget.chk_strict_mode), (TOOLTIP_TEXT, TOOLTIP_BACKGROUND))
 
@@ -97,7 +96,6 @@ class TooltipColorTest(TempDirTestCase):
         image = self.tmp / "a.png"
         image.write_bytes(b"")
         grid = ThumbnailGrid()
-        self.addCleanup(grid.deleteLater)
         grid.show()
         grid.set_items([ImageItem(image)])
         self.app.processEvents()

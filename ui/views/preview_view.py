@@ -110,12 +110,12 @@ class PreviewView(QWidget):
 
         self.btn_category_up = QPushButton("↑")
         self.btn_category_up.setToolTip(tr("選択カテゴリを前へ移動"))
-        self.btn_category_up.clicked.connect(lambda: self._move_category_order(-1))
+        self.btn_category_up.clicked.connect(self._move_category_up)
         category_order_row.addWidget(self.btn_category_up)
 
         self.btn_category_down = QPushButton("↓")
         self.btn_category_down.setToolTip(tr("選択カテゴリを後ろへ移動"))
-        self.btn_category_down.clicked.connect(lambda: self._move_category_order(1))
+        self.btn_category_down.clicked.connect(self._move_category_down)
         category_order_row.addWidget(self.btn_category_down)
 
         self.btn_category_reset = QPushButton(tr("初期順"))
@@ -220,6 +220,12 @@ class PreviewView(QWidget):
             self.list_category_order.item(index).data(Qt.UserRole)
             for index in range(self.list_category_order.count())
         ]
+
+    def _move_category_up(self):
+        self._move_category_order(-1)
+
+    def _move_category_down(self):
+        self._move_category_order(1)
 
     def _move_category_order(self, delta: int):
         row = self.list_category_order.currentRow()

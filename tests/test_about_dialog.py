@@ -37,7 +37,6 @@ class LicenseFileTest(unittest.TestCase):
 class AboutDialogTest(unittest.TestCase):
     def test_shows_copyright_and_full_license(self):
         dialog = AboutDialog()
-        self.addCleanup(dialog.deleteLater)
         self.assertIn(COPYRIGHT, dialog.copyright_label.text())
         self.assertIn("MIT License", dialog.copyright_label.text())
         self.assertEqual(dialog.license_view.toPlainText(), (ROOT / "LICENSE").read_text(encoding="utf-8"))

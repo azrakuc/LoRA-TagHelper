@@ -126,7 +126,6 @@ class DictionaryDialogAutoScrollTest(unittest.TestCase):
         path = Path(self.tmp.name) / "dict.json"
         path.write_text(json.dumps(_dictionary(self.tags[:40], self.tags[40:])), encoding="utf-8")
         dialog = DictionaryEditorDialog(str(path), self.tags)
-        self.addCleanup(dialog.deleteLater)
         dialog.show()
         QTest.qWaitForWindowExposed(dialog)
         self.assertFalse(dialog.table.hasAutoScroll())
@@ -137,7 +136,6 @@ class DictionaryDialogAutoScrollTest(unittest.TestCase):
         existing = _dictionary(self.tags[:40], self.tags[40:])
         incoming = _dictionary(self.tags[40:], self.tags[:40])
         dialog = DictionaryMergeDialog(existing, incoming)
-        self.addCleanup(dialog.deleteLater)
         dialog.show()
         QTest.qWaitForWindowExposed(dialog)
         self.assertFalse(dialog.table.hasAutoScroll())
@@ -172,7 +170,7 @@ class TagCheckOtherCategoryTest(unittest.TestCase):
             self.dataset, TagCleaner(self.dataset), UndoStack(), HistoryManager(root / "history.json"),
             config_mgr=self.config,
         )
-        self.addCleanup(self.view.deleteLater)
+        self.addCleanup(setattr, self, "view", None)
 
     def test_collects_other_tags_by_frequency(self):
         self.assertEqual(self.view.other_category_tags(), ["zzq unknown two", "zzq unknown one"])
@@ -201,7 +199,6 @@ class TagCheckOtherCategoryTest(unittest.TestCase):
 
     def test_saved_classification_removes_tags_from_other(self):
         dialog = DictionaryEditorDialog(str(self.dictionary_path), self.view.other_category_tags())
-        self.addCleanup(dialog.deleteLater)
         dialog._move_tags([("zzq unknown two", "b")])
         save_dictionary_atomic(self.dictionary_path, dialog.dictionary)
         self.assertEqual(self.view.other_category_tags(), ["zzq unknown one"])

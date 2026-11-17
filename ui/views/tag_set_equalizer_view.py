@@ -95,10 +95,10 @@ class TagSetEqualizerView(QWidget):
         source_layout.addWidget(self.list_categories)
         category_buttons = QHBoxLayout()
         self.btn_select_all_categories = QPushButton(tr("すべて選択"))
-        self.btn_select_all_categories.clicked.connect(lambda: self._set_all_categories(True))
+        self.btn_select_all_categories.clicked.connect(self._check_all_categories)
         category_buttons.addWidget(self.btn_select_all_categories)
         self.btn_clear_categories = QPushButton(tr("すべて解除"))
-        self.btn_clear_categories.clicked.connect(lambda: self._set_all_categories(False))
+        self.btn_clear_categories.clicked.connect(self._uncheck_all_categories)
         category_buttons.addWidget(self.btn_clear_categories)
         source_layout.addLayout(category_buttons)
         source_layout.addWidget(QLabel(tr("コピー対象タグ（カンマ区切り、追加・削除できます）:")))
@@ -349,6 +349,12 @@ class TagSetEqualizerView(QWidget):
             self.txt_copy_preview.setPlainText(preview)
         else:
             self.btn_copy.setEnabled(bool(source and source.has_txt and self._copy_preview_tags()))
+
+    def _check_all_categories(self):
+        self._set_all_categories(True)
+
+    def _uncheck_all_categories(self):
+        self._set_all_categories(False)
 
     def _set_all_categories(self, checked: bool):
         state = Qt.Checked if checked else Qt.Unchecked

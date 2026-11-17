@@ -148,8 +148,14 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.tag_cleansing_view, tr("🧹 6. タグクレンジング"))
         self.tabs.addTab(self.settings_view, tr("⚙️ 7. 設定"))
 
+        # ステータスバー（RestoreController が使うので、コントローラーより先に作る）
+        self.status_bar = QStatusBar()
+        self.setStatusBar(self.status_bar)
+
         # データセットの変更通知（Issue #3）。表示中のタブはすぐ、それ以外は表示されたときに更新する
-        self.events = DatasetEvents(is_active=lambda view: self.tabs.currentWidget() is view, parent=self)
+        # lambda に self を持たせない（持たせると MainWindow が消えなくなる。#23）。持たせるのは tabs だけ
+        tabs = self.tabs
+        self.events = DatasetEvents(is_active=lambda view: tabs.currentWidget() is view, parent=self)
         for view in (self.tag_check_view, self.preview_view, self.tag_set_equalizer_view,
                      self.history_view, self.tag_cleansing_view):
             self.events.register(view)
@@ -157,17 +163,13 @@ class MainWindow(QMainWindow):
         self.save_controller = SaveController(self, self.dataset, self.backup_mgr, self.events, self.tabs)
         self.restore_controller = RestoreController(
             self, self.dataset, self.cleaner, self.config_mgr, self.backup_mgr, self.undo_stack, self.events,
-            rebuild_check_summaries=self._rebuild_check_summaries,
-            show_status=lambda message, msec: self.status_bar.showMessage(message, msec),
+            show_status=self.status_bar.showMessage,
         )
+        self.restore_controller.rebuild_requested.connect(self._rebuild_check_summaries)
         self.tabs.currentChanged.connect(self._on_tab_changed)
 
         main_layout.addWidget(self.tabs)
         self.setCentralWidget(central_widget)
-
-        # ステータスバー
-        self.status_bar = QStatusBar()
-        self.setStatusBar(self.status_bar)
 
     def _init_menubar(self):
         menubar = self.menuBar()
@@ -182,7 +184,7 @@ class MainWindow(QMainWindow):
 
         act_save = QAction(tr("💾 タグソート・保存..."), self)
         act_save.setShortcut(QKeySequence.Save)
-        act_save.triggered.connect(lambda: self.tabs.setCurrentWidget(self.preview_view))
+        act_save.triggered.connect(self._show_preview_tab)
         file_menu.addAction(act_save)
 
         file_menu.addSeparator()
@@ -222,11 +224,17 @@ class MainWindow(QMainWindow):
 
         # PySide6（Qt）は LGPL のため、Qt の情報とライセンスも見られるようにする
         self.act_about_qt = QAction(tr("Qt について..."), self)
-        self.act_about_qt.triggered.connect(lambda: QMessageBox.aboutQt(self, tr("Qt について")))
+        self.act_about_qt.triggered.connect(self._show_about_qt)
         help_menu.addAction(self.act_about_qt)
 
     def _show_about(self):
         AboutDialog(self).exec()
+
+    def _show_preview_tab(self):
+        self.tabs.setCurrentWidget(self.preview_view)
+
+    def _show_about_qt(self):
+        QMessageBox.aboutQt(self, tr("Qt について"))
 
     def _open_folder_dialog(self):
         folder = QFileDialog.getExistingDirectory(self, tr("LoRA学習用画像フォルダを選択"))

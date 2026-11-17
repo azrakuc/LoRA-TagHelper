@@ -268,7 +268,6 @@ class EnglishMainWindowTest(unittest.TestCase):
 
         self.addCleanup(restore)
         window = MainWindow(config)
-        self.addCleanup(window.deleteLater)
         return window
 
     def _visible_texts(self, window):
@@ -346,7 +345,6 @@ class EnglishMainWindowTest(unittest.TestCase):
 
         self._window("en")
         dialog = AboutDialog()
-        self.addCleanup(dialog.deleteLater)
         self.assertEqual(dialog.windowTitle(), "About LoRA-TagHelper")
         self.assertIn("Released under the MIT License.", dialog.copyright_label.text())
         self.assertIsNone(JAPANESE.search(dialog.third_party_view.toPlainText()))
