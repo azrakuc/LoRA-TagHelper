@@ -17,6 +17,7 @@ if str(ROOT_DIR) not in sys.path:
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
+from core.ai_assist import prepare_keyring
 from core.config_manager import ConfigManager
 from ui.i18n_setup import install_translations
 from ui.main_window import MainWindow
@@ -39,6 +40,9 @@ def main():
     app.setApplicationName("LoRA-TagHelper")
     app.setStyle("Fusion")
     app.setStyleSheet(DARK_STYLE)
+
+    # keyring の最初の初期化を、画面部品を作る前の浅い場所で済ませる（部品が消えなくなるのを防ぐ。#25）
+    prepare_keyring()
 
     # 表示言語は、画面を作る前に決める（設定の変更は次回の起動から反映）
     config_mgr = ConfigManager()

@@ -22,7 +22,7 @@ from core.ai_assist.models import Answer, ImageSession, Usage
 from core.ai_assist.service import AIAssistService
 from core.ai_assist.session_store import STATE_DIR_NAME, SessionStore
 from core.ai_assist.settings import (
-    CONFIG_KEY, AISettings, get_api_key, migrate_legacy_settings, set_api_key,
+    CONFIG_KEY, AISettings, get_api_key, migrate_legacy_settings, prepare_keyring, set_api_key,
 )
 from core.ai_assist.tag_format import CaptionStyle, booru_tags, detect_style, to_booru, to_caption
 from core.ai_assist.validator import CompactParseError, ValidationContext, parse_compact, validate
@@ -672,6 +672,21 @@ class SettingsTest(TempDirTestCase):
         with mock.patch("keyring.get_password", side_effect=RuntimeError("no backend")), \
                 mock.patch.dict(os.environ, {"GEMINI_API_KEY": "from-env"}, clear=False):
             self.assertEqual(get_api_key("gemini"), "from-env")
+
+    def test_prepare_keyring_initializes_the_backend_once_from_a_shallow_stack(self):
+        # Issue #25: keyring は最初の呼び出しで使える保存先を探し、失敗した読み込みのエラーとトレースバック
+        # （呼び出し元の実行状態を含む）を持ち続ける。画面部品を作る途中で初めて呼ばれると、その部品が
+        # 消えなくなるので、起動の最初の浅い場所で、先に 1 回だけ初期化する
+        with mock.patch("keyring.get_keyring") as initialize:
+            prepare_keyring()
+        initialize.assert_called_once_with()
+
+    def test_prepare_keyring_never_raises(self):
+        # keyring がない・保存先がない・初期化で例外が出る環境でも、起動は止めない（環境変数で動かす）
+        with mock.patch("keyring.get_keyring", side_effect=RuntimeError("no backend")):
+            prepare_keyring()
+        with mock.patch.dict("sys.modules", {"keyring": None}):
+            prepare_keyring()
 
     def test_set_api_key_empty_deletes(self):
         with mock.patch("keyring.delete_password") as delete, mock.patch("keyring.set_password") as store:

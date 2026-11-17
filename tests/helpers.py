@@ -15,6 +15,15 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+# keyring の最初の初期化は、浅い場所（モジュールの読み込み時）で先に済ませる。テストの途中で初めて呼ばれると、
+# そのときの呼び出し元（MainWindow など）が消えなくなる（Issue #25）。pydantic などがない環境では飛ばす
+try:
+    from core.ai_assist.settings import prepare_keyring
+except ImportError:
+    pass
+else:
+    prepare_keyring()
+
 # Smallest valid PNG is not needed: the core layer only checks file suffixes.
 DUMMY_IMAGE_BYTES = b"not-a-real-image"
 

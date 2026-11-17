@@ -117,6 +117,23 @@ def get_api_key(provider: str) -> str:
     return ""
 
 
+def prepare_keyring() -> None:
+    """keyring の最初の初期化を、浅い場所で先に済ませる（アプリの起動の最初と、テストの読み込み時に呼ぶ）。
+
+    keyring は最初の呼び出しで使える保存先を探し、読み込めなかった部品のエラーとトレースバックを持ち続ける。
+    トレースバックには、呼び出し元の関数の実行状態（self などのローカル変数）が含まれる。画面部品を
+    作る途中（``MainWindow.__init__`` → … → ``get_api_key``）で初めて呼ばれると、その部品が消えなくなる
+    （Linux で確認。Windows では読み込みに成功するので起きない見込み。#25）。
+    keyring がない・保存先がない・初期化で例外が出る環境でも、起動は止めない（``get_api_key`` と同じ扱い）。
+    """
+    try:
+        import keyring
+
+        keyring.get_keyring()
+    except Exception:  # noqa: BLE001 - keyring が使えなくても、環境変数で動かす
+        pass
+
+
 def set_api_key(provider: str, key: str) -> None:
     """空文字なら削除する。保存できない場合は例外を送出する."""
     import keyring

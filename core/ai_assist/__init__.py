@@ -8,7 +8,7 @@ from .categories import CategoryMap
 from .models import Answer, AssistResult, ChatEntry, ImageSession, Question, TagCandidate
 from .service import AIAssistService
 from .session_store import SessionStore
-from .settings import AISettings, get_api_key, migrate_legacy_settings, set_api_key
+from .settings import AISettings, get_api_key, migrate_legacy_settings, prepare_keyring, set_api_key
 from .tag_format import (
     CaptionStyle, added_booru_tags, booru_tags, common_keys, detect_style, to_booru, to_caption,
 )
@@ -34,6 +34,7 @@ __all__ = [
     "get_api_key",
     "migrate_legacy_settings",
     "prepare_image",
+    "prepare_keyring",
     "set_api_key",
     "to_booru",
     "to_caption",
