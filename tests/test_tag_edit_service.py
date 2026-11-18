@@ -187,6 +187,7 @@ def make_named_item(name, tags, checked=False):
     from pathlib import Path
     item = make_item(tags)
     item.image_path = Path(f"/data/{name}.png")
+    item.relative_path = Path(f"{name}.png")  # データセットのフォルダ直下にある画像（#26）
     item.deleted_tags = []
     item.is_checked = checked
     return item

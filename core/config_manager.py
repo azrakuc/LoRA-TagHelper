@@ -6,6 +6,7 @@ import uuid
 from pathlib import Path
 from typing import Callable, List, Dict, Any, Optional
 
+from .dataset import clamp_scan_depth
 from .default_tag_dict import DEFAULT_GROUP_ORDER
 from .tag_cleaner import exclude_always_delete_tags
 from .tag_sorter import TagSorter
@@ -156,6 +157,8 @@ DEFAULT_CONFIG = {
         "thumbnail_size": 160,
         "theme": "dark",
         "auto_clean_on_load": True,
+        # データセットを読み込む階層。0 はフォルダ直下だけ、最大 5（Issue #26）
+        "dataset_scan_depth": 0,
         "external_editor_path": "",
         # 表示言語（auto / ja / en …）。次回の起動から反映（Issue #15）
         "language": "auto",
@@ -276,6 +279,17 @@ class ConfigManager:
     @property
     def ui_settings(self) -> Dict[str, Any]:
         return self.config.get("ui_settings", {})
+
+    @property
+    def dataset_scan_depth(self) -> int:
+        """データセットを読み込む階層（0〜MAX_SCAN_DEPTH）。"""
+        return clamp_scan_depth(self.ui_settings.get("dataset_scan_depth", 0))
+
+    @dataset_scan_depth.setter
+    def dataset_scan_depth(self, depth: int) -> None:
+        settings = dict(self.ui_settings)
+        settings["dataset_scan_depth"] = clamp_scan_depth(depth)
+        self.config["ui_settings"] = settings
 
     @property
     def external_editor_path(self) -> str:

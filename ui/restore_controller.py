@@ -60,7 +60,10 @@ class RestoreController(QObject):
             self.dataset.folder_path
             and self.dataset.folder_path.resolve() == project_path.resolve()
         )
-        target_dataset = self.dataset if is_active_project else DatasetModel(str(project_path))
+        target_dataset = (
+            self.dataset if is_active_project
+            else DatasetModel(str(project_path), depth=self.config_mgr.dataset_scan_depth)
+        )
         success_count, fail_count = self.restore_from_backup(Path(backup_path), target_dataset)
         if success_count == 0 and fail_count:
             QMessageBox.critical(
@@ -139,7 +142,9 @@ class RestoreController(QObject):
             return
 
         try:
-            creation_backup = self.backup_mgr.create_backup_before_empty_txt_creation(folder)
+            creation_backup = self.backup_mgr.create_backup_before_empty_txt_creation(
+                folder, depth=self.dataset.depth
+            )
         except OSError as error:
             QMessageBox.critical(
                 self.window,

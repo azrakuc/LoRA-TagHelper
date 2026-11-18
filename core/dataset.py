@@ -1,5 +1,7 @@
 import logging
+import os
 import re
+import stat
 from pathlib import Path
 from typing import List, Optional, Dict, Any, Union, Callable
 from .i18n import N_
@@ -8,6 +10,9 @@ from .tag_parser import parse_tags, format_tags
 logger = logging.getLogger(__name__)
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
+
+# 読み込む階層（Issue #26）。0 はフォルダ直下だけ、1 はその中のサブフォルダまで……と深くなる
+MAX_SCAN_DEPTH = 5
 
 # load() の progress_callback に渡すフェーズ名
 PHASE_LOAD_IMAGES = N_("画像確認・不足txt作成中")
@@ -24,19 +29,75 @@ def natural_sort_key(path_or_str: Union[Path, str]) -> List[Union[int, str]]:
     ]
 
 
-def list_image_files(folder: Union[Path, str]) -> List[Path]:
-    """フォルダ直下の対応画像ファイルを自然順ソート（1, 2, ..., 10）で返す"""
-    entries = sorted(Path(folder).iterdir(), key=natural_sort_key)
-    return [
-        entry for entry in entries
-        if entry.is_file() and entry.suffix.lower() in IMAGE_EXTENSIONS
-    ]
+def clamp_scan_depth(depth: Any) -> int:
+    """読み込む階層を 0〜MAX_SCAN_DEPTH の整数にそろえる（設定ファイルの不正な値に備える）。"""
+    try:
+        value = int(depth)
+    except (TypeError, ValueError):
+        return 0
+    return min(max(value, 0), MAX_SCAN_DEPTH)
+
+
+def is_hidden_folder(path: Path) -> bool:
+    """読み込まない隠しフォルダか。名前が「.」で始まるもの（アプリが作る .lora_taghelper_* も含む）と、
+    Windows で「隠しファイル」の属性が付いたもの。"""
+    if path.name.startswith("."):
+        return True
+    try:
+        attributes = os.stat(path, follow_symlinks=False).st_file_attributes
+    except (AttributeError, OSError):
+        return False  # Windows 以外には属性がない
+    return bool(attributes & stat.FILE_ATTRIBUTE_HIDDEN)
+
+
+def _is_folder_link(path: Path) -> bool:
+    """シンボリックリンク・ジャンクション。たどるとループや、データセットの外に出るおそれがある。"""
+    try:
+        return path.is_symlink() or path.is_junction()
+    except OSError:
+        return True
+
+
+def list_image_files(folder: Union[Path, str], depth: int = 0) -> List[Path]:
+    """対応画像ファイルを、指定した階層まで自然順ソート（1, 2, ..., 10）で返す。
+
+    depth=0 はフォルダ直下だけ。1 以上では、直下の画像のあとに、サブフォルダごとに（自然順で）続ける。
+    隠しフォルダと、フォルダのリンクはたどらない。指定したフォルダ自体が読めないときは例外を出し、
+    サブフォルダが読めないときは、そのサブフォルダだけを飛ばす。
+    """
+    depth = clamp_scan_depth(depth)
+    images: List[Path] = []
+
+    def visit(directory: Path, level: int) -> None:
+        try:
+            entries = sorted(directory.iterdir(), key=natural_sort_key)
+        except OSError as error:
+            if level == 0:
+                raise
+            logger.warning("サブフォルダを読めません (%s): %s", directory, error)
+            return
+        images.extend(
+            entry for entry in entries
+            if entry.is_file() and entry.suffix.lower() in IMAGE_EXTENSIONS
+        )
+        if level >= depth:
+            return
+        for entry in entries:
+            if entry.is_dir() and not _is_folder_link(entry) and not is_hidden_folder(entry):
+                visit(entry, level + 1)
+
+    visit(Path(folder), 0)
+    return images
 
 
 class ImageItem:
-    def __init__(self, image_path: Path):
+    def __init__(self, image_path: Path, root: Optional[Path] = None):
         self.image_path: Path = image_path
         self.txt_path: Path = image_path.with_suffix(".txt")
+        # データセットのフォルダからの相対パス。root がなければファイル名だけ
+        self.relative_path: Path = (
+            image_path.relative_to(root) if root is not None else Path(image_path.name)
+        )
         self.has_txt: bool = self.txt_path.is_file()
         
         self.original_caption: str = ""
@@ -76,7 +137,14 @@ class ImageItem:
 
     @property
     def filename(self) -> str:
-        return self.image_path.name
+        """表示・履歴・AI補完の会話の目印。データセットのフォルダからの相対パス（区切りは「/」）。
+        フォルダ直下の画像では、ファイル名だけ（今までと同じ値）。"""
+        return self.relative_path.as_posix()
+
+    @property
+    def relative_txt_path(self) -> Path:
+        """データセットのフォルダから見た txt の相対パス（バックアップの中の置き場所に使う）。"""
+        return self.relative_path.with_suffix(".txt")
 
     @property
     def current_caption(self) -> str:
@@ -103,8 +171,9 @@ class ImageItem:
 
 
 class DatasetModel:
-    def __init__(self, folder_path: Optional[str] = None):
+    def __init__(self, folder_path: Optional[str] = None, depth: int = 0):
         self.folder_path: Optional[Path] = Path(folder_path) if folder_path else None
+        self.depth: int = clamp_scan_depth(depth)  # 読み込む階層（Issue #26）
         self.items: List[ImageItem] = []
         self.created_txt_count = 0
         self.failed_txt_creations: List[tuple[Path, str]] = []
@@ -113,11 +182,15 @@ class DatasetModel:
             self.load()
 
     def load(
-        self, folder_path: Optional[str] = None, *, create_missing_txt: bool = False,
+        self, folder_path: Optional[str] = None, *, depth: Optional[int] = None,
+        create_missing_txt: bool = False,
         progress_callback: Optional[Callable[[str, int, int], None]] = None,
     ) -> None:
+        """フォルダを読み込む。depth を省くと、前回と同じ階層で読む（再読み込み・復元のあと）。"""
         if folder_path:
             self.folder_path = Path(folder_path)
+        if depth is not None:
+            self.depth = clamp_scan_depth(depth)
         
         self.items = []
         self.created_txt_count = 0
@@ -125,7 +198,7 @@ class DatasetModel:
         if not self.folder_path or not self.folder_path.is_dir():
             return
 
-        image_entries = list_image_files(self.folder_path)
+        image_entries = list_image_files(self.folder_path, self.depth)
         total = len(image_entries)
         for index, entry in enumerate(image_entries, start=1):
             if create_missing_txt:
@@ -140,13 +213,18 @@ class DatasetModel:
                     pass
                 except OSError as error:
                     self.failed_txt_creations.append((txt_path, str(error)))
-            self.items.append(ImageItem(entry))
+            self.items.append(ImageItem(entry, self.folder_path))
             if progress_callback:
                 progress_callback(PHASE_LOAD_IMAGES, index, total)
 
     @property
     def total_images(self) -> int:
         return len(self.items)
+
+    @property
+    def folder_count(self) -> int:
+        """画像のあるフォルダの数（直下も 1 つと数える）。"""
+        return len({item.relative_path.parent for item in self.items})
 
     @property
     def total_with_txt(self) -> int:

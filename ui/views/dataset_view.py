@@ -8,10 +8,10 @@ from PySide6.QtWidgets import (
     QProgressBar,
 )
 
-from core.dataset import DatasetModel
+from core.dataset import MAX_SCAN_DEPTH, DatasetModel
 from core.config_manager import ConfigManager
 from core.backup_manager import BackupManager
-from ui.dialogs import warn_failed_txt_creations
+from ui.dialogs import confirm_with_unsaved_changes, warn_failed_txt_creations
 from ui.workers import FunctionWorker, finished_thread_is_current, start_worker
 from ui.style import LABEL_MUTED, set_label_role
 from core.i18n import tr
@@ -35,14 +35,23 @@ def _throttled_progress(report_progress):
     return callback
 
 
-def _load_dataset_folder(report_progress, dataset, backup_mgr, folder_path: Path):
-    """Worker-thread body: back up existing txt, then load and create missing txt."""
+def _load_dataset_folder(report_progress, dataset, backup_mgr, folder_path: Path, depth: int = 0):
+    """Worker-thread body: back up existing txt, then load and create missing txt.
+
+    depth は読み込む階層（Issue #26）。バックアップと空の txt の作成も、同じ範囲で行う。"""
     callback = _throttled_progress(report_progress)
     backup_path = backup_mgr.create_backup_before_empty_txt_creation(
-        folder_path, progress_callback=callback
+        folder_path, progress_callback=callback, depth=depth
     )
-    dataset.load(str(folder_path), create_missing_txt=True, progress_callback=callback)
+    dataset.load(str(folder_path), depth=depth, create_missing_txt=True, progress_callback=callback)
     return backup_path
+
+
+def scan_depth_label(depth: int) -> str:
+    """「読み込む階層」の選択肢の表示。"""
+    if depth == 0:
+        return tr("0（フォルダ直下のみ）")
+    return tr("{depth}（{depth} 階層下のサブフォルダまで）", depth=depth)
 
 
 class DatasetView(QWidget):
@@ -124,6 +133,30 @@ class DatasetView(QWidget):
         recent_layout.addStretch()
         main_layout.addLayout(recent_layout)
 
+        # 読み込む階層（Issue #26）
+        depth_layout = QHBoxLayout()
+        lbl_depth = QLabel(tr("読み込む階層:"))
+        set_label_role(lbl_depth, LABEL_MUTED)
+        depth_layout.addWidget(lbl_depth)
+
+        self.combo_depth = QComboBox()
+        for depth in range(MAX_SCAN_DEPTH + 1):
+            self.combo_depth.addItem(scan_depth_label(depth), depth)
+        self.combo_depth.setCurrentIndex(self.config_mgr.dataset_scan_depth)
+        self.combo_depth.setToolTip(tr(
+            "選んだフォルダの直下を 0 として、何階層下のサブフォルダまで画像を読み込むかを選びます。\n"
+            "隠しフォルダ（名前が「.」で始まるもの、隠し属性のもの）は読みません。\n"
+            "次にフォルダを読み込むときから使います。"
+        ))
+        self.combo_depth.activated.connect(self._on_depth_selected)
+        depth_layout.addWidget(self.combo_depth)
+
+        lbl_depth_hint = QLabel(tr("隠しフォルダは読みません"))
+        set_label_role(lbl_depth_hint, LABEL_MUTED)
+        depth_layout.addWidget(lbl_depth_hint)
+        depth_layout.addStretch()
+        main_layout.addLayout(depth_layout)
+
         # データセット概要グループ
         self.info_group = QGroupBox(tr("データセット概要"))
         info_layout = QVBoxLayout(self.info_group)
@@ -193,6 +226,33 @@ class DatasetView(QWidget):
         self.config_mgr.clear_recent_folders()
         self._update_recent_combo()
 
+    def _on_depth_selected(self, index: int):
+        """読み込む階層を選んだとき。設定に保存し、開いているフォルダがあれば読み直すかを尋ねる。"""
+        depth = self.combo_depth.itemData(index)
+        if depth == self.config_mgr.dataset_scan_depth:
+            return
+        self.config_mgr.dataset_scan_depth = depth
+        self.config_mgr.save()
+        folder = self.dataset.folder_path
+        if not folder or not folder.is_dir() or depth == self.dataset.depth:
+            return
+        answer = QMessageBox.question(
+            self,
+            tr("読み込む階層を変えました"),
+            tr("開いているフォルダを、この階層で読み込み直しますか？\n{path}", path=folder),
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.Yes,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        dirty_count = self.dataset.total_modified
+        if dirty_count and not confirm_with_unsaved_changes(
+            self, tr("未保存の変更を破棄しますか？"), dirty_count,
+            tr("読み込み直すと、これらの変更を破棄してディスク上のファイルを読み込みます。\n続行しますか？"),
+        ):
+            return
+        self.load_folder(str(folder))
+
     def load_folder(self, folder_path: str):
         path = Path(folder_path)
         if not path.is_dir():
@@ -207,12 +267,15 @@ class DatasetView(QWidget):
         self.loading_progress_widget.show()
         self.drop_frame.setEnabled(False)
         self.combo_recent.setEnabled(False)
+        self.combo_depth.setEnabled(False)
         self.btn_clear_recent.setEnabled(False)
         self.btn_start.setEnabled(False)
         self.loading_changed.emit(True)
 
         self._loading_folder_path = str(path)
-        self._load_worker = FunctionWorker(_load_dataset_folder, self.dataset, self.backup_mgr, path)
+        self._load_worker = FunctionWorker(
+            _load_dataset_folder, self.dataset, self.backup_mgr, path, self.config_mgr.dataset_scan_depth
+        )
         self._load_thread = start_worker(
             self,
             self._load_worker,
@@ -227,6 +290,7 @@ class DatasetView(QWidget):
     def _on_folder_load_finished(self, folder_path: str, backup_path, error: str):
         self.drop_frame.setEnabled(True)
         self.combo_recent.setEnabled(True)
+        self.combo_depth.setEnabled(True)
         self.btn_clear_recent.setEnabled(bool(self.config_mgr.recent_folders))
         if error:
             self.btn_start.setEnabled(self.dataset.total_images > 0)
@@ -249,9 +313,11 @@ class DatasetView(QWidget):
         total = self.dataset.total_images
         with_txt = self.dataset.total_with_txt
         without_txt = total - with_txt
-        self.lbl_stats.setText(
-            tr("画像総数: {total} 枚 | txtあり: {with_txt} 枚 | txtなし: {without_txt} 枚 | 空txt新規作成: {created_txt_count} 枚", total=total, with_txt=with_txt, without_txt=without_txt, created_txt_count=self.dataset.created_txt_count)
-        )
+        stats = tr("画像総数: {total} 枚 | txtあり: {with_txt} 枚 | txtなし: {without_txt} 枚 | 空txt新規作成: {created_txt_count} 枚", total=total, with_txt=with_txt, without_txt=without_txt, created_txt_count=self.dataset.created_txt_count)
+        if self.dataset.depth > 0:
+            stats += tr(" | 画像のあるフォルダ: {folder_count} 個（{depth} 階層下まで）",
+                        folder_count=self.dataset.folder_count, depth=self.dataset.depth)
+        self.lbl_stats.setText(stats)
         if backup_path:
             self.lbl_stats.setToolTip(tr("空txt作成前のバックアップ:\n{backup_path}", backup_path=backup_path))
         self.btn_start.setEnabled(total > 0)

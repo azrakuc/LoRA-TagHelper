@@ -2,7 +2,7 @@
 
 English | [日本語](SPECIFICATION.ja.md)
 
-This document brings together the README and the current behavior of the implementation, as of commit `ee92b53`. For step-by-step instructions, see the [user manual](USER_MANUAL.en.md).
+This document brings together the README and the current behavior of the implementation, as of commit `8fa3008`. For step-by-step instructions, see the [user manual](USER_MANUAL.en.md).
 
 Labels in quotes, such as "Delete from all images", are the labels of the English UI. The app shows Japanese or English (Settings → Display language).
 
@@ -105,9 +105,13 @@ The seven tabs along the top are meant to be worked through from left to right.
 
 ### 4.1 Loading a dataset (tab 1)
 
-- **Images:** `.png` `.jpg` `.jpeg` `.webp` `.bmp` `.gif` files directly in the folder. Extensions match in any case.
-  - Subfolders are not read.
-  - Files are listed in natural order, so `2.png` comes before `10.png`.
+- **Images:** `.png` `.jpg` `.jpeg` `.webp` `.bmp` `.gif` files. Extensions match in any case.
+  - Subfolders are read down to the "Folder depth" (0–5, default 0). 0 means the folder itself only; 1 adds the subfolders directly inside it. The value is stored in `ui_settings.dataset_scan_depth` in `config.json` (Issue #26).
+  - Hidden folders (names starting with `.`, or with the Windows hidden attribute) and folder links (symbolic links, junctions) are never read. This also excludes the app's own `.lora_taghelper_backups` and `.lora_taghelper_ai`.
+  - Subfolders that cannot be read are skipped (an unreadable selected folder is an error).
+  - Files are listed in natural order, so `2.png` comes before `10.png`. Images in the folder itself come first, then each subfolder in turn.
+  - The display name, deletion history and AI tag completion conversations identify an image by its path from the selected folder (`sub/001.png`). Images in the folder itself use the file name only, as before.
+  - Changing the depth while a folder is open asks whether to reload it, and also whether to discard unsaved changes if there are any.
 - **Image orientation:** EXIF rotation is not applied; images are shown as stored in the file. This holds for thumbnails, the large view, tab 3's preview and images sent to the AI. Many training scripts also load images without applying the rotation, so the orientation you tag matches the one that is trained.
 - **Captions:** the `.txt` file with the same name as the image.
   - The app reads it as UTF-8 first, then retries as CP932 (Shift_JIS).
@@ -475,6 +479,8 @@ Every edit changes the tag lists in memory. The `.txt` files are written only wh
 ### 7.2 Saving
 
 1. Every `.txt` in the dataset is copied to `<dataset>/.lora_taghelper_backups/YYYYMMDD_HHMMSS_ffffff/`.
+   - `.txt` files in subfolders keep their folder structure (`<timestamp>/sub/001.txt`), so files with the same name in different folders never overwrite each other.
+   - The depth that was loaded is recorded in `backup_info.json`.
    - If a folder with that name already exists, the timestamp is advanced 1 microsecond at a time until a free name is found.
 2. Only the `.txt` files of changed images are written, as UTF-8.
    - Each file is written to a temporary file in the same folder (`.<name>.txt.<random>.tmp`) and then replaces the original, so a failed write never leaves a half-written `.txt`.
@@ -501,7 +507,9 @@ Every edit changes the tag lists in memory. The `.txt` files are written only wh
 2. The current state on disk is saved as a new backup, so a mistaken restore can be undone.
 3. `.txt` files that are not in the backup are deleted.
    - Empty `.txt` files are kept, since they were created after the backup taken before empty files were made.
-4. The backed-up `.txt` files are copied back and the dataset is reloaded. The undo history is cleared.
+   - Only files within the depth recorded when the backup was taken are deleted (`backup_info.json`; older backups without it count as 0). `.txt` files in deeper subfolders are not touched.
+4. The backed-up `.txt` files are copied back to their original folders and the dataset is reloaded. The undo history is cleared.
+   - If the subfolder no longer exists, it is not created; the file counts as a failure.
 
 ### 7.5 Exiting
 
@@ -654,5 +662,4 @@ These are tracked in GitHub Issues.
 
 **Other limitations:**
 - Changes made in an external editor are not detected automatically. Use "Reload from disk".
-- Images in subfolders are not loaded.
 - If a save fails partway, the files already written stay written. To undo them, restore from the backup.

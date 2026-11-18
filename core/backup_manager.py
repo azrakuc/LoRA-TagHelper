@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import shutil
@@ -5,12 +6,14 @@ import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import List, Tuple, Optional, Callable
-from .dataset import DatasetModel, list_image_files
+from .dataset import DatasetModel, clamp_scan_depth, list_image_files
 from core.i18n import N_, tr
 
 logger = logging.getLogger(__name__)
 
 BACKUP_DIR_NAME = ".lora_taghelper_backups"
+# バックアップを取ったときに読み込んでいた階層の記録（Issue #26）。ないもの（以前のバックアップ）は階層 0
+BACKUP_INFO_NAME = "backup_info.json"
 
 # progress_callback に渡すフェーズ名（UI 側の進捗計算でも参照する）
 PHASE_BACKUP = N_("バックアップ")
@@ -40,6 +43,28 @@ def _create_unique_backup_dir(folder: Path, now: Optional[datetime] = None) -> P
         except FileExistsError:
             timestamp += timedelta(microseconds=1)
     raise FileExistsError(tr("バックアップフォルダ名を確保できませんでした: {root}", root=root))
+
+
+def _write_backup_info(backup_dir: Path, depth: int) -> None:
+    (backup_dir / BACKUP_INFO_NAME).write_text(
+        json.dumps({"depth": clamp_scan_depth(depth)}), encoding="utf-8"
+    )
+
+
+def read_backup_depth(backup_dir: Path) -> int:
+    """バックアップを取ったときの階層。記録がない・読めないときは 0（以前の、直下だけのバックアップ）。"""
+    try:
+        data = json.loads((Path(backup_dir) / BACKUP_INFO_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    return clamp_scan_depth(data.get("depth", 0)) if isinstance(data, dict) else 0
+
+
+def _copy_into_backup(txt_path: Path, backup_dir: Path, relative_txt_path: Path) -> None:
+    """データセットのフォルダの構造を残して、バックアップの中にコピーする（同じ名前の txt が重ならない）。"""
+    dest = backup_dir / relative_txt_path
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(txt_path, dest)
 
 
 class SaveResult:
@@ -75,31 +100,31 @@ class BackupManager:
         total = len(backup_items)
         for index, item in enumerate(backup_items, start=1):
             if item.has_txt and item.txt_path.exists():
-                dest = backup_dir / item.txt_path.name
-                shutil.copy2(item.txt_path, dest)
+                _copy_into_backup(item.txt_path, backup_dir, item.relative_txt_path)
                 copied_count += 1
             if progress_callback:
                 progress_callback(PHASE_BACKUP, index, total)
 
         if copied_count == 0:
-            try:
-                backup_dir.rmdir()
-            except OSError:
-                pass
+            shutil.rmtree(backup_dir, ignore_errors=True)
             return None
 
+        _write_backup_info(backup_dir, dataset.depth)
         return backup_dir
 
     def create_backup_before_empty_txt_creation(
         self, folder_path: Path,
         progress_callback: Optional[Callable[[str, int, int], None]] = None,
+        depth: int = 0,
     ) -> Optional[Path]:
-        """Back up existing image sidecars before adding empty sidecars."""
+        """Back up existing image sidecars before adding empty sidecars.
+
+        depth は、このあと読み込む階層（空の txt を作る範囲と同じにする）。"""
         folder = Path(folder_path)
         if not folder.is_dir():
             return None
 
-        image_paths = list_image_files(folder)
+        image_paths = list_image_files(folder, depth)
         txt_paths = [image.with_suffix(".txt") for image in image_paths]
         missing_exists = any(not txt_path.is_file() for txt_path in txt_paths)
         existing_txt_paths = [txt_path for txt_path in txt_paths if txt_path.is_file()]
@@ -110,9 +135,10 @@ class BackupManager:
         try:
             total = len(existing_txt_paths)
             for index, txt_path in enumerate(existing_txt_paths, start=1):
-                shutil.copy2(txt_path, backup_dir / txt_path.name)
+                _copy_into_backup(txt_path, backup_dir, txt_path.relative_to(folder))
                 if progress_callback:
                     progress_callback(PHASE_BACKUP_BEFORE_EMPTY_TXT, index, total)
+            _write_backup_info(backup_dir, depth)
         except Exception:
             shutil.rmtree(backup_dir, ignore_errors=True)
             raise
@@ -179,6 +205,10 @@ class BackupManager:
         指定したバックアップフォルダからtxtを復元し、datasetを再読込
         戻り値: (復元成功ファイル数, 失敗ファイル数)
         再読込でメモリ上の状態が置き換わるため、呼び出し側で Undo 履歴を消すこと。
+
+        バックアップの中の txt は、データセットのフォルダからの相対パスで元の場所に戻す（Issue #26）。
+        バックアップにない txt を消すのは、バックアップを取ったときの階層の中だけ。それより深い
+        サブフォルダの txt は、バックアップの対象外だったので触らない。
         """
         if not backup_dir.is_dir() or not dataset.folder_path:
             return (0, 0)
@@ -189,8 +219,8 @@ class BackupManager:
             return (0, 1)
 
         snapshot_files = {
-            path.name: path
-            for path in selected_backup.glob("*.txt")
+            path.relative_to(selected_backup).as_posix(): path
+            for path in selected_backup.rglob("*.txt")
             if path.is_file()
         }
         if not snapshot_files:
@@ -202,8 +232,11 @@ class BackupManager:
         success = 0
         fail = 0
         snapshot_names = set(snapshot_files)
+        backup_depth = read_backup_depth(selected_backup)
         for item in dataset.items:
-            if item.txt_path.exists() and item.txt_path.name not in snapshot_names:
+            if len(item.relative_path.parts) - 1 > backup_depth:
+                continue  # バックアップを取ったときの階層より深い
+            if item.txt_path.exists() and item.relative_txt_path.as_posix() not in snapshot_names:
                 try:
                     # Keep empty sidecars generated after a pre-creation backup.
                     if item.txt_path.stat().st_size == 0:
@@ -216,6 +249,9 @@ class BackupManager:
         for filename, txt_file in snapshot_files.items():
             dest = dataset.folder_path / filename
             try:
+                if not dest.parent.is_dir():
+                    # 画像のあったサブフォルダがもうない。勝手にフォルダを作らず、失敗として数える
+                    raise FileNotFoundError(dest.parent)
                 shutil.copy2(txt_file, dest)
                 success += 1
             except Exception as e:

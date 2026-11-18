@@ -108,7 +108,7 @@ class BackupBeforeEmptyTxtCreationTest(TempDirTestCase):
         backup = BackupManager().create_backup_before_empty_txt_creation(
             folder, lambda *args: progress.append(args)
         )
-        self.assertEqual([path.name for path in backup.iterdir()], ["1.txt"])
+        self.assertEqual([path.name for path in backup.glob("*.txt")], ["1.txt"])
         self.assertEqual(progress, [("既存txtをバックアップ中", 1, 1)])
 
     def test_returns_none_when_nothing_is_missing_or_nothing_exists(self):

@@ -133,7 +133,19 @@ Choose the folder that holds your images and `.txt` files in any of these ways.
 - Drag and drop the folder onto the window
 - Pick it from "Recent folders" (最近開いたフォルダ). "Clear history" (履歴を消去) empties that list
 
-The app reads `.png` `.jpg` `.jpeg` `.webp` `.bmp` `.gif` images. It does not look inside subfolders.
+The app reads `.png` `.jpg` `.jpeg` `.webp` `.bmp` `.gif` images.
+
+**Loading subfolders too:** use "Folder depth" (読み込む階層) to choose how many levels of subfolders to read (0–5).
+
+- 0: only the selected folder itself (default)
+- 1: the folder and the subfolders directly inside it
+- 2–5: one more level of subfolders each
+
+Hidden folders (names starting with `.`, or with the hidden attribute) and folder links (symbolic links, junctions) are never read. If a folder you do not want to load, such as a backup, sits inside the dataset, use a smaller depth or make it a hidden folder.
+
+- Images in subfolders are shown with their position from the selected folder, such as `sub/001.png`.
+- If you change the depth while a folder is open, the app asks whether to reload it.
+- The chosen depth is kept for the next start.
 
 ### What happens automatically on load
 
