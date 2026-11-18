@@ -55,7 +55,9 @@ class TagSortSettingsWidget(QWidget):
         self.spin_default_fixed.setRange(0, 20)
         self.spin_default_fixed.setValue(self.config_mgr.fixed_tag_count)
         self.spin_default_fixed.setFixedWidth(70)
-        self.spin_default_fixed.valueChanged.connect(self.changed.emit)
+        # valueChanged は新しい値（int）を付けて届くが、changed は値を持たないので、メソッドで受けて捨てる。
+        # changed.emit に直接つなぐと、値を変えるたびに TypeError が表示される。
+        self.spin_default_fixed.valueChanged.connect(self._on_fixed_count_changed)
         top_layout.addWidget(self.spin_default_fixed)
 
         lbl_fixed_desc = QLabel(tr("（トリガーワードやキャラ名など、並び順を固定するタグ数）"))
@@ -199,6 +201,9 @@ class TagSortSettingsWidget(QWidget):
         splitter.setSizes([420, 900])
 
         layout.addWidget(splitter)
+
+    def _on_fixed_count_changed(self, _value: int):
+        self.changed.emit()
 
     def load_data(self):
         saved_positions = self.config_mgr.fixed_tag_positions
