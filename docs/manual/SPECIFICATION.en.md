@@ -188,6 +188,11 @@ Sorting works as follows (`core/tag_sorter.py`).
 
 ### 4.4 Tag copy & save (tab 4)
 
+- **Loading thumbnails:** both tables (source and targets) show every image, so building them creates only the rows, and the thumbnails are loaded on the GUI thread a little at a time (`TagSetEqualizerView.load_pending_thumbnails`).
+  - Each step takes about 30 ms, then the events (input, painting) are processed before the next step. The same image is put into both tables at once and counted once.
+  - While loading, a progress line (`loaded / total`) and a bar appear above the tables. Loading pauses while the tab is not visible and continues when it is shown.
+  - Thumbnails that are already loaded are put into the rows immediately from `ThumbnailIconCache` (`cached_icon()`). They are not reloaded while the path, modification time and size are the same.
+  - The image column has a fixed width. With "resize to contents", every icon update re-measured many rows, which slowed loading with many images (about twice as long at 1,000 images).
 - Pick one source image. Its tags are shown with a count per category. Choose the categories you want to copy.
 - You can edit the tags to copy as comma-separated text, with autocomplete.
 - Select several target images and add the tags.

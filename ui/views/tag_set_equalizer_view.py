@@ -1,13 +1,15 @@
 """Copy a tag set from one image to multiple images in the active dataset."""
 
-from typing import List, Optional
+import time
+from collections import deque
+from typing import Deque, Dict, List, Optional, Tuple
 
-from PySide6.QtCore import Qt, QSize, Signal
+from PySide6.QtCore import Qt, QSize, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QGroupBox, QHBoxLayout, QLabel, QListWidget,
     QListWidgetItem, QPushButton, QTableWidget, QTableWidgetItem,
-    QVBoxLayout, QWidget, QHeaderView,
+    QVBoxLayout, QWidget, QHeaderView, QProgressBar,
 )
 
 from core.undo_stack import UndoStack
@@ -25,6 +27,16 @@ from ui.style import LABEL_MUTED, set_label_role
 from core.i18n import tr
 
 
+# サムネイルは、画面を止めないよう、少しずつ読み込む（1回の処理に使う時間と、次の処理までの間隔）。
+# 間隔を 0 にすると、イベント（操作・描画）を処理したらすぐ次を読み込む。1ms にすると、Windows では約 15ms 待たされる
+THUMBNAIL_LOAD_BUDGET_MS = 30
+THUMBNAIL_LOAD_INTERVAL_MS = 0
+THUMBNAIL_SIZE = 64
+# 画像の列の幅（サムネイル + 余白）。「内容に合わせる」にすると、サムネイルを入れるたびに多数の行を測り直し、
+# 枚数が多いと極端に遅くなる（読み込み中に列の幅が動くのも防ぐ）
+THUMBNAIL_COLUMN_WIDTH = THUMBNAIL_SIZE + 8
+
+
 class TagSetEqualizerView(QWidget):
     data_changed = Signal(int, int)  # changed count, skipped-without-caption count
     save_requested = Signal()
@@ -40,7 +52,15 @@ class TagSetEqualizerView(QWidget):
         self._copied_tags: Optional[List[str]] = None
         self._copied_from_path: Optional[str] = None
         # 表の両側（コピー元・適用先）で全画像を表示するため上限なしで保持する
-        self._thumbnail_cache = ThumbnailIconCache(box=64, limit=None, fit_to_box=True)
+        self._thumbnail_cache = ThumbnailIconCache(box=THUMBNAIL_SIZE, limit=None, fit_to_box=True)
+        # まだ読み込んでいないサムネイル: 画像のパス → 表示先の (表, 行)。読み込む順は _icon_queue
+        self._icon_targets: Dict[str, List[Tuple[QTableWidget, int]]] = {}
+        self._icon_queue: Deque[str] = deque()
+        self._icons_done = 0
+        self._icon_timer = QTimer(self)
+        self._icon_timer.setSingleShot(True)
+        self._icon_timer.setInterval(THUMBNAIL_LOAD_INTERVAL_MS)
+        self._icon_timer.timeout.connect(self._on_icon_timer)
         self._populated_paths = {}
         self._items_by_path = {}
         self._pasted_target_paths = set()
@@ -78,6 +98,20 @@ class TagSetEqualizerView(QWidget):
         external_controls.addWidget(self.btn_save_txt)
         external_controls.addStretch(1)
         layout.addLayout(external_controls)
+
+        # サムネイルを読み込んでいる間の表示（枚数が多いと時間がかかるため）。読み込みがなければ隠す
+        self.loading_row = QWidget(self)
+        loading_layout = QHBoxLayout(self.loading_row)
+        loading_layout.setContentsMargins(0, 0, 0, 0)
+        self.lbl_thumbnail_loading = QLabel()
+        set_label_role(self.lbl_thumbnail_loading, LABEL_MUTED)
+        loading_layout.addWidget(self.lbl_thumbnail_loading)
+        self.thumbnail_progress = QProgressBar()
+        self.thumbnail_progress.setTextVisible(False)
+        self.thumbnail_progress.setFixedHeight(10)
+        loading_layout.addWidget(self.thumbnail_progress, 1)
+        layout.addWidget(self.loading_row)
+        self.loading_row.hide()
 
         columns = QHBoxLayout()
         source_box = QGroupBox(tr("コピー元 (1枚)"))
@@ -150,6 +184,7 @@ class TagSetEqualizerView(QWidget):
         else:
             self.btn_copy.setEnabled(False)
         self.btn_paste.setEnabled(bool(self._copied_tags))
+        self._schedule_thumbnail_loading()
 
     def set_suggester(self, suggester):
         self.txt_copy_preview.set_suggester(suggester)
@@ -177,6 +212,7 @@ class TagSetEqualizerView(QWidget):
         table.blockSignals(True)
         table.clearContents()
         table.setRowCount(len(self.dataset.items))
+        self._forget_thumbnail_targets(table)
         for row, image in enumerate(self.dataset.items):
             suffix = tr(" (txtなし)") if not image.has_txt else ""
             name = QTableWidgetItem(image.filename + suffix)
@@ -186,7 +222,11 @@ class TagSetEqualizerView(QWidget):
             tag_count.setTextAlignment(Qt.AlignCenter)
             thumbnail = QTableWidgetItem()
             thumbnail.setFlags(thumbnail.flags() & ~Qt.ItemIsEditable)
-            thumbnail.setIcon(self._thumbnail_cache.icon(image.image_path))
+            cached = self._thumbnail_cache.cached_icon(image.image_path)
+            if cached is not None:
+                thumbnail.setIcon(cached)
+            else:
+                self._queue_thumbnail(str(image.image_path), table, row)
             thumbnail.setTextAlignment(Qt.AlignCenter)
             if not image.has_txt:
                 name.setForeground(Qt.gray)
@@ -198,6 +238,84 @@ class TagSetEqualizerView(QWidget):
         table.blockSignals(False)
         self._populated_paths[table_key] = paths
         self._apply_pasted_markers(table)
+
+    # ---------------------------------------------------------------- サムネイルの段階的な読み込み
+    def _queue_thumbnail(self, path: str, table: QTableWidget, row: int) -> None:
+        """まだ読み込んでいない画像を、表示先の行といっしょに読み込み待ちに入れる（同じ画像は1回だけ読む）。"""
+        targets = self._icon_targets.get(path)
+        if targets is None:
+            self._icon_targets[path] = [(table, row)]
+            self._icon_queue.append(path)
+        else:
+            targets.append((table, row))
+
+    def _forget_thumbnail_targets(self, table: QTableWidget) -> None:
+        """表を作り直すので、その表への読み込み待ちをやめる（画像が変わった・減ったときに古い行へ入れない）。"""
+        self._icons_done = 0
+        for path in list(self._icon_targets):
+            remaining = [target for target in self._icon_targets[path] if target[0] is not table]
+            if remaining:
+                self._icon_targets[path] = remaining
+            else:
+                del self._icon_targets[path]
+
+    def _schedule_thumbnail_loading(self) -> None:
+        self._update_thumbnail_progress()
+        if self._icon_targets and not self._icon_timer.isActive():
+            self._icon_timer.start()
+
+    def _on_icon_timer(self) -> None:
+        if not self.isVisible():
+            return  # 別のタブを見ている間は止める（このタブを表示したら showEvent で続ける）
+        self.load_pending_thumbnails()
+        if self._icon_targets:
+            self._icon_timer.start()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._schedule_thumbnail_loading()
+
+    def load_pending_thumbnails(self, budget_ms: float = THUMBNAIL_LOAD_BUDGET_MS) -> int:
+        """読み込み待ちのサムネイルを、budget_ms の間だけ読み込む（少なくとも1枚）。読み込んだ枚数を返す。"""
+        deadline = time.perf_counter() + budget_ms / 1000
+        loaded = 0
+        # 1枚ごとに表を描き直さないよう、まとめて入れてから描く
+        tables = (self.table_source, self.table_targets)
+        for table in tables:
+            table.setUpdatesEnabled(False)
+        try:
+            while self._icon_queue:
+                path = self._icon_queue.popleft()
+                targets = self._icon_targets.pop(path, None)
+                if not targets:
+                    continue  # 表を作り直したので、もう要らない
+                icon = self._thumbnail_cache.icon(path)
+                for table, row in targets:
+                    cell = table.item(row, 0)
+                    if cell is not None:
+                        cell.setIcon(icon)
+                self._icons_done += 1
+                loaded += 1
+                if time.perf_counter() >= deadline:
+                    break
+        finally:
+            for table in tables:
+                table.setUpdatesEnabled(True)
+        self._update_thumbnail_progress()
+        return loaded
+
+    def _update_thumbnail_progress(self) -> None:
+        remaining = len(self._icon_targets)
+        if not remaining:
+            self._icons_done = 0
+            self.loading_row.hide()
+            return
+        total = self._icons_done + remaining
+        self.lbl_thumbnail_loading.setText(
+            tr("🖼 サムネイルを読み込み中… {done} / {total}", done=self._icons_done, total=total))
+        self.thumbnail_progress.setRange(0, total)
+        self.thumbnail_progress.setValue(self._icons_done)
+        self.loading_row.show()
 
     def _apply_pasted_markers(self, table: QTableWidget):
         marker_color = QColor("#285c45")
@@ -238,8 +356,9 @@ class TagSetEqualizerView(QWidget):
     def _configure_image_table(table: QTableWidget):
         table.setColumnCount(3)
         table.setHorizontalHeaderLabels([tr("画像"), tr("ファイル名"), tr("タグ数")])
-        table.setIconSize(QSize(64, 64))
-        table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        table.setIconSize(QSize(THUMBNAIL_SIZE, THUMBNAIL_SIZE))
+        table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Fixed)
+        table.setColumnWidth(0, THUMBNAIL_COLUMN_WIDTH)
         table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
         table.setSelectionBehavior(QAbstractItemView.SelectRows)

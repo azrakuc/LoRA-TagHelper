@@ -303,6 +303,8 @@ The diff uses these marks.
 
 Use this with a series of images that share an outfit or character, when you want to give the other images the same outfit tags as one image.
 
+**Loading thumbnails:** this tab lists every image. With many images, the rows appear first and the thumbnails load a little at a time. While they load, a progress line such as "🖼 Loading thumbnails… 120 / 1000" appears above the list, and you can start working right away. Loading pauses while you look at another tab and continues when you come back. A thumbnail that has been loaded once is not loaded again for the same image.
+
 ### Steps
 
 1. **Source (left):** select one reference image.

@@ -656,6 +656,7 @@
     "データセットを読み込んでください。": "Load a dataset.",
     "コピー元を選び、タグセットをコピーしてください。": "Pick a source image and copy its tag set.",
     " (txtなし)": " (no txt)",
+    "🖼 サムネイルを読み込み中… {done} / {total}": "🖼 Loading thumbnails… {done} / {total}",
     "タグ追加済み。txt保存後にこの表示は解除されます。": "Tags added. This mark clears after saving to txt.",
     "タグ数": "Tags",
     "コピーするタグを入力してください。": "Enter the tags to copy.",
