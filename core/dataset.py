@@ -51,11 +51,18 @@ def is_hidden_folder(path: Path) -> bool:
 
 
 def _is_folder_link(path: Path) -> bool:
-    """シンボリックリンク・ジャンクション。たどるとループや、データセットの外に出るおそれがある。"""
+    """シンボリックリンク・ジャンクション。たどるとループや、データセットの外に出るおそれがある。
+
+    Path.is_junction() は Python 3.12 からなので使わない（対象は 3.10 以降）。st_reparse_tag（3.8 から）で
+    ジャンクションだけを見分ける。OneDrive のフォルダなど、ほかの種類の再解析ポイントは普通のフォルダとして読む。
+    """
     try:
-        return path.is_symlink() or path.is_junction()
+        info = os.lstat(path)
     except OSError:
         return True
+    if stat.S_ISLNK(info.st_mode):
+        return True
+    return getattr(info, "st_reparse_tag", 0) == stat.IO_REPARSE_TAG_MOUNT_POINT
 
 
 def list_image_files(folder: Union[Path, str], depth: int = 0) -> List[Path]:
