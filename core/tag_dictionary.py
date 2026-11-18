@@ -13,6 +13,10 @@ from typing import Any, Dict, List, Optional, Tuple
 from .default_tag_dict import DEFAULT_TAG_GROUPS
 from core.i18n import tr
 
+# 辞書エディタでタグを別のカテゴリへ移したときに入れるサブカテゴリ（表示名「手動追加」）。
+# カテゴリではなく、移した先のカテゴリの中の、まだ振り分けていないタグの置き場所。
+MANUAL_SUBCATEGORY_ID = "manual"
+
 DEFAULT_CATEGORY_TEMPLATE = [
     "body_count",
     "hair",

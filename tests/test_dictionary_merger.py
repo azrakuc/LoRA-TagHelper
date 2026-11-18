@@ -104,6 +104,56 @@ class FindConflictsTest(unittest.TestCase):
         self.assertEqual(find_dictionary_conflicts(existing_dictionary(), existing_dictionary()), [])
 
 
+def manual_dictionaries():
+    """「手動追加」（manual）のサブカテゴリだけが違う辞書と、カテゴリも違う辞書。"""
+    def make(face_smile_place, red_place, gem_place):
+        places = {"face": {"expression": [], "manual": []}, "attire": {"clothes": [], "manual": []},
+                  "scene": {"background": [], "manual": []}}
+        for tag, (category, subcategory) in (("smile", face_smile_place), ("red dress", red_place),
+                                            ("green gemstone", gem_place)):
+            places[category][subcategory].append(tag)
+        return {
+            "category_order": ["face", "attire", "scene"],
+            "categories": {
+                category: {"tags": [], "subcategories": {
+                    sub: {"label": "手動追加" if sub == "manual" else sub, "tags": tags}
+                    for sub, tags in subs.items()
+                }}
+                for category, subs in places.items()
+            },
+        }
+    existing = make(("face", "expression"), ("attire", "manual"), ("attire", "clothes"))
+    incoming = make(("face", "manual"), ("attire", "clothes"), ("scene", "manual"))
+    return existing, incoming
+
+
+class ManualSubcategoryConflictTest(unittest.TestCase):
+    def test_only_manual_difference_in_the_same_category_is_not_a_conflict(self):
+        existing, incoming = manual_dictionaries()
+        conflicts = find_dictionary_conflicts(existing, incoming)
+        # smile（今: 表情、取り込み: 手動追加）と red dress（今: 手動追加、取り込み: 服）は競合にしない。
+        # カテゴリが違う green gemstone だけが残る
+        self.assertEqual([c["key"] for c in conflicts], ["green gemstone"])
+
+    def test_merge_keeps_the_current_subcategory(self):
+        existing, incoming = manual_dictionaries()
+        merged = merge_tag_dictionaries(existing, incoming)
+        locations = collect_tag_locations(merged)
+        self.assertEqual((locations["smile"]["category"], locations["smile"]["subcategory"]),
+                         ("face", "expression"))
+        self.assertEqual((locations["red dress"]["category"], locations["red dress"]["subcategory"]),
+                         ("attire", "manual"))
+        # 何も選ばなければ、競合も今の辞書の置き場所のまま
+        self.assertEqual(locations["green gemstone"]["category"], "attire")
+
+    def test_other_subcategory_differences_are_still_conflicts(self):
+        existing, incoming = manual_dictionaries()
+        incoming["categories"]["face"]["subcategories"]["manual"]["tags"].remove("smile")
+        incoming["categories"]["face"]["subcategories"]["eyes"] = {"tags": ["smile"]}
+        keys = [c["key"] for c in find_dictionary_conflicts(existing, incoming)]
+        self.assertIn("smile", keys)
+
+
 class MergeTagDictionariesTest(unittest.TestCase):
     def test_default_choices(self):
         existing = existing_dictionary()

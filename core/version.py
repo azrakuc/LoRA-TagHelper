@@ -4,6 +4,6 @@
 開発者のメモ ``docs/DEVELOPMENT_STATUS.md`` はローカルだけで管理し、GitHub には上げない。
 """
 
-__version__ = "0.13.2"
+__version__ = "0.13.3"
 
 __all__ = ["__version__"]

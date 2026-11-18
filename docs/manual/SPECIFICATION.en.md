@@ -453,6 +453,7 @@ At startup the file is merged over the defaults. `ui_settings` is merged one lev
 - New categories, tags and aliases are added.
 - Existing category definitions and rules keep the current dictionary's values.
 - When the two dictionaries put the same tag or alias in different places, you choose from a list. The incoming dictionary's value is preselected.
+- However, a tag that is in the same category in both and differs only because one side has it in the "手動追加" (`manual`) subcategory is not listed; the current dictionary's placement is kept. "手動追加" is where the dictionary editor puts moved tags that have not been sorted into a subcategory yet.
 
 ### 6.4 Deletion history (history.json)
 

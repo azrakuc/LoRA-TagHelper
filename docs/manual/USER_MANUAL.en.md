@@ -535,6 +535,7 @@ This tab sets the CSV used for tag input suggestions, and the JSON dictionary us
   - The current dictionary is backed up to `.lora_taghelper_backups` first (the newest 30 per dictionary are kept; older ones are deleted automatically).
   - New categories, tags and aliases are added. Existing category definitions and rules stay as they are in the current dictionary.
   - When the two dictionaries put the same tag in different categories, you choose from a list. The incoming side is selected at first, so switch only the rows you want to keep to "current dictionary". "Prefer incoming for all" and "Prefer current for all" also work.
+  - A tag that is in the same category in both and differs only because one dictionary has it in "手動追加" (where the dictionary editor puts moved tags) is not listed; the current dictionary's placement is kept.
 - "Clear": stops using the dictionary and goes back to the built-in categories.
 - The category order of the chosen dictionary is shown under "Category order" below.
 

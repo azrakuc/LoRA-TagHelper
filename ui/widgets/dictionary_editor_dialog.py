@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.dictionary_io import backup_dictionary_file, save_dictionary_atomic
-from core.tag_dictionary import build_custom_tag_dict, load_tag_dictionary, normalize_tag
+from core.tag_dictionary import MANUAL_SUBCATEGORY_ID, build_custom_tag_dict, load_tag_dictionary, normalize_tag
 from core.tag_translation import DictionaryTranslations, add_machine_translations, apply_translations
 from core.i18n import tr
 from ui.widgets.translation_ui import get_translator, make_translate_button, translate_missing, translation_item
@@ -247,7 +247,7 @@ class DictionaryEditorDialog(QDialog):
             target = categories[target_category]
             subcategories = target.get("subcategories")
             if isinstance(subcategories, dict):
-                manual = subcategories.setdefault("manual", {"label": "手動追加", "tags": []})
+                manual = subcategories.setdefault(MANUAL_SUBCATEGORY_ID, {"label": "手動追加", "tags": []})
                 manual.setdefault("tags", []).append(tag)
                 if target_category not in regrouped:
                     regrouped.append(target_category)

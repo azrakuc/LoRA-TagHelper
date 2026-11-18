@@ -4,7 +4,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from typing import Any, Dict
 
-from core.tag_dictionary import normalize_tag, tag_sort_key
+from core.tag_dictionary import MANUAL_SUBCATEGORY_ID, normalize_tag, tag_sort_key
 from core.i18n import tr
 
 
@@ -70,6 +70,18 @@ def collect_aliases(dictionary: Dict[str, Any]) -> Dict[str, Dict[str, str]]:
     return aliases
 
 
+def _is_only_manual_difference(current: Dict[str, Any], new: Dict[str, Any]) -> bool:
+    """カテゴリが同じで、どちらか一方が「手動追加」のサブカテゴリにあるだけの違いか。
+
+    「手動追加」は、辞書エディタで移したタグを、まだ振り分けていない置き場所なので、
+    これだけの違いは競合にしない（マージでは今の辞書の置き場所を残す）。
+    """
+    return (
+        current["category"] == new["category"]
+        and MANUAL_SUBCATEGORY_ID in (current["subcategory"], new["subcategory"])
+    )
+
+
 def find_dictionary_conflicts(existing: Dict[str, Any], incoming: Dict[str, Any]):
     current_tags = collect_tag_locations(existing)
     incoming_tags = collect_tag_locations(incoming)
@@ -79,7 +91,7 @@ def find_dictionary_conflicts(existing: Dict[str, Any], incoming: Dict[str, Any]
         new = incoming_tags[key]
         current_place = (current["category"], current["subcategory"])
         new_place = (new["category"], new["subcategory"])
-        if current_place != new_place:
+        if current_place != new_place and not _is_only_manual_difference(current, new):
             conflicts.append({
                 "kind": "tag", "key": key,
                 "name": current["tag"], "current": current, "incoming": new,
