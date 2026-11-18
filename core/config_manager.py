@@ -172,6 +172,16 @@ DEFAULT_CONFIG = {
     "tag_dictionary_group_order": [],
     "other_position": "keep",
     "fixed_tag_positions": {},
+    # 自動削除しないタグ。読み込み時の重み指定の除去と、問答無用の削除タグより優先する。
+    # 初期値は、重み指定や強調の括弧と取り違えやすい Danbooru タグ（顔文字・時刻）
+    "protected_tags": [
+        ":3",
+        "0:00",
+        "7:08",
+        "7:24",
+        "(o)_(o)",
+        "(+)_(+)",
+    ],
 }
 
 
@@ -257,9 +267,25 @@ class ConfigManager:
     def check_before_delete_tags(self, tags: List[str]) -> None:
         self.config["check_before_delete_tags"] = [t.strip() for t in tags if t.strip()]
 
+    @property
+    def protected_tags(self) -> List[str]:
+        return list(self.config.get("protected_tags", []))
+
+    @protected_tags.setter
+    def protected_tags(self, tags: List[str]) -> None:
+        self.config["protected_tags"] = [t.strip() for t in tags if t.strip()]
+
+    def effective_always_delete_tags(self) -> List[str]:
+        """自動削除しないタグを除いた、問答無用の削除タグ（両方にあれば自動削除しないタグが優先）。
+
+        比べるときは正規化する（``Foo_Bar`` と ``foo bar`` を同じとみなす）。順序は維持。
+        """
+        protected = {normalize_tag(tag) for tag in self.protected_tags}
+        return [tag for tag in self.always_delete_tags if normalize_tag(tag) not in protected]
+
     def effective_check_tags(self) -> List[str]:
         """問答無用の削除タグを除いた要チェックタグ（両方にあれば問答無用が優先, 要件5）"""
-        return exclude_always_delete_tags(self.check_before_delete_tags, self.always_delete_tags)
+        return exclude_always_delete_tags(self.check_before_delete_tags, self.effective_always_delete_tags())
 
     @property
     def recent_folders(self) -> List[str]:

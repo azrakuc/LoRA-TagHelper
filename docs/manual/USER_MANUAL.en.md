@@ -80,8 +80,8 @@ On other operating systems, activate the virtual environment and run `python lor
 
 | File | Used by | Where to set it |
 |---|---|---|
-| A Danbooru tag CSV (for example `danbooru-machine-jp.csv`) | Tag input assistance, statistics & checks, AI tag completion | Tab 7, "🔤 Autocomplete dictionary" (オートコンプリート辞書) |
-| A JSON dictionary (recommended: `output/tag_dictionary_refined.json`) | Tag sorting (categories) | Tab 7, "🏷️ Tag sorting & dictionary" (タグ自動整列・辞書設定) |
+| A Danbooru tag CSV (for example `danbooru-machine-jp.csv`) | Tag input assistance, statistics & checks, AI tag completion | Tab 7, "📚 Dictionaries" (辞書設定) |
+| A JSON dictionary (recommended: `output/tag_dictionary_refined.json`) | Tag sorting (categories) | Tab 7, "📚 Dictionaries" (辞書設定) |
 
 You can get a CSV from sources such as [booru-japanese-tag](https://github.com/boorutan/booru-japanese-tag). The app does not include one.
 
@@ -150,6 +150,8 @@ Hidden folders (names starting with `.`, or with the hidden attribute) and folde
 ### What happens automatically on load
 
 1. **Weight removal:** training weight syntax such as `(tag:1.2)` or `((tag))` is turned back into plain tags.
+   - Danbooru tags that look like weight syntax, such as `:3` (an emoticon), `0:00` (a time) or `(o)_(o)`, are left as they are.
+   - Tags in "Tags never deleted automatically" ([11.2](#112-️-tag-sorting--auto-delete-タグ自動整列自動削除設定)) are not changed either.
 2. **Empty `.txt` creation:** an empty `.txt` is created for each image that has none.
    - The existing `.txt` files are backed up first.
    - Existing `.txt` files are not changed.
@@ -217,7 +219,7 @@ The tables in "🏷️ Check tags" and "🧽 Remove unwanted tags" have a "Trans
 
 - Translations are looked up in this order:
   1. Translations registered in the **JSON dictionary** (ones you edited)
-  2. The **Danbooru tag CSV** (set in tab 7, "🔤 Autocomplete dictionary")
+  2. The **Danbooru tag CSV** (set in tab 7, "📚 Dictionaries")
   3. **Automatic translations** (only if you set it up in tab 7; shown in **amber italics**)
 - Hover over a translation to see the full text and where it came from.
 - **Edit a translation:** double-click the "Translation" cell and change it. It is saved to the JSON dictionary. Editing an automatic translation makes it a confirmed translation shown in the normal color. Leave it empty to remove the dictionary entry (including the automatic one) and fall back to the CSV and so on.
@@ -409,7 +411,7 @@ Selecting an entry shows the matching images, the reason and suggested fixes. Yo
 Describe the scene in words, and the AI suggests the Danbooru tags that are missing.
 
 **Before you start (in tab 7):**
-- Set the Danbooru tag CSV in "🔤 Autocomplete dictionary".
+- Set the Danbooru tag CSV in "📚 Dictionaries".
 - Set the provider and API key in "🤖 AI tag completion" ([11.4](#114--ai-tag-completion)).
 
 **How to use it:**
@@ -443,7 +445,7 @@ Describe the scene in words, and the AI suggests the Danbooru tags that are miss
 The tag input fields in tabs 2, 4, 6 and 7 show tag suggestions.
 
 **Setup:**
-- In tab 7, "🔤 Autocomplete dictionary", press "Select CSV..." and choose a Danbooru tag CSV.
+- In tab 7, "📚 Dictionaries", press "Select CSV..." and choose a Danbooru tag CSV.
   - Column 1 is read as the tag name and column 2 as the translation. The translation column is optional.
   - Any file name or language is fine.
 - If none is selected, `output/danbooru-machine-jp.csv` is used. "Reset to default" (標準に戻す) returns to that.
@@ -486,9 +488,9 @@ Tags listed in tab 2, so you can look at the images before deciding whether to r
 - "📂 Load from txt" and "💾 Save to txt" exchange the list with a text file.
 - If the same tag is in both lists, **the always-delete list wins**, and a yellow warning appears at the top of the screen.
 
-### 11.2 🏷️ Tag sorting & dictionary (タグ自動整列・辞書設定)
+### 11.2 🏷️ Tag sorting & auto-delete (タグ自動整列・自動削除設定)
 
-Controls how tab 3 sorts tags.
+Controls how tab 3 sorts tags, and which tags are never deleted automatically on load. The JSON dictionary is chosen in "📚 Dictionaries" ([11.3](#113--dictionaries-and-external-editor-辞書設定外部編集エディタ)).
 
 **Basic sort settings**
 - **Default number of fixed leading tags:** the starting value of "fixed leading tags" in tab 3 (initially `1`).
@@ -504,16 +506,14 @@ my_character_trigger = 1
 swimsuit = 5
 ```
 
-**JSON dictionary in use**
+**Tags never deleted automatically**
 
-- The recommended file is `output/tag_dictionary_refined.json`. It is based on Danbooru Wiki categories and covers about 2,900 common tags with refined subcategories (clothes, head, outerwear, underwear, shoes and so on).
-- "Select JSON...": choose a dictionary file. When it loads, the number of categories and tags is shown in green.
-- "Create new dictionary...": creates an empty dictionary template.
-- "Merge updates from another JSON...": brings the contents of another dictionary into the current one.
-  - The current dictionary is backed up to `.lora_taghelper_backups` first (the newest 30 per dictionary are kept; older ones are deleted automatically).
-  - New categories, tags and aliases are added. Existing category definitions and rules stay as they are in the current dictionary.
-  - When the two dictionaries put the same tag in different categories, you choose from a list. The incoming side is selected at first, so switch only the rows you want to keep to "current dictionary". "Prefer incoming for all" and "Prefer current for all" also work.
-- "Clear": stops using the dictionary and goes back to the built-in categories.
+- Tags listed here are never removed or changed automatically when a folder is loaded.
+  - Weight removal does not change them (for example, `:3` is not mistaken for a weight and removed).
+  - They are not removed even if the same tag is in "Always-delete tags"; this list takes priority. A yellow warning appears at the top of the screen.
+- Upper and lower case, and `_` versus spaces, count as the same tag.
+- The list starts with Danbooru tags that are easy to mistake for weight syntax: `:3`, `0:00`, `7:08`, `7:24`, `(o)_(o)`, `(+)_(+)`.
+- The app recognizes these tags by itself, so they are kept even without being listed. Add your own tags here when you want to protect tags the app cannot recognize.
 
 **Strict mode**
 
@@ -538,7 +538,23 @@ Use "▲ Up" and "▼ Down" to change the order of the top-level categories. The
 - When no JSON dictionary is in use, you can assign your own tags, including ones not on Danbooru, to any category.
 - While a JSON dictionary is in use, this section is greyed out. To change categories in the JSON dictionary, use "✏ Edit dictionary" in tab 3.
 
-### 11.3 🔤 Autocomplete dictionary and external editor (オートコンプリート辞書・外部編集エディタ)
+### 11.3 📚 Dictionaries and external editor (辞書設定・外部編集エディタ)
+
+This tab sets both the JSON dictionary used for tag categories and the CSV used for tag input suggestions.
+
+**JSON dictionary in use**
+
+- The recommended file is `output/tag_dictionary_refined.json`. It is based on Danbooru Wiki categories and covers about 2,900 common tags with refined subcategories (clothes, head, outerwear, underwear, shoes and so on).
+- "Select JSON...": choose a dictionary file. When it loads, the number of categories and tags is shown in green.
+- "Create new dictionary...": creates an empty dictionary template.
+- "Merge updates from another JSON...": brings the contents of another dictionary into the current one.
+  - The current dictionary is backed up to `.lora_taghelper_backups` first (the newest 30 per dictionary are kept; older ones are deleted automatically).
+  - New categories, tags and aliases are added. Existing category definitions and rules stay as they are in the current dictionary.
+  - When the two dictionaries put the same tag in different categories, you choose from a list. The incoming side is selected at first, so switch only the rows you want to keep to "current dictionary". "Prefer incoming for all" and "Prefer current for all" also work.
+- "Clear": stops using the dictionary and goes back to the built-in categories.
+- The category order of the chosen dictionary is shown in "🏷️ Tag sorting & auto-delete".
+
+**Autocomplete dictionary and external editor**
 
 - **Autocomplete dictionary:** see [section 10](#10-tag-input-assistance-autocomplete). The CSV chosen here is also used by statistics & checks and by AI tag completion.
 - **External editor:** use "Browse..." to choose the executable (`.exe`) launched from tab 4, such as BooruDatasetTagManager, a text editor or VS Code. The dataset folder is passed to it at launch.
@@ -645,13 +661,13 @@ Changes made in an external editor are not loaded automatically.
 
 **A. Check the following.**
 - You have typed 3 or more characters.
-- A CSV is selected in tab 7, "🔤 Autocomplete dictionary", and the file exists.
+- A CSV is selected in tab 7, "📚 Dictionaries", and the file exists.
 
 Without a CSV, only the built-in basic tags are suggested.
 
 ### Q5. AI tag completion says the Danbooru tag CSV cannot be found.
 
-**A. Select a CSV in tab 7, "🔤 Autocomplete dictionary".**
+**A. Select a CSV in tab 7, "📚 Dictionaries".**
 AI tag completion uses this CSV to check the AI's answers.
 
 ### Q6. AI tag completion says a limit has been reached and will not send.

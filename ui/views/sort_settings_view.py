@@ -1,7 +1,8 @@
-"""設定画面の「🏷️ タグ自動整列・辞書設定」タブ（Issue #4 で settings_view から分離）。
+"""設定画面の「🏷️ タグ自動整列・自動削除設定」タブ（Issue #4 で settings_view から分離）。
 
-先頭固定数・個別位置指定・使用するJSON辞書・厳密モード・カテゴリ順・ユーザーカスタム辞書を編集する。
-辞書ファイルの読み込みの確認・テンプレート作成・マージは core/dictionary_io.py の関数を使う。
+先頭固定数・個別位置指定・自動削除しないタグ・厳密モード・カテゴリ順・ユーザーカスタム辞書を編集する。
+使用するJSON辞書は「📚 辞書設定」タブ（dictionary_settings_view.py）で選び、選び直したら
+set_dictionary() でカテゴリ順と、ユーザーカスタム辞書・厳密モードの有効／無効を合わせる。
 """
 
 from pathlib import Path
@@ -9,33 +10,27 @@ from typing import Dict, List
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QFileDialog, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
-    QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QSplitter,
-    QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QGroupBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox,
+    QPlainTextEdit, QPushButton, QSpinBox, QSplitter, QVBoxLayout, QWidget,
 )
 
 from core.config_manager import ConfigManager
 from core.default_tag_dict import DEFAULT_GROUP_ORDER, DEFAULT_TAG_GROUPS
-from core.dictionary_io import (
-    create_dictionary_template, load_dictionaries_for_merge, save_merged_dictionary, summarize_dictionary_file,
-)
-from core.dictionary_merger import collect_tag_locations
 from core.tag_dictionary import build_group_order, load_tag_dictionary
 from core.tag_sorter import parse_fixed_tag_positions
-from ui.style import LABEL_HINT, STATUS_ERROR, STATUS_INFO, STATUS_OK, STATUS_WARNING, set_label_role, set_label_status
-from ui.widgets.dictionary_merge_dialog import DictionaryMergeDialog
+from ui.style import LABEL_HINT, STATUS_ERROR, STATUS_OK, set_label_role, set_label_status
 from ui.widgets.tag_list_editor import TagListEditor
 from core.i18n import tr
 
 
 class TagSortSettingsWidget(QWidget):
     changed = Signal()
-    dictionary_updated = Signal(str)
 
     def __init__(self, config_mgr: ConfigManager, parent=None):
         super().__init__(parent)
         self.config_mgr = config_mgr
         self.custom_groups_data: Dict[str, List[str]] = {}
+        self._dictionary_path = ""  # 辞書設定タブで選んでいる JSON辞書（未保存の選択を含む）
         self._init_ui()
 
     def _init_ui(self):
@@ -93,40 +88,16 @@ class TagSortSettingsWidget(QWidget):
         position_layout.addWidget(self.lbl_fixed_positions_status)
         layout.addWidget(position_box)
 
-        dictionary_box = QGroupBox(tr("使用するJSON辞書"))
-        dictionary_layout = QVBoxLayout(dictionary_box)
-        dictionary_path_row = QHBoxLayout()
-        self.dictionary_path_edit = QLineEdit()
-        self.dictionary_path_edit.setReadOnly(True)
-        self.dictionary_path_edit.setPlaceholderText(tr("未選択時は従来の組み込み/カスタム辞書を使用"))
-        dictionary_path_row.addWidget(self.dictionary_path_edit, stretch=1)
-
-        self.btn_browse_dictionary = QPushButton(tr("JSONを選択..."))
-        self.btn_browse_dictionary.clicked.connect(self._browse_dictionary)
-        dictionary_path_row.addWidget(self.btn_browse_dictionary)
-
-        self.btn_create_dictionary = QPushButton(tr("新規辞書を作成..."))
-        self.btn_create_dictionary.clicked.connect(self._create_dictionary_template)
-        dictionary_path_row.addWidget(self.btn_create_dictionary)
-
-        self.btn_clear_dictionary = QPushButton(tr("解除"))
-        self.btn_clear_dictionary.setToolTip(tr("JSON辞書を解除して従来の辞書に戻します"))
-        self.btn_clear_dictionary.clicked.connect(self._clear_dictionary)
-        dictionary_path_row.addWidget(self.btn_clear_dictionary)
-        dictionary_layout.addLayout(dictionary_path_row)
-
-        self.btn_merge_dictionary = QPushButton(tr("他のJSON更新をマージ..."))
-        self.btn_merge_dictionary.setToolTip(
-            tr("現在選択中の辞書を残し、別のJSON辞書からタグ分類や新しいタグを取り込みます。")
+        # 自動削除しないタグ（読み込み時の重み指定の除去と、問答無用の削除タグより優先する）
+        self.protected_tag_editor = TagListEditor(
+            tr("自動削除しないタグ"),
+            tr("ここに登録したタグは、フォルダ読込時に自動で削除・変更しません。"
+               "問答無用の削除タグに同じタグがあっても、こちらが優先されます。"
+               "重み指定（smile:1.2 → smile）と取り違えやすい :3 や 0:00 などの Danbooru タグを登録します。"),
         )
-        self.btn_merge_dictionary.clicked.connect(self._merge_dictionary)
-        dictionary_layout.addWidget(self.btn_merge_dictionary)
-
-        self.lbl_dictionary_status = QLabel()
-        self.lbl_dictionary_status.setWordWrap(True)
-        set_label_role(self.lbl_dictionary_status, LABEL_HINT)
-        dictionary_layout.addWidget(self.lbl_dictionary_status)
-        layout.addWidget(dictionary_box)
+        self.protected_tag_editor.setMinimumHeight(220)
+        self.protected_tag_editor.tags_changed.connect(self._on_protected_tags_edited)
+        layout.addWidget(self.protected_tag_editor)
 
         # 厳密モードチェックボックス（JSON辞書設定時のみ有効）
         self.chk_strict_mode = QCheckBox(
@@ -217,8 +188,9 @@ class TagSortSettingsWidget(QWidget):
         )
         self.validate_fixed_positions()
 
-        self.dictionary_path_edit.setText(self.config_mgr.tag_dictionary_path)
-        self._update_dictionary_status()
+        self.protected_tag_editor.set_tags(self.config_mgr.protected_tags)
+        self._dictionary_path = self.config_mgr.tag_dictionary_path
+        self._update_dictionary_state()
 
         # 厳密モードの初期値を設定する（辞書が設定されている場合のみ有効化）
         self.chk_strict_mode.blockSignals(True)
@@ -252,134 +224,15 @@ class TagSortSettingsWidget(QWidget):
             item.setData(Qt.UserRole, gid)
             self.list_group_order.addItem(item)
 
-    def _browse_dictionary(self):
-        path, _ = QFileDialog.getOpenFileName(
-            self,
-            tr("タグ辞書JSONを選択"),
-            self.dictionary_path_edit.text(),
-            tr("JSONファイル (*.json)"),
-        )
-        if not path:
-            return
-        self.dictionary_path_edit.setText(path)
-        if self._update_dictionary_status():
-            current_path = self.config_mgr.tag_dictionary_path
-            if current_path and Path(path).resolve() == Path(current_path).resolve():
-                order = self.config_mgr.get_tag_dictionary_group_order()
-            else:
-                order = build_group_order(load_tag_dictionary(path))
-            self._populate_group_order(order)
-            self.changed.emit()
+    def set_dictionary(self, path: str, group_order: List[str]) -> None:
+        """辞書設定タブで JSON辞書を選び直した（解除したときは path が空）。"""
+        self._dictionary_path = path
+        self._populate_group_order(group_order)
+        self._update_dictionary_state()
 
-    def _create_dictionary_template(self):
-        current = self.dictionary_path_edit.text().strip()
-        default_path = Path(__file__).resolve().parents[2] / "output" / "tag_dictionary.json"
-        if current:
-            current_path = Path(current)
-            initial_path = str(
-                current_path.with_name(f"{current_path.stem}_new.json")
-                if current_path.exists() else current_path
-            )
-        else:
-            initial_path = str(default_path)
-        path_text, _ = QFileDialog.getSaveFileName(
-            self,
-            tr("新規タグ辞書を作成"),
-            initial_path,
-            tr("JSONファイル (*.json)"),
-        )
-        if not path_text:
-            return
-        path = Path(path_text)
-        if path.suffix.lower() != ".json":
-            path = path.with_suffix(".json")
-        if path.exists():
-            answer = QMessageBox.question(
-                self,
-                tr("辞書ファイルを上書きしますか？"),
-                tr("次のファイルをテンプレートで上書きしますか？\n{path}", path=path),
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
-            )
-            if answer != QMessageBox.Yes:
-                return
-
-        try:
-            create_dictionary_template(path)
-        except (OSError, TypeError, ValueError) as error:
-            QMessageBox.critical(
-                self,
-                tr("辞書作成エラー"),
-                tr("辞書テンプレートを作成できませんでした:\n{error}", error=error),
-            )
-            return
-
-        self.dictionary_path_edit.setText(str(path))
-        self._update_dictionary_status()
-        self._populate_group_order(build_group_order(load_tag_dictionary(path)))
-        self.changed.emit()
-
-    def _clear_dictionary(self):
-        self.dictionary_path_edit.clear()
-        legacy_order = self.config_mgr.config.get("tag_group_order", DEFAULT_GROUP_ORDER)
-        self._populate_group_order(legacy_order)
-        self._update_dictionary_status()
-        self.changed.emit()
-
-    def _merge_dictionary(self):
-        target_text = self.dictionary_path_edit.text().strip()
-        if not target_text or not Path(target_text).is_file():
-            QMessageBox.information(
-                self, tr("マージ先の辞書がありません"),
-                tr("先に現在使用するJSON辞書を選択または作成してください。"),
-            )
-            return
-        target_path = Path(target_text)
-        incoming_text, _ = QFileDialog.getOpenFileName(
-            self,
-            tr("取り込むJSON辞書を選択"),
-            str(target_path.parent),
-            tr("JSONファイル (*.json)"),
-        )
-        if not incoming_text:
-            return
-        incoming_path = Path(incoming_text)
-        try:
-            existing, incoming = load_dictionaries_for_merge(target_path, incoming_path)
-        except (OSError, ValueError, TypeError) as error:
-            QMessageBox.critical(
-                self, tr("辞書を読み込めません"),
-                tr("マージ元またはマージ先のJSON辞書を読み込めませんでした。\n\n{error}", error=error),
-            )
-            return
-
-        dialog = DictionaryMergeDialog(existing, incoming, self)
-        if dialog.exec() != QDialog.Accepted:
-            return
-        try:
-            merged, backup_path = save_merged_dictionary(target_path, existing, incoming, dialog.selected_choices())
-        except (OSError, TypeError, ValueError) as error:
-            QMessageBox.critical(
-                self, tr("辞書マージエラー"),
-                tr("辞書をマージできませんでした。元の辞書をバックアップしています。\n\n{error}", error=error),
-            )
-            return
-
-        self._populate_group_order(build_group_order(merged))
-        self._update_dictionary_status()
-        self.changed.emit()
-        self.dictionary_updated.emit(str(target_path))
-        QMessageBox.information(
-            self, tr("辞書マージ完了"),
-            tr("マージしました。\n現在のタグ: {current_count} 件\nマージ後のタグ: {merged_count} 件\nバックアップ: {backup_path}", current_count=len(collect_tag_locations(existing)), merged_count=len(collect_tag_locations(merged)), backup_path=backup_path),
-        )
-
-    def _update_dictionary_status(self) -> bool:
-        path = self.dictionary_path_edit.text().strip()
-        self.group_order_box.setEnabled(True)
-        self.btn_move_group_up.setEnabled(True)
-        self.btn_move_group_down.setEnabled(True)
-        self.btn_reset.setEnabled(True)
+    def _update_dictionary_state(self) -> None:
+        """JSON辞書があるときは、ユーザーカスタム辞書を無効にし、厳密モードを有効にする。"""
+        path = self._dictionary_path.strip()
         dictionary_exists = bool(path and Path(path).is_file())
         custom_dictionary_enabled = not dictionary_exists
         self.custom_dictionary_box.setEnabled(custom_dictionary_enabled)
@@ -399,35 +252,6 @@ class TagSortSettingsWidget(QWidget):
         )
         # 厳密モードは JSON辞書が設定されている場合のみ有効化する
         self.chk_strict_mode.setEnabled(dictionary_exists)
-        if not path:
-            set_label_status(self.lbl_dictionary_status, STATUS_INFO)
-            self.lbl_dictionary_status.setText(
-                tr("辞書未選択: 従来のカテゴリ順とユーザーカスタム分類を使用します。")
-            )
-            return True
-
-        if not dictionary_exists:
-            set_label_status(self.lbl_dictionary_status, STATUS_WARNING)
-            self.lbl_dictionary_status.setText(
-                tr("辞書ファイルがありません: {path}。従来の組み込み/ユーザーカスタム辞書で起動中です。新規作成・選択・解除ができます。", path=path)
-            )
-            return True
-
-        try:
-            group_order, tag_count = summarize_dictionary_file(path)
-        except Exception as error:
-            set_label_status(self.lbl_dictionary_status, STATUS_ERROR)
-            self.lbl_dictionary_status.setText(tr("辞書を読み込めません: {error}", error=error))
-            return False
-
-        set_label_status(self.lbl_dictionary_status, STATUS_OK)
-        self.lbl_dictionary_status.setText(
-            tr("有効: {group_order_count}カテゴリ / {tag_count}タグ。表示中のカテゴリ順はソートへ反映されます。JSON選択時はユーザーカスタム辞書は一時無効です。", group_order_count=len(group_order), tag_count=tag_count)
-        )
-        return True
-
-    def validate_dictionary_selection(self) -> bool:
-        return self._update_dictionary_status()
 
     def validate_fixed_positions(self) -> bool:
         try:
@@ -451,6 +275,12 @@ class TagSortSettingsWidget(QWidget):
 
     def _on_strict_mode_changed(self):
         self.changed.emit()
+
+    def _on_protected_tags_edited(self):
+        self.changed.emit()
+
+    def get_protected_tags(self) -> List[str]:
+        return self.protected_tag_editor.get_tags()
 
     def get_fixed_tag_positions(self) -> Dict[str, int]:
         return {
@@ -504,8 +334,8 @@ class TagSortSettingsWidget(QWidget):
             QMessageBox.No
         )
         if confirm == QMessageBox.Yes:
-            dictionary_path = self.dictionary_path_edit.text().strip()
-            if dictionary_path:
+            dictionary_path = self._dictionary_path.strip()
+            if dictionary_path and Path(dictionary_path).is_file():
                 self._populate_group_order(build_group_order(load_tag_dictionary(dictionary_path)))
             else:
                 self._populate_group_order(DEFAULT_GROUP_ORDER)

@@ -45,7 +45,7 @@ class CategoryMap:
             order = list(DEFAULT_GROUP_ORDER)
             labels = {gid: tr(label) for gid, label, _ in DEFAULT_TAG_GROUPS}
         classify = TagSorter.build_group_classifier(custom, legacy, strict)
-        return cls(classify, order, labels, config_mgr.always_delete_tags)
+        return cls(classify, order, labels, config_mgr.effective_always_delete_tags())
 
     @property
     def is_empty(self) -> bool:
