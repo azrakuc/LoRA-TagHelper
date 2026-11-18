@@ -2,7 +2,7 @@
 
 English | [日本語](SPECIFICATION.ja.md)
 
-This document brings together the README and the current behavior of the implementation, as of commit `ee92b53`. For step-by-step instructions, see the [user manual](USER_MANUAL.en.md). Development progress and working rules are in the [development status](../DEVELOPMENT_STATUS.md) page (Japanese).
+This document brings together the README and the current behavior of the implementation, as of commit `ee92b53`. For step-by-step instructions, see the [user manual](USER_MANUAL.en.md).
 
 Labels in quotes, such as "Delete from all images", are the labels of the English UI. The app shows Japanese or English (Settings → Display language).
 
@@ -644,7 +644,7 @@ python -m unittest discover -s tests -t .
 
 ## 11. Known limitations and open issues
 
-These are tracked in GitHub Issues. Resolved issues and what changed are listed in the [development status](../DEVELOPMENT_STATUS.md) page (Japanese).
+These are tracked in GitHub Issues.
 
 | Issue | Topic |
 |---|---|

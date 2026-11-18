@@ -14,6 +14,7 @@ except ImportError:
     HAS_QT = False
 
 ROOT = Path(__file__).resolve().parent.parent
+STATUS_PAGE = ROOT / "docs" / "DEVELOPMENT_STATUS.md"
 
 
 class VersionConsistencyTest(unittest.TestCase):
@@ -26,12 +27,17 @@ class VersionConsistencyTest(unittest.TestCase):
         self.assertEqual(len(re.findall(rf"\*\*v{re.escape(__version__)}\*\*", readme)), 2,
                          "README の英語と日本語の両方に、現在のバージョンを書いてください")
 
+    # docs/DEVELOPMENT_STATUS.md は個人のメモで GitHub には上げない（.gitignore）。ある環境でだけ確かめる。
     def test_status_page_shows_the_current_version(self):
-        status = (ROOT / "docs" / "DEVELOPMENT_STATUS.md").read_text(encoding="utf-8")
+        if not STATUS_PAGE.exists():
+            self.skipTest("docs/DEVELOPMENT_STATUS.md はローカルだけのファイル")
+        status = STATUS_PAGE.read_text(encoding="utf-8")
         self.assertIn(f"現在のバージョンは **v{__version__}**", status)
 
     def test_status_page_lists_every_version_once(self):
-        status = (ROOT / "docs" / "DEVELOPMENT_STATUS.md").read_text(encoding="utf-8")
+        if not STATUS_PAGE.exists():
+            self.skipTest("docs/DEVELOPMENT_STATUS.md はローカルだけのファイル")
+        status = STATUS_PAGE.read_text(encoding="utf-8")
         listed = re.findall(r"^\| (v\d+\.\d+(?:\.\d+)?) \|", status, flags=re.M)
         self.assertEqual(len(listed), len(set(listed)), listed)
         self.assertIn(f"v{__version__}", listed, "現在のバージョンを、バージョンの一覧に加えてください")

@@ -67,9 +67,8 @@ desktop.ini
 # Samples
 sample_dataset/
 
-# Development documentation (keep the user manual and the development status page)
+# Development documentation (keep the user manual only; DEVELOPMENT_STATUS.md is a personal local memo)
 docs/*
 !docs/manual/
-!docs/DEVELOPMENT_STATUS.md
 docs/manual/*
 !docs/manual/**
