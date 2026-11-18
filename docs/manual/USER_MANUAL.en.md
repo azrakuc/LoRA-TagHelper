@@ -492,11 +492,11 @@ Tags listed in tab 2, so you can look at the images before deciding whether to r
 
 ### 11.2 🏷️ Tag sorting & auto-delete (タグ自動整列・自動削除設定)
 
-Controls how tab 3 sorts tags, and which tags are never deleted automatically on load. The JSON dictionary is chosen in "📚 Dictionaries" ([11.3](#113--dictionaries-and-external-editor-辞書設定外部編集エディタ)).
+Controls how tab 3 places tags (the number of fixed leading tags and the tags at fixed positions), and which tags are never deleted automatically on load. The JSON dictionary, strict mode, category order and user custom dictionary are set in "📚 Dictionaries" ([11.3](#113--dictionaries-and-external-editor-辞書設定外部編集エディタ)).
 
 **Basic sort settings**
 - **Default number of fixed leading tags:** the starting value of "fixed leading tags" in tab 3 (initially `1`).
-- "🔄 Reset to default order" returns the category order to its initial state.
+- "🔄 Reset to default order" returns the default number of fixed leading tags and the explicit tag positions to their initial state.
 
 **Explicit tag positions**
 
@@ -517,6 +517,27 @@ swimsuit = 5
 - The list starts with Danbooru tags that are easy to mistake for weight syntax: `:3`, `0:00`, `7:08`, `7:24`, `(o)_(o)`, `(+)_(+)`.
 - The app recognizes these tags by itself, so they are kept even without being listed. Add your own tags here when you want to protect tags the app cannot recognize.
 
+### 11.3 📚 Dictionaries and external editor (辞書設定・外部編集エディタ)
+
+This tab sets the CSV used for tag input suggestions, and the JSON dictionary used for tag categories (with strict mode, the category order and the user custom dictionary). They appear in this order from the top.
+
+**Autocomplete dictionary (CSV)**
+
+- Use "Select CSV..." to choose a Danbooru tag CSV. For how it is used, see [section 10](#10-tag-input-assistance-autocomplete). The CSV chosen here is also used by statistics & checks and by AI tag completion.
+- "Reset to default" goes back to `output/danbooru-machine-jp.csv`.
+
+**JSON dictionary in use**
+
+- The recommended file is `output/tag_dictionary_refined.json`. It is based on Danbooru Wiki categories and covers about 2,900 common tags with refined subcategories (clothes, head, outerwear, underwear, shoes and so on).
+- "Select JSON...": choose a dictionary file. When it loads, the number of categories and tags is shown in green.
+- "Create new dictionary...": creates an empty dictionary template.
+- "Merge updates from another JSON...": brings the contents of another dictionary into the current one.
+  - The current dictionary is backed up to `.lora_taghelper_backups` first (the newest 30 per dictionary are kept; older ones are deleted automatically).
+  - New categories, tags and aliases are added. Existing category definitions and rules stay as they are in the current dictionary.
+  - When the two dictionaries put the same tag in different categories, you choose from a list. The incoming side is selected at first, so switch only the rows you want to keep to "current dictionary". "Prefer incoming for all" and "Prefer current for all" also work.
+- "Clear": stops using the dictionary and goes back to the built-in categories.
+- The category order of the chosen dictionary is shown under "Category order" below.
+
 **Strict mode**
 
 - Setting: "Send tags not in the JSON dictionary to 'other' (strict mode)". **On** is recommended.
@@ -525,7 +546,7 @@ swimsuit = 5
 
 **Category order (sorted top to bottom)**
 
-Use "▲ Up" and "▼ Down" to change the order of the top-level categories. The initial order is:
+Use "▲ Up" and "▼ Down" to change the order of the top-level categories. "🔄 Reset category order" returns it to the initial order (when no JSON dictionary is in use, the user custom dictionary is cleared too). The initial order is:
 
 1. `subject` (number of people, subject)
 2. `appearance` (hair, eyes, face, body)
@@ -540,26 +561,9 @@ Use "▲ Up" and "▼ Down" to change the order of the top-level categories. The
 - When no JSON dictionary is in use, you can assign your own tags, including ones not on Danbooru, to any category.
 - While a JSON dictionary is in use, this section is greyed out. To change categories in the JSON dictionary, use "✏ Edit dictionary" in tab 3.
 
-### 11.3 📚 Dictionaries and external editor (辞書設定・外部編集エディタ)
+**External editor**
 
-This tab sets both the JSON dictionary used for tag categories and the CSV used for tag input suggestions.
-
-**JSON dictionary in use**
-
-- The recommended file is `output/tag_dictionary_refined.json`. It is based on Danbooru Wiki categories and covers about 2,900 common tags with refined subcategories (clothes, head, outerwear, underwear, shoes and so on).
-- "Select JSON...": choose a dictionary file. When it loads, the number of categories and tags is shown in green.
-- "Create new dictionary...": creates an empty dictionary template.
-- "Merge updates from another JSON...": brings the contents of another dictionary into the current one.
-  - The current dictionary is backed up to `.lora_taghelper_backups` first (the newest 30 per dictionary are kept; older ones are deleted automatically).
-  - New categories, tags and aliases are added. Existing category definitions and rules stay as they are in the current dictionary.
-  - When the two dictionaries put the same tag in different categories, you choose from a list. The incoming side is selected at first, so switch only the rows you want to keep to "current dictionary". "Prefer incoming for all" and "Prefer current for all" also work.
-- "Clear": stops using the dictionary and goes back to the built-in categories.
-- The category order of the chosen dictionary is shown in "🏷️ Tag sorting & auto-delete".
-
-**Autocomplete dictionary and external editor**
-
-- **Autocomplete dictionary:** see [section 10](#10-tag-input-assistance-autocomplete). The CSV chosen here is also used by statistics & checks and by AI tag completion.
-- **External editor:** use "Browse..." to choose the executable (`.exe`) launched from tab 4, such as BooruDatasetTagManager, a text editor or VS Code. The dataset folder is passed to it at launch.
+- Use "Browse..." to choose the executable (`.exe`) launched from tab 4, such as BooruDatasetTagManager, a text editor or VS Code. The dataset folder is passed to it at launch.
 
 ### 11.4 🤖 AI tag completion
 

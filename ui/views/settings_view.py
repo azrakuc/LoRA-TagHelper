@@ -27,8 +27,6 @@ class SettingsView(QWidget):
         self.ai_service = ai_service
         self._init_ui()
         self.dictionary_settings_tab.dictionary_updated.connect(self.dictionary_updated.emit)
-        # 辞書設定タブで辞書を選び直したら、整列タブのカテゴリ順と有効／無効を合わせる
-        self.dictionary_settings_tab.dictionary_selected.connect(self.sort_settings_tab.set_dictionary)
         self.sort_settings_tab.protected_tag_editor.tags_changed.connect(self._on_tags_changed)
         self.load_from_config()
 
@@ -91,13 +89,20 @@ class SettingsView(QWidget):
         self.sort_settings_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.sort_settings_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.sort_settings_tab.setMinimumWidth(0)
-        self.sort_settings_tab.setMinimumHeight(900)
+        self.sort_settings_tab.setMinimumHeight(560)
         self.sort_settings_scroll.setWidget(self.sort_settings_tab)
         tabs.addTab(self.sort_settings_scroll, tr("🏷️ タグ自動整列・自動削除設定"))
 
-        # ---- タブ3: 辞書設定（JSON辞書とオートコンプリート辞書） ----
+        # ---- タブ3: 辞書設定（オートコンプリート辞書・JSON辞書・厳密モード・カテゴリ順・ユーザーカスタム辞書） ----
         self.dictionary_settings_tab = DictionarySettingsWidget(self.config_mgr)
-        tabs.addTab(self.dictionary_settings_tab, tr("📚 辞書設定"))
+        self.dictionary_settings_scroll = QScrollArea()
+        self.dictionary_settings_scroll.setWidgetResizable(True)
+        self.dictionary_settings_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.dictionary_settings_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.dictionary_settings_tab.setMinimumWidth(0)
+        self.dictionary_settings_tab.setMinimumHeight(820)
+        self.dictionary_settings_scroll.setWidget(self.dictionary_settings_tab)
+        tabs.addTab(self.dictionary_settings_scroll, tr("📚 辞書設定"))
 
         self.ai_settings_tab = AIAssistSettingsWidget() if self.ai_service else None
         if self.ai_settings_tab:
@@ -177,7 +182,7 @@ class SettingsView(QWidget):
     def set_suggester(self, suggester):
         for editor in (self.editor_always, self.editor_check,
                        self.sort_settings_tab.protected_tag_editor,
-                       self.sort_settings_tab.custom_tag_editor):
+                       self.dictionary_settings_tab.custom_tag_editor):
             editor.set_suggester(suggester)
 
     def _save_translation_settings(self):
@@ -255,11 +260,11 @@ class SettingsView(QWidget):
         )
         self.config_mgr.tag_dictionary_mode = "json" if dictionary_available else "legacy"
         if dictionary_available:
-            self.config_mgr.tag_dictionary_group_order = self.sort_settings_tab.get_group_order()
+            self.config_mgr.tag_dictionary_group_order = self.dictionary_settings_tab.get_group_order()
         else:
-            self.config_mgr.tag_group_order = self.sort_settings_tab.get_group_order()
-            self.config_mgr.custom_tag_groups = self.sort_settings_tab.custom_groups_data
-        self.config_mgr.sort_strict_mode = self.sort_settings_tab.chk_strict_mode.isChecked()
+            self.config_mgr.tag_group_order = self.dictionary_settings_tab.get_group_order()
+            self.config_mgr.custom_tag_groups = self.dictionary_settings_tab.custom_groups_data
+        self.config_mgr.sort_strict_mode = self.dictionary_settings_tab.chk_strict_mode.isChecked()
         self.config_mgr.external_editor_path = self.external_editor_path_edit.text()
         language_changed = self.language_combo.currentData() != self.config_mgr.language
         self.config_mgr.language = self.language_combo.currentData()

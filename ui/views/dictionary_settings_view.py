@@ -1,24 +1,25 @@
 """設定画面の「📚 辞書設定」タブ。
 
-使用するJSON辞書（選択・新規作成・解除・他の辞書のマージ）と、オートコンプリート辞書（Danbooru タグ CSV）を
-まとめて設定する。以前は JSON辞書を「タグ自動整列」タブ、CSV を「オートコンプリート辞書」タブに置いていた。
+上から、オートコンプリート辞書（Danbooru タグ CSV）、使用するJSON辞書（選択・新規作成・解除・他の辞書の
+マージ）、厳密モード、カテゴリ順、ユーザーカスタム辞書を設定する（#29）。以前は、JSON辞書・厳密モード・
+カテゴリ順・ユーザーカスタム辞書を「タグ自動整列」タブ、CSV を「オートコンプリート辞書」タブに置いていた。
 
-JSON辞書を選び直すと dictionary_selected（辞書のパス、表示するカテゴリ順）を出し、整列タブがカテゴリ順と
-ユーザーカスタム辞書・厳密モードの有効／無効を合わせる。辞書ファイルの読み込みの確認・テンプレート作成・
-マージは core/dictionary_io.py の関数を使う。
+JSON辞書を選び直すと、カテゴリ順を選んだ辞書のものに入れ替え、ユーザーカスタム辞書と厳密モードの
+有効／無効を合わせる。辞書ファイルの読み込みの確認・テンプレート作成・マージは core/dictionary_io.py の
+関数を使う。
 """
 
 from pathlib import Path
-from typing import List
+from typing import Dict, List
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QDialog, QFileDialog, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout,
-    QWidget,
+    QCheckBox, QComboBox, QDialog, QFileDialog, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QListWidgetItem, QMessageBox, QPushButton, QSplitter, QVBoxLayout, QWidget,
 )
 
 from core.config_manager import ConfigManager
-from core.default_tag_dict import DEFAULT_GROUP_ORDER
+from core.default_tag_dict import DEFAULT_GROUP_ORDER, DEFAULT_TAG_GROUPS
 from core.dictionary_io import (
     create_dictionary_template, load_dictionaries_for_merge, save_merged_dictionary, summarize_dictionary_file,
 )
@@ -27,23 +28,53 @@ from core.i18n import tr
 from core.tag_dictionary import build_group_order, load_tag_dictionary
 from ui.style import LABEL_HINT, STATUS_ERROR, STATUS_INFO, STATUS_OK, STATUS_WARNING, set_label_role, set_label_status
 from ui.widgets.dictionary_merge_dialog import DictionaryMergeDialog
+from ui.widgets.tag_list_editor import TagListEditor
 
 
 class DictionarySettingsWidget(QWidget):
     changed = Signal()
-    # JSON辞書の選択が変わった（パス。解除したときは空）と、そのときに表示するカテゴリ順
-    dictionary_selected = Signal(str, list)
     # 選択中の辞書ファイルの中身を書き換えた（マージ）。開いている画面に辞書の読み直しを知らせる
     dictionary_updated = Signal(str)
 
     def __init__(self, config_mgr: ConfigManager, parent=None):
         super().__init__(parent)
         self.config_mgr = config_mgr
+        self.custom_groups_data: Dict[str, List[str]] = {}
         self._init_ui()
 
     def _init_ui(self):
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
+
+        # ---- オートコンプリート辞書（Danbooru タグ CSV） ----
+        autocomplete_box = QGroupBox(tr("オートコンプリート辞書"))
+        autocomplete_layout = QVBoxLayout(autocomplete_box)
+        autocomplete_help = QLabel(
+            tr("DanbooruタグのCSVを指定すると、タグ入力欄の候補に使用します。"
+               "CSVの1列目をタグ名、2列目を翻訳として読み込みます。言語は問いません。")
+        )
+        autocomplete_help.setWordWrap(True)
+        autocomplete_layout.addWidget(autocomplete_help)
+        autocomplete_path_row = QHBoxLayout()
+        self.autocomplete_csv_path_edit = QLineEdit()
+        self.autocomplete_csv_path_edit.setReadOnly(True)
+        self.autocomplete_csv_path_edit.setPlaceholderText(
+            tr("未指定時は output/danbooru-machine-jp.csv を使用")
+        )
+        autocomplete_path_row.addWidget(self.autocomplete_csv_path_edit, 1)
+        self.btn_browse_autocomplete_csv = QPushButton(tr("CSVを選択..."))
+        self.btn_browse_autocomplete_csv.clicked.connect(self._browse_autocomplete_csv)
+        autocomplete_path_row.addWidget(self.btn_browse_autocomplete_csv)
+        self.btn_clear_autocomplete_csv = QPushButton(tr("標準に戻す"))
+        self.btn_clear_autocomplete_csv.clicked.connect(self.autocomplete_csv_path_edit.clear)
+        autocomplete_path_row.addWidget(self.btn_clear_autocomplete_csv)
+        autocomplete_layout.addLayout(autocomplete_path_row)
+        autocomplete_note = QLabel(
+            tr("選択したCSVは初期導入に含まれません。配布元から入手してファイルを選択してください。")
+        )
+        autocomplete_note.setWordWrap(True)
+        autocomplete_layout.addWidget(autocomplete_note)
+        layout.addWidget(autocomplete_box)
 
         # ---- 使用するJSON辞書 ----
         dictionary_box = QGroupBox(tr("使用するJSON辞書"))
@@ -81,43 +112,109 @@ class DictionarySettingsWidget(QWidget):
         dictionary_layout.addWidget(self.lbl_dictionary_status)
         layout.addWidget(dictionary_box)
 
-        # ---- オートコンプリート辞書（Danbooru タグ CSV） ----
-        autocomplete_box = QGroupBox(tr("オートコンプリート辞書"))
-        autocomplete_layout = QVBoxLayout(autocomplete_box)
-        autocomplete_help = QLabel(
-            tr("DanbooruタグのCSVを指定すると、タグ入力欄の候補に使用します。"
-               "CSVの1列目をタグ名、2列目を翻訳として読み込みます。言語は問いません。")
+        # ---- 厳密モード（JSON辞書を設定しているときだけ有効） ----
+        self.chk_strict_mode = QCheckBox(
+            tr("JSON辞書にないタグを 'その他' に送る（厳密モード）")
         )
-        autocomplete_help.setWordWrap(True)
-        autocomplete_layout.addWidget(autocomplete_help)
-        autocomplete_path_row = QHBoxLayout()
-        self.autocomplete_csv_path_edit = QLineEdit()
-        self.autocomplete_csv_path_edit.setReadOnly(True)
-        self.autocomplete_csv_path_edit.setPlaceholderText(
-            tr("未指定時は output/danbooru-machine-jp.csv を使用")
+        self.chk_strict_mode.setToolTip(
+            tr("有効にすると、JSON辞書に登録されていないタグを組み込み辞書やルール判定に"
+            "フォールバックさせず、強制的に 'その他' カテゴリへ送ります。\n"
+            "辞書の意図通りのカテゴリ順に整列したい場合に推奨します。")
         )
-        autocomplete_path_row.addWidget(self.autocomplete_csv_path_edit, 1)
-        self.btn_browse_autocomplete_csv = QPushButton(tr("CSVを選択..."))
-        self.btn_browse_autocomplete_csv.clicked.connect(self._browse_autocomplete_csv)
-        autocomplete_path_row.addWidget(self.btn_browse_autocomplete_csv)
-        self.btn_clear_autocomplete_csv = QPushButton(tr("標準に戻す"))
-        self.btn_clear_autocomplete_csv.clicked.connect(self.autocomplete_csv_path_edit.clear)
-        autocomplete_path_row.addWidget(self.btn_clear_autocomplete_csv)
-        autocomplete_layout.addLayout(autocomplete_path_row)
-        autocomplete_note = QLabel(
-            tr("選択したCSVは初期導入に含まれません。配布元から入手してファイルを選択してください。")
-        )
-        autocomplete_note.setWordWrap(True)
-        autocomplete_layout.addWidget(autocomplete_note)
-        layout.addWidget(autocomplete_box)
+        self.chk_strict_mode.setStyleSheet("QCheckBox { color: #d4d4d8; font-size: 12px; padding: 2px 0; }")
+        self.chk_strict_mode.stateChanged.connect(self._on_strict_mode_changed)
+        layout.addWidget(self.chk_strict_mode)
 
-        layout.addStretch(1)
+        # ---- カテゴリ順（左）とユーザーカスタム辞書（右） ----
+        self.legacy_controls_splitter = QSplitter(Qt.Horizontal)
+        self.legacy_controls_splitter.setMinimumHeight(360)
+        splitter = self.legacy_controls_splitter
+
+        self.group_order_box = QGroupBox(tr("カテゴリ順 (上から順にソート)"))
+        order_layout = QVBoxLayout(self.group_order_box)
+
+        self.list_group_order = QListWidget()
+        order_layout.addWidget(self.list_group_order)
+
+        order_btn_layout = QHBoxLayout()
+        self.btn_move_group_up = QPushButton(tr("▲ 上へ"))
+        self.btn_move_group_up.clicked.connect(self._move_group_up)
+        order_btn_layout.addWidget(self.btn_move_group_up)
+
+        self.btn_move_group_down = QPushButton(tr("▼ 下へ"))
+        self.btn_move_group_down.clicked.connect(self._move_group_down)
+        order_btn_layout.addWidget(self.btn_move_group_down)
+        order_layout.addLayout(order_btn_layout)
+
+        self.btn_reset_categories = QPushButton(tr("🔄 カテゴリ順を初期に戻す"))
+        self.btn_reset_categories.setToolTip(
+            tr("カテゴリ順を最初の状態に戻します。JSON辞書を使っていないときは、ユーザーカスタム辞書も空にします。")
+        )
+        self.btn_reset_categories.clicked.connect(self._reset_categories)
+        order_layout.addWidget(self.btn_reset_categories)
+        splitter.addWidget(self.group_order_box)
+
+        self.custom_dictionary_box = QGroupBox(tr("ユーザーカスタム辞書登録 (独自タグ・Danbooru外タグの分類)"))
+        custom_layout = QVBoxLayout(self.custom_dictionary_box)
+        custom_layout.setSpacing(8)
+
+        self.lbl_custom_dictionary_disabled = QLabel(
+            tr("JSON選択時はユーザーカスタム辞書は一時無効です。")
+        )
+        self.lbl_custom_dictionary_disabled.setStyleSheet("QLabel { color: #a1a1aa; font-size: 11px; font-style: italic; }")
+        self.lbl_custom_dictionary_disabled.setWordWrap(True)
+        self.lbl_custom_dictionary_disabled.hide()
+        custom_layout.addWidget(self.lbl_custom_dictionary_disabled)
+
+        grp_select_layout = QHBoxLayout()
+        lbl_target_grp = QLabel(tr("編集対象グループ:"))
+        lbl_target_grp.setStyleSheet("QLabel { font-weight: bold; color: #34d399; }")
+        grp_select_layout.addWidget(lbl_target_grp)
+
+        self.combo_groups = QComboBox()
+        self.combo_groups.currentIndexChanged.connect(self._on_group_selected)
+        grp_select_layout.addWidget(self.combo_groups, stretch=1)
+        custom_layout.addLayout(grp_select_layout)
+
+        self.custom_tag_editor = TagListEditor(
+            tr("このグループに登録するタグ一覧"),
+            tr("ここに登録されたタグは、Danbooru標準辞書よりも最優先でこのグループとして分類されます。")
+        )
+        self.custom_tag_editor.tags_changed.connect(self._on_custom_tags_edited)
+        custom_layout.addWidget(self.custom_tag_editor)
+
+        splitter.addWidget(self.custom_dictionary_box)
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 7)
+        splitter.setSizes([420, 900])
+        layout.addWidget(splitter)
 
     # ---------------------------------------------------------------- 読み込み・値
     def load_data(self):
         self.dictionary_path_edit.setText(self.config_mgr.tag_dictionary_path)
         self.autocomplete_csv_path_edit.setText(self.config_mgr.autocomplete_csv_path)
         self._update_dictionary_status()
+        self._update_dictionary_state(self.config_mgr.tag_dictionary_path)
+
+        # 厳密モードの初期値を設定する（辞書が設定されている場合のみ有効化）
+        self.chk_strict_mode.blockSignals(True)
+        self.chk_strict_mode.setChecked(self.config_mgr.sort_strict_mode)
+        self.chk_strict_mode.blockSignals(False)
+
+        self._populate_group_order(self.config_mgr.tag_group_order)
+
+        self.combo_groups.blockSignals(True)
+        self.combo_groups.clear()
+        for gid, name, desc in DEFAULT_TAG_GROUPS:
+            if gid != "other":
+                self.combo_groups.addItem(f"{tr(name)} ({tr(desc)})", gid)
+        self.combo_groups.blockSignals(False)
+
+        self.custom_groups_data = {
+            gid: list(tags)
+            for gid, tags in self.config_mgr.custom_tag_groups.items()
+        }
+        self._on_group_selected()
 
     def dictionary_path(self) -> str:
         return self.dictionary_path_edit.text().strip()
@@ -129,10 +226,11 @@ class DictionarySettingsWidget(QWidget):
         return self._update_dictionary_status()
 
     def _select(self, path: str, group_order: List[str]) -> None:
-        """選択した辞書を表示し、整列タブにカテゴリ順を渡す。"""
+        """選択した辞書を表示し、カテゴリ順と、ユーザーカスタム辞書・厳密モードの有効／無効を合わせる。"""
         self.dictionary_path_edit.setText(path)
         self._update_dictionary_status()
-        self.dictionary_selected.emit(path, list(group_order))
+        self._populate_group_order(group_order)
+        self._update_dictionary_state(path)
         self.changed.emit()
 
     # ---------------------------------------------------------------- JSON辞書
@@ -278,6 +376,102 @@ class DictionarySettingsWidget(QWidget):
             tr("有効: {group_order_count}カテゴリ / {tag_count}タグ。表示中のカテゴリ順はソートへ反映されます。JSON選択時はユーザーカスタム辞書は一時無効です。", group_order_count=len(group_order), tag_count=tag_count)
         )
         return True
+
+    # ---------------------------------------------------------------- 厳密モード・カテゴリ順・ユーザーカスタム辞書
+    def _populate_group_order(self, group_order: List[str]):
+        group_names = {gid: tr(name) for gid, name, _ in DEFAULT_TAG_GROUPS}
+        self.list_group_order.clear()
+        for gid in group_order:
+            name = group_names.get(gid, gid)
+            item = QListWidgetItem(f"{name} ({gid})")
+            item.setData(Qt.UserRole, gid)
+            self.list_group_order.addItem(item)
+
+    def _update_dictionary_state(self, path: str) -> None:
+        """JSON辞書があるときは、ユーザーカスタム辞書を無効にし、厳密モードを有効にする。"""
+        path = path.strip()
+        dictionary_exists = bool(path and Path(path).is_file())
+        custom_dictionary_enabled = not dictionary_exists
+        self.custom_dictionary_box.setEnabled(custom_dictionary_enabled)
+        self.lbl_custom_dictionary_disabled.setVisible(not custom_dictionary_enabled)
+        self.custom_dictionary_box.setStyleSheet(
+            "" if custom_dictionary_enabled else """
+                QGroupBox {
+                    background-color: #27272a;
+                    color: #71717a;
+                    border: 1px solid #52525b;
+                    border-radius: 6px;
+                    margin-top: 8px;
+                    padding-top: 8px;
+                }
+                QGroupBox::title { color: #71717a; left: 10px; padding: 0 4px; }
+            """
+        )
+        # 厳密モードは JSON辞書が設定されている場合のみ有効化する
+        self.chk_strict_mode.setEnabled(dictionary_exists)
+
+    def _on_strict_mode_changed(self):
+        self.changed.emit()
+
+    def _on_group_selected(self):
+        gid = self.combo_groups.currentData()
+        if not gid:
+            return
+        self.custom_tag_editor.set_tags(self.custom_groups_data.get(gid, []))
+
+    def _on_custom_tags_edited(self):
+        gid = self.combo_groups.currentData()
+        if gid:
+            self.custom_groups_data[gid] = self.custom_tag_editor.get_tags()
+            self.changed.emit()
+
+    def _move_group_up(self):
+        row = self.list_group_order.currentRow()
+        current_item = self.list_group_order.item(row) if row >= 0 else None
+        if row > 0 and current_item and current_item.data(Qt.UserRole) != "other":
+            item = self.list_group_order.takeItem(row)
+            self.list_group_order.insertItem(row - 1, item)
+            self.list_group_order.setCurrentRow(row - 1)
+            self.changed.emit()
+
+    def _move_group_down(self):
+        row = self.list_group_order.currentRow()
+        current_item = self.list_group_order.item(row) if row >= 0 else None
+        if (
+            0 <= row < self.list_group_order.count() - 2
+            and current_item
+            and current_item.data(Qt.UserRole) != "other"
+        ):
+            item = self.list_group_order.takeItem(row)
+            self.list_group_order.insertItem(row + 1, item)
+            self.list_group_order.setCurrentRow(row + 1)
+            self.changed.emit()
+
+    def _reset_categories(self):
+        confirm = QMessageBox.question(
+            self,
+            tr("デフォルト復元"),
+            tr("カテゴリ順およびカスタム辞書をデフォルトに戻しますか？"),
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No
+        )
+        if confirm != QMessageBox.Yes:
+            return
+        dictionary_path = self.dictionary_path()
+        if dictionary_path and Path(dictionary_path).is_file():
+            self._populate_group_order(build_group_order(load_tag_dictionary(dictionary_path)))
+        else:
+            self._populate_group_order(DEFAULT_GROUP_ORDER)
+            self.config_mgr.custom_tag_groups = {}
+            self.custom_groups_data = {}
+        self._on_group_selected()
+        self.changed.emit()
+
+    def get_group_order(self) -> List[str]:
+        return [
+            self.list_group_order.item(i).data(Qt.UserRole)
+            for i in range(self.list_group_order.count())
+        ]
 
     # ---------------------------------------------------------------- オートコンプリート辞書
     def _browse_autocomplete_csv(self):

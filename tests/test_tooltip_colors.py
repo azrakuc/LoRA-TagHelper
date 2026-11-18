@@ -85,8 +85,8 @@ class TooltipColorTest(TempDirTestCase):
 
     def test_strict_mode_checkbox(self):
         from core.config_manager import ConfigManager
-        from ui.views.sort_settings_view import TagSortSettingsWidget
-        widget = TagSortSettingsWidget(ConfigManager(self.tmp / "config.json"))
+        from ui.views.dictionary_settings_view import DictionarySettingsWidget
+        widget = DictionarySettingsWidget(ConfigManager(self.tmp / "config.json"))
         widget.show()
         self.assertEqual(self.tooltip_colors(widget.chk_strict_mode), (TOOLTIP_TEXT, TOOLTIP_BACKGROUND))
 

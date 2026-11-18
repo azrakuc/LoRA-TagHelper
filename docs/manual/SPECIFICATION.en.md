@@ -87,7 +87,7 @@ The seven tabs along the top are meant to be worked through from left to right.
 | 4. Tag copy & save | Pick tags from a source image by category and add them to several images. Integrates with an external editor |
 | 5. Deletion history | Browse and search the deleted-tag history, and restore from a backup |
 | 6. Tag cleansing | Sub-tabs: "Image comparison", "Statistics & checks", "🤖 AI tag completion" |
-| 7. Settings | Sub-tabs: "Auto-delete / check tags", "Tag sorting & auto-delete", "Dictionaries" (the JSON dictionary and the autocomplete dictionary), "🤖 AI tag completion", "Tag translations". The external editor and display language are below the tabs |
+| 7. Settings | Sub-tabs: "Auto-delete / check tags", "Tag sorting & auto-delete", "Dictionaries" (the autocomplete dictionary, the JSON dictionary, strict mode, the category order and the user custom dictionary), "🤖 AI tag completion", "Tag translations". The external editor and display language are below the tabs |
 
 ### Menu and shortcuts
 
@@ -589,7 +589,7 @@ ui/                      PySide6 screens
     ai_assist_panels.py        AI tag completion panels (image list, chat, candidates and tags)
     settings_view.py           Tab 7 (settings) as a whole
     sort_settings_view.py      Tab 7 "Tag sorting & auto-delete" (including the tags never deleted automatically)
-    dictionary_settings_view.py Tab 7 "Dictionaries" (choosing, creating and merging the JSON dictionary; the autocomplete dictionary)
+    dictionary_settings_view.py Tab 7 "Dictionaries" (the autocomplete dictionary; choosing, creating and merging the JSON dictionary; strict mode, category order, user custom dictionary)
     ai_assist_settings.py      Tab 7 "AI tag completion"
     translation_settings.py    Tab 7 "Tag translations" (automatic translation settings and usage)
   widgets/               Thumbnail grid, dictionary editor, candidate panel, autocomplete fields, tag list editor (tag_list_editor.py), version, copyright and license (about_dialog.py), translation cells and running automatic translation (translation_ui.py)
