@@ -99,6 +99,12 @@ class TagCleanerTest(TempDirTestCase):
         self.assertEqual(dataset.items[0].current_tags, ["smile", "a"])
         self.assertEqual(dataset.items[2].current_tags, ["(c)"])
 
+    def test_strip_weighted_tags_skips_protected_tags(self):
+        # 自動削除しないタグは、正規化して比べ、重みの除去で変えない
+        dataset, cleaner = self.load({"1.png": "Foo_Bar:1.2, baz:1.2"})
+        self.assertEqual(cleaner.strip_weighted_tags(["foo bar:1.2"]), 1)
+        self.assertEqual(dataset.items[0].current_tags, ["Foo_Bar:1.2", "baz"])
+
     def test_deduplicate_dataset_tags(self):
         dataset, cleaner = self.load({"1.png": "a, b, a, a", "2.png": "c, C"})
         self.assertEqual(cleaner.deduplicate_dataset_tags(), 2)

@@ -28,8 +28,23 @@ class ConfigManagerTest(TempDirTestCase):
             "always_delete_tags", "check_before_delete_tags", "recent_folders", "ui_settings",
             "fixed_tag_count", "tag_group_order", "custom_tag_groups", "tag_dictionary_path",
             "autocomplete_csv_path", "tag_dictionary_mode", "tag_dictionary_group_order",
-            "other_position", "fixed_tag_positions",
+            "other_position", "fixed_tag_positions", "protected_tags",
         ]))
+
+    def test_protected_tags_win_over_always_delete_tags(self):
+        manager = ConfigManager(self.config_path())
+        self.assertIn(":3", manager.protected_tags)  # 初期値
+        manager.always_delete_tags = ["solo", "Foo_Bar", "bow"]
+        manager.protected_tags = [" foo bar ", "", "bow"]
+        self.assertEqual(manager.protected_tags, ["foo bar", "bow"])
+        self.assertEqual(manager.effective_always_delete_tags(), ["solo"])
+        # 要チェックタグは、実際に自動削除されるタグだけを除く（自動削除しないタグは要チェックに残る）
+        manager.check_before_delete_tags = ["bow", "solo", "smile"]
+        self.assertEqual(manager.effective_check_tags(), ["bow", "smile"])
+
+    def test_existing_config_without_protected_tags_gets_the_defaults(self):
+        self.write_config({"always_delete_tags": ["a"]})
+        self.assertEqual(ConfigManager(self.config_path()).protected_tags, DEFAULT_CONFIG["protected_tags"])
 
     def test_existing_file_is_merged_with_defaults(self):
         self.write_config({"fixed_tag_count": 3, "ui_settings": {"theme": "light"}, "extra": 1})

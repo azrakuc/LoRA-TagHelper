@@ -87,7 +87,7 @@ The seven tabs along the top are meant to be worked through from left to right.
 | 4. Tag copy & save | Pick tags from a source image by category and add them to several images. Integrates with an external editor |
 | 5. Deletion history | Browse and search the deleted-tag history, and restore from a backup |
 | 6. Tag cleansing | Sub-tabs: "Image comparison", "Statistics & checks", "🤖 AI tag completion" |
-| 7. Settings | Sub-tabs: "Auto-delete / check tags", "Tag sorting & dictionary", "Autocomplete dictionary" (which also holds the external editor setting), "🤖 AI tag completion" |
+| 7. Settings | Sub-tabs: "Auto-delete / check tags", "Tag sorting & auto-delete", "Dictionaries" (the JSON dictionary and the autocomplete dictionary), "🤖 AI tag completion", "Tag translations". The external editor and display language are below the tabs |
 
 ### Menu and shortcuts
 
@@ -121,10 +121,13 @@ The seven tabs along the top are meant to be worked through from left to right.
   2. Then an empty `.txt` is created for each such image. Files are created exclusively, so an existing file is never overwritten.
   - You can use these empty files as targets in tab 4.
 - **Strip weights:** on every load, emphasis syntax such as `(tag:1.2)`, `((tag))` or `tag:0.8` becomes the plain tag (in memory).
+  - Only a matching pair of `( )` around the whole tag is removed (`(o)_(o)` is unchanged).
+  - `:number` counts as a weight only when a tag name remains in front of it and that name is not all digits. `:3` (an emoticon) and `0:00` (a time) are unchanged.
+  - Tags in the tags never deleted automatically (`protected_tags`) are unchanged (compared after normalization).
 - **Automatic cleanup:** runs these steps in memory, then moves to tab 2. It can be undone.
   - When `ui_settings.auto_clean_on_load` in `config.json` is `true` (the default), it runs automatically on load.
   - When it is `false`, the "🚀 Run automatic cleanup and go to review" button runs it. This setting cannot be changed from the UI.
-  1. **Remove always-delete tags:** tags that **exactly** match an always-delete tag are removed. Partial matches are never removed.
+  1. **Remove always-delete tags:** tags that **exactly** match an always-delete tag are removed. Partial matches are never removed. Tags that are also in the tags never deleted automatically are kept (`effective_always_delete_tags()`).
   2. **Count check tags:** the matching images are counted for each check-before-delete tag.
 - **Summary:** the screen shows the selected folder, the total number of images, and how many have a `.txt` and how many do not.
 - **Unsaved changes:** before reloading (for example with "Reload from disk"), the app asks whether to discard them.
@@ -238,7 +241,7 @@ From a short description such as "studying in a classroom", the AI suggests the 
 
 | Item | Details |
 |---|---|
-| Tag dictionary | The Danbooru tag CSV set in tab 7, "Autocomplete dictionary". If none is set, `output/danbooru-machine-jp.csv` is used |
+| Tag dictionary | The Danbooru tag CSV set in tab 7, "Dictionaries". If none is set, `output/danbooru-machine-jp.csv` is used |
 | Provider | Gemini (the default) or any OpenAI-compatible API (OpenAI, OpenRouter, LM Studio, Ollama, vLLM and others) |
 | API key | Stored in Windows Credential Manager under the service name `LoRA-TagHelper`. The environment variables `GEMINI_API_KEY`, `GOOGLE_API_KEY` and `OPENAI_API_KEY` also work |
 
@@ -362,7 +365,7 @@ Tab 2's tables (check tags and unwanted-tag removal) and the dictionary editor s
 | Menu "Deduplicate tags in all images" | Exact match |
 | Dictionary and category lookup | Normalize first: unescape parentheses (`\(` → `(`) → lowercase → `_` to space → collapse all whitespace (half- and full-width spaces, tabs, newlines and so on) into one space and trim |
 | AI and Danbooru dictionary lookup | The same normalization, compared in Danbooru form (spaces turned into `_`) |
-| Weight stripping | Remove outer `( )` and a trailing `:number` |
+| Weight stripping | Remove a matching pair of `( )` around the whole tag and a trailing `:number`. When nothing or only digits come before `:number` (`:3`, `0:00`), it is not a weight. Tags never deleted automatically are compared after normalization and left unchanged |
 | List order | Case-insensitive. Among tags that differ only in case, the all-lowercase one comes first, so the order is the same on every run |
 
 > Adding, removing and replacing tags is implemented in `core/tag_edit_service.py`; the comparison is chosen with the `match` argument (`exact` / `normalized` / a function).
@@ -398,6 +401,7 @@ At startup the file is merged over the defaults. `ui_settings` is merged one lev
 |---|---|---|---|
 | `always_delete_tags` | array | `bow`, `bowtie`, `dress`, and 42 more (full list: `DEFAULT_CONFIG` in `core/config_manager.py`) | Always-delete tags |
 | `check_before_delete_tags` | array | `apron`, `bikini`, `buruma`, and 73 more (same place) | Check-before-delete tags |
+| `protected_tags` | array | `:3`, `0:00`, `7:08`, `7:24`, `(o)_(o)`, `(+)_(+)` | Tags never deleted automatically. They win over weight stripping on load and over the always-delete tags (compared after normalization). The settings screen warns when a tag is in both lists |
 | `recent_folders` | array | `[]` | Recently opened folders |
 | `ui_settings.thumbnail_size` | number | `160` | Not used at present |
 | `ui_settings.theme` | string | `dark` | Not used at present (the theme is always dark) |
@@ -579,7 +583,8 @@ ui/                      PySide6 screens
     ai_assist_view.py          AI tag completion (requests, adding and removing tags, session state)
     ai_assist_panels.py        AI tag completion panels (image list, chat, candidates and tags)
     settings_view.py           Tab 7 (settings) as a whole
-    sort_settings_view.py      Tab 7 "Tag sorting & dictionary"
+    sort_settings_view.py      Tab 7 "Tag sorting & auto-delete" (including the tags never deleted automatically)
+    dictionary_settings_view.py Tab 7 "Dictionaries" (choosing, creating and merging the JSON dictionary; the autocomplete dictionary)
     ai_assist_settings.py      Tab 7 "AI tag completion"
     translation_settings.py    Tab 7 "Tag translations" (automatic translation settings and usage)
   widgets/               Thumbnail grid, dictionary editor, candidate panel, autocomplete fields, tag list editor (tag_list_editor.py), version, copyright and license (about_dialog.py), translation cells and running automatic translation (translation_ui.py)

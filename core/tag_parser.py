@@ -4,18 +4,48 @@ from typing import List, Set
 WEIGHT_SUFFIX_PATTERN = re.compile(r":\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*$")
 
 
+def _wrapped_in_parentheses(text: str) -> bool:
+    """先頭の ( と末尾の ) が対になって、全体を囲んでいるか。
+
+    ``(o)_(o)`` のように、先頭の ( が途中で閉じるタグは囲まれていない（外すと ``o)_(o`` に壊れる）。
+    エスケープした括弧（``\\(``）は数えない。
+    """
+    if len(text) < 2 or not text.startswith("(") or not text.endswith(")"):
+        return False
+    depth = 0
+    escaped = False
+    for index, char in enumerate(text):
+        if escaped:
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0 and index < len(text) - 1:
+                return False
+    return depth == 0
+
+
 def strip_tag_weight(tag: str) -> str:
-    """Remove Stable Diffusion emphasis wrappers and numeric tag weights."""
+    """Remove Stable Diffusion emphasis wrappers and numeric tag weights.
+
+    重みとみなすのは、前にタグ名が残る ``:数値`` だけ。タグ名が空（``:3``）や数字だけ（``0:00``・``7:08``）の
+    ときは、顔文字や時刻の Danbooru タグなので変えない。括弧は、全体を囲む対の括弧だけを外す。
+    """
     cleaned = tag.strip()
     changed = False
-    while len(cleaned) >= 2 and cleaned.startswith("(") and cleaned.endswith(")"):
+    while _wrapped_in_parentheses(cleaned):
         cleaned = cleaned[1:-1].strip()
         changed = True
 
     weighted = WEIGHT_SUFFIX_PATTERN.search(cleaned)
     if weighted:
-        cleaned = cleaned[:weighted.start()].strip()
-        changed = True
+        name = cleaned[:weighted.start()].strip()
+        if name and not name.isdigit():
+            cleaned = name
+            changed = True
 
     return cleaned if changed else tag
 

@@ -76,6 +76,18 @@ class WidgetLifetimeTest(TempDirTestCase):
         del view
         self.assertTrue(_is_freed(ref))
 
+    def test_settings_tabs_are_freed(self):
+        from ui.views.dictionary_settings_view import DictionarySettingsWidget
+        from ui.views.settings_view import SettingsView
+        from ui.views.sort_settings_view import TagSortSettingsWidget
+        config = self._config()
+        widgets = [SettingsView(config), TagSortSettingsWidget(config), DictionarySettingsWidget(config)]
+        refs = [weakref.ref(widget) for widget in widgets]
+        del widgets
+        gc.collect()
+        APP.processEvents()
+        self.assertEqual([ref() for ref in refs], [None, None, None])
+
     def test_dialogs_are_freed(self):
         import json
         from core.tag_dictionary import build_empty_dictionary_template

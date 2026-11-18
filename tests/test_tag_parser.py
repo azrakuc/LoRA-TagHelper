@@ -92,6 +92,22 @@ class StripTagWeightTest(unittest.TestCase):
         self.assertEqual(strip_tag_weight("(smile"), "(smile")
         self.assertEqual(strip_tag_weight("smile)"), "smile)")
 
+    def test_emoticon_and_time_tags_are_kept(self):
+        # 重みの前にタグ名がない・数字だけのときは、重みではなく Danbooru のタグ
+        for tag in (":3", "0:00", "7:08", "7:24"):
+            self.assertEqual(strip_tag_weight(tag), tag)
+        # 強調の括弧や重みが付いていれば、それだけを外す
+        self.assertEqual(strip_tag_weight("(:3)"), ":3")
+        self.assertEqual(strip_tag_weight("(:3:1.2)"), ":3")
+
+    def test_only_parentheses_around_the_whole_tag_are_removed(self):
+        # 先頭の ( が途中で閉じるタグは、全体を囲んでいない
+        self.assertEqual(strip_tag_weight("(o)_(o)"), "(o)_(o)")
+        self.assertEqual(strip_tag_weight("(+)_(+)"), "(+)_(+)")
+        self.assertEqual(strip_tag_weight("((o)_(o))"), "(o)_(o)")
+        # エスケープした括弧は数えない
+        self.assertEqual(strip_tag_weight(r"(foo \(bar\):1.1)"), r"foo \(bar\)")
+
 
 if __name__ == "__main__":
     unittest.main()

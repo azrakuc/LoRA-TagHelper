@@ -115,7 +115,7 @@ class RestoreController(QObject):
             if confirm == QMessageBox.Yes:
                 succ, fail = self.restore_from_backup(target_backup, self.dataset)
                 self.cleaner.auto_clean(
-                    self.config_mgr.always_delete_tags,
+                    self.config_mgr.effective_always_delete_tags(),
                     self.config_mgr.check_before_delete_tags
                 )
                 # ディスク上の状態に戻したため、削除履歴タブからの復元と同じくコピー状態も解除する

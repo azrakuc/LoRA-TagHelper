@@ -4,11 +4,11 @@
 
 A desktop tool for organizing and cleaning up the tags in the captions (`.txt`) of LoRA training images.
 
-Current version: **v0.12.1**. All versions are listed under [Tags](https://github.com/azrakuc/LoRA-TagHelper/tags).
+Current version: **v0.13**. All versions are listed under [Tags](https://github.com/azrakuc/LoRA-TagHelper/tags).
 
 ## Features
 
-- **Automatic removal of unwanted tags:** Registered tags, such as quality tags, are removed automatically when a folder is loaded (exact matches only).
+- **Automatic removal of unwanted tags:** Registered tags, such as quality tags, are removed automatically when a folder is loaded (exact matches only). Tags you want to keep (such as `:3`) can be listed as "tags never deleted automatically".
 - **Review before removing:** Decide whether to keep or remove tags such as composition and pose while viewing the matching images.
 - **Tag translations:** Tab 2 and the dictionary editor show a Japanese translation next to each tag (from the JSON dictionary, the Danbooru tag CSV, or optional automatic translation with the AI tag completion settings or Google Translate). You can edit translations and keep them in the JSON dictionary.
 - **Tag sorting:** Sorts tags in the order subject → appearance → outfit → expression → action → background. The order can be adjusted in a JSON dictionary.
@@ -48,11 +48,11 @@ The libraries this tool uses keep their own licenses (PySide6 is LGPL-3.0; the o
 
 LoRA 学習用画像のキャプション（`.txt`）に書かれたタグを、整理・クレンジングするためのデスクトップツールです。
 
-現在のバージョンは **v0.12.1** です。これまでのバージョンは [Tags](https://github.com/azrakuc/LoRA-TagHelper/tags) で見られます。
+現在のバージョンは **v0.13** です。これまでのバージョンは [Tags](https://github.com/azrakuc/LoRA-TagHelper/tags) で見られます。
 
 ### 主な機能
 
-- **不要なタグの自動削除:** 画質タグなど、登録したタグをフォルダの読み込み時に自動で消します（完全一致のみ）。
+- **不要なタグの自動削除:** 画質タグなど、登録したタグをフォルダの読み込み時に自動で消します（完全一致のみ）。消したくないタグ（`:3` など）は「自動削除しないタグ」に登録できます。
 - **確認してから削除:** 構図やポーズなどのタグを、該当する画像を見ながら残すか消すか決められます。
 - **タグの訳:** タブ2と辞書編集で、タグの横に日本語訳を表示します（JSON 辞書 → Danbooru タグ CSV → 設定した人だけ自動翻訳。AIタグ補完の設定か Google翻訳を使います）。訳は直して JSON 辞書に保存できます。
 - **タグの並べ替え:** 被写体 → 外見 → 衣装 → 表情 → 動作 → 背景の順に整列します。並び順は JSON 辞書で調整できます。
