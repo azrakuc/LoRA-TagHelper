@@ -90,6 +90,18 @@ class _ThumbnailCache:
     def _missing(self):
         raise NotImplementedError
 
+    def _peek(self, path: Union[str, Path]):
+        """読み込み済みの値を返す。まだなら None（読み込まない）。ファイルがなければ「空」の値を返す。"""
+        path = Path(path)
+        try:
+            stat = path.stat()
+        except OSError:
+            return self._missing()
+        value = self._entries.get((str(path), stat.st_mtime_ns, stat.st_size, self.box))
+        if value is not None:
+            self._entries.move_to_end((str(path), stat.st_mtime_ns, stat.st_size, self.box))
+        return value
+
     def _get(self, path: Union[str, Path]):
         path = Path(path)
         try:
@@ -131,6 +143,10 @@ class ThumbnailIconCache(_ThumbnailCache):
     def icon(self, path: Union[str, Path]) -> QIcon:
         """Return the cached icon, loading it if needed. Missing files give an empty icon."""
         return self._get(path)
+
+    def cached_icon(self, path: Union[str, Path]) -> Optional[QIcon]:
+        """Return the icon if it is already loaded, else None (nothing is loaded). Missing files give an empty icon."""
+        return self._peek(path)
 
 
 class ThumbnailPixmapCache(_ThumbnailCache):

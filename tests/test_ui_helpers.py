@@ -243,6 +243,20 @@ class ThumbnailTest(TempDirTestCase):
         self.assertTrue(cache.icon(self.tmp / "missing.png").isNull())
         self.assertEqual(len(cache), 5)
 
+    def test_cached_icon_does_not_load(self):
+        path = self.make_image("1.png", 100, 100)
+        cache = ThumbnailIconCache(box=64, fit_to_box=True)
+        self.assertIsNone(cache.cached_icon(path))  # まだ読み込んでいない。読み込みもしない
+        self.assertEqual(len(cache), 0)
+        icon = cache.icon(path)
+        self.assertIs(cache.cached_icon(path), icon)
+        self.assertTrue(cache.cached_icon(self.tmp / "missing.png").isNull())  # ファイルがなければ「空」。待たせない
+        # ファイルが変わったら、古い値は返さない
+        stat = path.stat()
+        self.make_image("1.png", 120, 100, "blue")
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10_000_000))
+        self.assertIsNone(cache.cached_icon(path))
+
     def test_exif_rotation_is_not_applied(self):
         # Issue #6: thumbnails keep the stored orientation, like the large views and training scripts.
         try:
