@@ -151,7 +151,7 @@ Hidden folders (names starting with `.`, or with the hidden attribute) and folde
 
 1. **Weight removal:** training weight syntax such as `(tag:1.2)` or `((tag))` is turned back into plain tags.
    - Danbooru tags that look like weight syntax, such as `:3` (an emoticon), `0:00` (a time) or `(o)_(o)`, are left as they are.
-   - Tags in "Tags never deleted automatically" ([11.2](#112-️-tag-sorting--auto-delete-タグ自動整列自動削除設定)) are not changed either.
+   - Tags in "Excluded from weight-removal errors" ([11.2](#112-️-tag-sorting--auto-delete-タグ自動整列自動削除設定)) are not changed either.
 2. **Empty `.txt` creation:** an empty `.txt` is created for each image that has none.
    - The existing `.txt` files are backed up first.
    - Existing `.txt` files are not changed.
@@ -492,7 +492,7 @@ Tags listed in tab 2, so you can look at the images before deciding whether to r
 
 ### 11.2 🏷️ Tag sorting & auto-delete (タグ自動整列・自動削除設定)
 
-Controls how tab 3 places tags (the number of fixed leading tags and the tags at fixed positions), and which tags are never deleted automatically on load. The JSON dictionary, strict mode, category order and user custom dictionary are set in "📚 Dictionaries" ([11.3](#113--dictionaries-and-external-editor-辞書設定外部編集エディタ)).
+Controls how tab 3 places tags (the number of fixed leading tags and the tags at fixed positions), and which tags are excluded from weight-removal errors on load (tags that must not be removed or changed by mistake when weight syntax is stripped). The JSON dictionary, strict mode, category order and user custom dictionary are set in "📚 Dictionaries" ([11.3](#113--dictionaries-and-external-editor-辞書設定外部編集エディタ)).
 
 **Basic sort settings**
 - **Default number of fixed leading tags:** the starting value of "fixed leading tags" in tab 3 (initially `1`).
@@ -508,14 +508,15 @@ my_character_trigger = 1
 swimsuit = 5
 ```
 
-**Tags never deleted automatically**
+**Excluded from weight-removal errors**
 
-- Tags listed here are never removed or changed automatically when a folder is loaded.
-  - Weight removal does not change them (for example, `:3` is not mistaken for a weight and removed).
-  - They are not removed even if the same tag is in "Always-delete tags"; this list takes priority. A yellow warning appears at the top of the screen.
+When a folder is loaded, training "weight syntax" such as `(tag:1.2)` or `smile:1.2` is removed automatically (`smile:1.2` → `smile`, `(tag)` → `tag`). This list is for tags that must not be removed or changed by mistake in that step, because they look like weight syntax but are ordinary tags.
+
+- Tags listed here are not changed or removed by weight removal. For example, it keeps the emoticon `:3` from being mistaken for a weight `:3` and removed.
 - Upper and lower case, and `_` versus spaces, count as the same tag.
 - The list starts with Danbooru tags that are easy to mistake for weight syntax: `:3`, `0:00`, `7:08`, `7:24`, `(o)_(o)`, `(+)_(+)`.
 - The app recognizes these tags by itself, so they are kept even without being listed. Add your own tags here when you want to protect tags the app cannot recognize.
+- If the same tag is also in "Always-delete tags", this list takes priority and the tag is not deleted. A yellow warning appears at the top of the screen.
 
 ### 11.3 📚 Dictionaries and external editor (辞書設定・外部編集エディタ)
 
@@ -530,7 +531,7 @@ This tab sets the CSV used for tag input suggestions, and the JSON dictionary us
 
 - The recommended file is `output/tag_dictionary_refined.json`. It is based on Danbooru Wiki categories and holds the registered tags with refined subcategories (clothes, head, outerwear, underwear, shoes and so on).
 - "Select JSON...": choose a dictionary file. When it loads, the number of categories and tags is shown in green.
-- "Create new dictionary...": creates an empty dictionary template.
+- "Create new dictionary...": creates a dictionary with only the frame of 8 categories (people & subject, appearance, attire, expression, pose & held items, NSFW, composition & background, other) and their subcategories, with no tags. The names of the categories and subcategories are written in the display language you create it in (create it with the English display and the names are in English). The dictionary does not change when you change the display language later. Add tags by sorting them in the dictionary editor or by merging another dictionary.
 - "Merge updates from another JSON...": brings the contents of another dictionary into the current one.
   - The current dictionary is backed up to `.lora_taghelper_backups` first (the newest 30 per dictionary are kept; older ones are deleted automatically).
   - New categories, tags and aliases are added. Existing category definitions and rules stay as they are in the current dictionary.
@@ -547,15 +548,19 @@ This tab sets the CSV used for tag input suggestions, and the JSON dictionary us
 
 **Category order (sorted top to bottom)**
 
-Use "▲ Up" and "▼ Down" to change the order of the top-level categories. "🔄 Reset category order" returns it to the initial order (when no JSON dictionary is in use, the user custom dictionary is cleared too). The initial order is:
+Use "▲ Up" and "▼ Down" to change the order of the top-level categories. "🔄 Reset category order" returns it to the initial order (when no JSON dictionary is in use, the user custom dictionary is cleared too).
 
-1. `subject` (number of people, subject)
+- Each entry is shown as "number. category name", the same as "Category order" in tab 3. Hover over a name to see the category ID (for example `subject`). The names come from the JSON dictionary you have chosen, or are the built-in names when there is none.
+- With a JSON dictionary, the initial order is its `category_order`. In a newly created dictionary it is:
+
+1. `subject` (people & subject)
 2. `appearance` (hair, eyes, face, body)
-3. `attire` (clothing, accessories)
+3. `attire` (clothing)
 4. `expression`
 5. `action` (pose, held items)
-6. `scene` (composition, background)
-7. `other` (everything else; always last)
+6. `sexual_attire` (NSFW)
+7. `scene` (composition, background)
+8. `other` (everything else; always last)
 
 **User custom dictionary**
 
@@ -594,7 +599,7 @@ The screens can be shown in Japanese or English.
 
 - Menus, tabs, buttons, messages and the built-in category names switch language.
 - Tag names, category names from your JSON dictionary and file names are shown as written, in either language.
-- The files the app saves (`.txt`, dictionaries, settings, history) do not change with the display language.
+- The files the app saves (`.txt`, dictionaries, settings, history) do not change with the display language. The one exception is the category names of a dictionary made with "Create new dictionary...", which are written in the display language you create it in (they do not change afterwards).
 - To add another language, see "Translation files and adding a language" in the [specification](SPECIFICATION.en.md#translation-files-locales-and-adding-a-language).
 
 ### 11.6 🌐 Tag translations

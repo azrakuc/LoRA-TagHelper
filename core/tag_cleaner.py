@@ -82,7 +82,7 @@ class TagCleaner:
     def strip_weighted_tags(self, protected_tags: Iterable[str] = ()) -> int:
         """Normalize weighted prompt syntax in every loaded caption in memory.
 
-        protected_tags（自動削除しないタグ）は変えない。正規化して比べる。
+        protected_tags（重み除去の誤削除から除外するタグ）は変えない。正規化して比べる。
         """
         protected = {normalize_tag(tag) for tag in protected_tags}
         modified_count = 0

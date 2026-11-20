@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QTableWidget, QTableWidgetItem, QHeaderView, QSplitter,
     QTextBrowser, QMessageBox, QFrame, QSpinBox,
-    QListWidget, QListWidgetItem, QListView
+    QListWidget, QListView
 )
 
 from core.dataset import DatasetModel, ImageItem
@@ -17,6 +17,7 @@ from core.config_manager import ConfigManager
 from core.default_tag_dict import DEFAULT_GROUP_ORDER
 from core.tag_dictionary import build_category_labels, build_group_order, normalize_tag
 from core.tag_sorter import TagSorter
+from ui.widgets.category_order_list import category_order, fill_category_order, move_category
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
 from ui.style import LABEL_HINT, LABEL_SUBTITLE, set_label_role
 from core.i18n import tr
@@ -207,19 +208,10 @@ class PreviewView(QWidget):
         return self.config_mgr.get_category_labels() if self.config_mgr else build_category_labels()
 
     def _populate_category_list(self, order: List[str]):
-        labels = self._category_labels()
-        self.list_category_order.clear()
-        for index, category in enumerate(order, start=1):
-            item = QListWidgetItem(f"{index}. {labels.get(category, category)}")
-            item.setData(Qt.UserRole, category)
-            item.setToolTip(category)
-            self.list_category_order.addItem(item)
+        fill_category_order(self.list_category_order, order, self._category_labels())
 
     def get_category_order(self) -> List[str]:
-        return [
-            self.list_category_order.item(index).data(Qt.UserRole)
-            for index in range(self.list_category_order.count())
-        ]
+        return category_order(self.list_category_order)
 
     def _move_category_up(self):
         self._move_category_order(-1)
@@ -228,23 +220,8 @@ class PreviewView(QWidget):
         self._move_category_order(1)
 
     def _move_category_order(self, delta: int):
-        row = self.list_category_order.currentRow()
-        target_row = row + delta
-        if row < 0 or target_row < 0 or target_row >= self.list_category_order.count():
+        if not move_category(self.list_category_order, delta):
             return
-        current = self.list_category_order.item(row)
-        target = self.list_category_order.item(target_row)
-        if current.data(Qt.UserRole) == "other" or target.data(Qt.UserRole) == "other":
-            return
-
-        item = self.list_category_order.takeItem(row)
-        self.list_category_order.insertItem(target_row, item)
-        self.list_category_order.setCurrentRow(target_row)
-        for index in range(self.list_category_order.count()):
-            entry = self.list_category_order.item(index)
-            category = entry.data(Qt.UserRole)
-            entry.setText(f"{index + 1}. {entry.text().split('. ', 1)[-1]}")
-            entry.setToolTip(category)
 
         self._save_category_order()
         self.lbl_category_order_status.setText(tr("順序を保存しました。『タグを整列』で適用できます"))

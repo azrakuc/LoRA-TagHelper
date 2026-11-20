@@ -5,6 +5,7 @@ import unittest
 
 from tests.helpers import TempDirTestCase
 from core.tag_dictionary import (
+    DEFAULT_CATEGORY_IDS,
     DEFAULT_CATEGORY_TEMPLATE,
     build_category_labels,
     build_custom_tag_dict,
@@ -107,25 +108,75 @@ class LoadTagDictionaryTest(TempDirTestCase):
 
 
 class EmptyTemplateTest(unittest.TestCase):
+    """新しい辞書のひな形は、分類済みの辞書（output/tag_dictionary_refined.json）と同じ 8 カテゴリの枠。"""
+
+    CATEGORY_IDS = ["subject", "appearance", "attire", "expression", "action", "sexual_attire", "scene", "other"]
+    SUBCATEGORY_IDS = {
+        "subject": ["subject"],
+        "appearance": ["hair", "eyes", "face", "body_parts"],
+        "attire": ["outfit", "headwear", "neckwear", "tops", "bottoms", "legwear", "footwear", "handwear", "attire"],
+        "expression": ["expression"],
+        "action": ["pose", "object"],
+        "scene": ["composition", "background"],
+    }
+
     def test_structure(self):
         template = build_empty_dictionary_template()
         self.assertEqual(template["version"], 1)
-        self.assertEqual(template["category_order"], DEFAULT_CATEGORY_TEMPLATE)
-        self.assertEqual(list(template["categories"]), DEFAULT_CATEGORY_TEMPLATE)
-        self.assertEqual(template["categories"]["nsfw"]["label"], "NSFW")
-        self.assertEqual(template["categories"]["body_count"]["label"], "body count")
-        self.assertEqual(
-            template["categories"]["other"],
-            {"label": "その他", "tags": [], "position": "keep"},
-        )
+        self.assertEqual(DEFAULT_CATEGORY_IDS, self.CATEGORY_IDS)
+        self.assertEqual(template["category_order"], self.CATEGORY_IDS)
+        self.assertEqual(list(template["categories"]), self.CATEGORY_IDS)
         self.assertEqual(template["aliases"], {})
         self.assertEqual(template["rules"]["other_position"], "keep")
         self.assertEqual(template["updated_at"], "2026-10-28T00:00:00Z")
 
+    def test_categories_have_labels_and_subcategories_but_no_tags(self):
+        template = build_empty_dictionary_template()
+        categories = template["categories"]
+        self.assertEqual(categories["subject"]["label"], "人数・被写体")
+        self.assertEqual(categories["appearance"]["label"], "外見(髪・目・顔・体)")
+        self.assertEqual(categories["sexual_attire"], {"label": "NSFW", "tags": []})
+        self.assertEqual(categories["other"], {"label": "その他", "tags": [], "position": "keep"})
+        for category_id, subcategory_ids in self.SUBCATEGORY_IDS.items():
+            category = categories[category_id]
+            self.assertEqual(category["tags"], [], category_id)
+            self.assertEqual(list(category["subcategories"]), subcategory_ids, category_id)
+            for subcategory in category["subcategories"].values():
+                self.assertEqual(sorted(subcategory), ["label", "tags"])
+                self.assertTrue(subcategory["label"])
+                self.assertEqual(subcategory["tags"], [])
+        # 「手動追加」は、辞書エディタがタグを移したときに作る。ひな形には入れない
+        self.assertNotIn("manual", categories["attire"]["subcategories"])
+        self.assertEqual(build_custom_tag_dict(template), {})
+
+    def test_template_constant_matches_what_is_built(self):
+        template = build_empty_dictionary_template()
+        for category_id, label, subcategories in DEFAULT_CATEGORY_TEMPLATE:
+            self.assertEqual(template["categories"][category_id]["label"], label)
+            built = template["categories"][category_id].get("subcategories", {})
+            self.assertEqual({sid: sub["label"] for sid, sub in built.items()}, dict(subcategories))
+
     def test_returns_independent_copies(self):
         first = build_empty_dictionary_template()
-        first["categories"]["hair"]["tags"].append("x")
-        self.assertEqual(build_empty_dictionary_template()["categories"]["hair"]["tags"], [])
+        first["categories"]["appearance"]["tags"].append("x")
+        first["categories"]["attire"]["subcategories"]["tops"]["tags"].append("y")
+        second = build_empty_dictionary_template()
+        self.assertEqual(second["categories"]["appearance"]["tags"], [])
+        self.assertEqual(second["categories"]["attire"]["subcategories"]["tops"]["tags"], [])
+
+    def test_hair_and_face_tags_not_in_the_dictionary_fall_into_appearance(self):
+        # 厳密モードがオフのとき、辞書にないタグは組み込みの分類を辞書のカテゴリに読み替えて振り分ける。
+        # 組み込みの「顔・髪」が、8 カテゴリの「外見」に入る（以前は辞書にないカテゴリIDになった）
+        from core.tag_sorter import TagSorter
+        template = build_empty_dictionary_template()
+        legacy_map = build_legacy_group_map(template)
+        self.assertEqual(legacy_map["face_hair"], "appearance")
+        classify = TagSorter.build_group_classifier(build_custom_tag_dict(template), legacy_map, False)
+        self.assertEqual(classify("light blue hair"), "appearance")
+        self.assertEqual(classify("blue eyes"), "appearance")
+        self.assertEqual(classify("school uniform"), "attire")
+        self.assertEqual(classify("smile"), "expression")
+        self.assertEqual(set(legacy_map.values()) - set(template["category_order"]), set())
 
 
 class BuildCategoryLabelsTest(unittest.TestCase):
@@ -216,6 +267,14 @@ class BuildLegacyGroupMapTest(unittest.TestCase):
     def test_category_order_counts_as_available(self):
         result = build_legacy_group_map({"category_order": ["pose"], "categories": {}})
         self.assertEqual(result, {"pose_action": "pose"})
+
+    def test_face_and_hair_group_maps_to_appearance(self):
+        # 分類済みの辞書は、髪・目・顔・体を1つの「外見」にまとめている
+        result = build_legacy_group_map({"category_order": ["appearance", "attire"], "categories": {}})
+        self.assertEqual(result["face_hair"], "appearance")
+        # 髪や顔のカテゴリがある辞書では、これまでどおりそちらを使う
+        result = build_legacy_group_map({"category_order": ["appearance", "hair"], "categories": {}})
+        self.assertEqual(result["face_hair"], "hair")
 
 
 class BuildTagDictIndexTest(unittest.TestCase):

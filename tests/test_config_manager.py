@@ -38,7 +38,7 @@ class ConfigManagerTest(TempDirTestCase):
         manager.protected_tags = [" foo bar ", "", "bow"]
         self.assertEqual(manager.protected_tags, ["foo bar", "bow"])
         self.assertEqual(manager.effective_always_delete_tags(), ["solo"])
-        # 要チェックタグは、実際に自動削除されるタグだけを除く（自動削除しないタグは要チェックに残る）
+        # 要チェックタグは、実際に自動削除されるタグだけを除く（重み除去の誤削除から除外したタグは要チェックに残る）
         manager.check_before_delete_tags = ["bow", "solo", "smile"]
         self.assertEqual(manager.effective_check_tags(), ["bow", "smile"])
 

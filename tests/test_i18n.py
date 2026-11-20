@@ -206,17 +206,41 @@ class CoreMessagesTest(unittest.TestCase):
         # 利用者の JSON 辞書のカテゴリ名はデータなので、そのまま出す
         self.assertEqual(build_category_labels({"categories": {"expression": {"label": "表情"}}})["expression"], "表情")
 
-    def test_new_dictionary_template_does_not_depend_on_the_language(self):
-        # 新しい辞書のひな形に書き込むラベルは、表示言語に関係なく同じ
-        from core.tag_dictionary import build_empty_dictionary_template
+    def test_new_dictionary_template_is_written_in_the_language_it_is_created_in(self):
+        # 新しい辞書のひな形のラベルは、作るときの表示言語で書く（英語の利用者は、英語の辞書を作れる）。
+        # カテゴリ・サブカテゴリのIDと構造は、言語で変わらない。作ったあとの辞書は、言語を変えても変わらない
+        import copy
+        from core.tag_dictionary import DEFAULT_CATEGORY_TEMPLATE, build_empty_dictionary_template
 
         japanese = build_empty_dictionary_template()
+        self.assertEqual(japanese["categories"]["subject"]["label"], "人数・被写体")
         set_language("en")
         english = build_empty_dictionary_template()
-        japanese.pop("updated_at", None)
-        english.pop("updated_at", None)
-        self.assertEqual(english, japanese)
-        self.assertEqual(english["categories"]["other"]["label"], "その他")
+        self.assertEqual(english["categories"]["subject"]["label"], "People & subject")
+        self.assertEqual(english["categories"]["attire"]["label"], "Attire")
+        self.assertEqual(english["categories"]["attire"]["subcategories"]["footwear"]["label"], "Footwear")
+        self.assertEqual(english["categories"]["other"]["label"], "Other")
+        self.assertNotEqual(english["categories"]["subject"]["label"], japanese["categories"]["subject"]["label"])
+
+        def structure(dictionary):
+            return {
+                category_id: (sorted(category), list(category.get("subcategories", {})))
+                for category_id, category in dictionary["categories"].items()
+            }
+        self.assertEqual(structure(english), structure(japanese))
+        self.assertEqual(english["category_order"], japanese["category_order"])
+
+        saved = copy.deepcopy(english)
+        set_language("ja")
+        self.assertEqual(english, saved)  # 作ったあとの辞書は、表示言語を変えても書き換わらない
+        # すべてのラベルに英訳がある（日本語のまま英語の辞書に入らない）
+        set_language("en")
+        template = build_empty_dictionary_template()
+        labels = [category["label"] for category in template["categories"].values()]
+        labels += [sub["label"] for category in template["categories"].values()
+                   for sub in category.get("subcategories", {}).values()]
+        self.assertEqual([label for label in labels if any(ord(char) > 0x2FFF for char in label)], [])
+        self.assertEqual(len(DEFAULT_CATEGORY_TEMPLATE), len(template["categories"]))
 
 
 class LanguageSettingTest(unittest.TestCase):
