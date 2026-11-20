@@ -1,7 +1,7 @@
-"""設定画面の「自動削除しないタグ」と「辞書設定」タブ。
+"""設定画面の「重み除去の誤削除から除外」と「辞書設定」タブ。
 
-- 「タグ自動整列・自動削除設定」タブで自動削除しないタグを編集・保存できる（初期値あり）。
-- 問答無用の削除タグと両方に登録すると警告し、読み込み時には自動削除しないタグが優先される。
+- 「タグ自動整列・自動削除設定」タブで、重み除去の誤削除から除外するタグを編集・保存できる（初期値あり）。
+- 問答無用の削除タグと両方に登録すると警告し、読み込み時には重み除去の誤削除から除外が優先される。
 - JSON辞書の設定は「辞書設定」タブに移り、選び直すとカテゴリ順・厳密モード・ユーザーカスタム辞書も同じタブにあり、選び直すと合う（#29）。
 PySide6 がない環境では飛ばす。
 """
@@ -88,7 +88,7 @@ class SettingsViewTest(TempDirTestCase):
         self.view._check_duplicates()
         self.assertFalse(self.view.warning_frame.isHidden())
         self.assertIn("My_Tag", self.view.lbl_warning.text())
-        self.assertIn("自動削除しないタグ", self.view.lbl_warning.text())
+        self.assertIn("重み除去の誤削除から除外", self.view.lbl_warning.text())
         self.view.sort_settings_tab.protected_tag_editor.set_tags([])
         self.view._check_duplicates()
         self.assertTrue(self.view.warning_frame.isHidden())
@@ -159,7 +159,7 @@ class SettingsViewTest(TempDirTestCase):
 
 @unittest.skipUnless(HAS_QT, "PySide6 is not installed")
 class LoadingKeepsProtectedTagsTest(TempDirTestCase):
-    """読み込み時の自動整理で、自動削除しないタグは問答無用の削除タグでも消えない。"""
+    """読み込み時の自動整理で、重み除去の誤削除から除外したタグは、問答無用の削除タグにあっても消えない。"""
 
     def test_protected_tags_survive_loading_and_auto_clean(self):
         from core.config_manager import ConfigManager

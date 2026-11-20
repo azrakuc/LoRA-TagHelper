@@ -1,6 +1,6 @@
 """設定画面の「🏷️ タグ自動整列・自動削除設定」タブ（Issue #4 で settings_view から分離）。
 
-先頭固定数・個別位置指定・自動削除しないタグを編集する。
+先頭固定数・個別位置指定・重み除去の誤削除から除外するタグを編集する。
 JSON辞書・厳密モード・カテゴリ順・ユーザーカスタム辞書は「📚 辞書設定」タブ（dictionary_settings_view.py）にある（#29）。
 """
 
@@ -82,12 +82,14 @@ class TagSortSettingsWidget(QWidget):
         position_layout.addWidget(self.lbl_fixed_positions_status)
         layout.addWidget(position_box)
 
-        # 自動削除しないタグ（読み込み時の重み指定の除去と、問答無用の削除タグより優先する）
+        # 重み除去の誤削除から除外するタグ（読み込み時の重み記号の除去で、誤って消されないようにする。
+        # 問答無用の削除タグより優先する）
         self.protected_tag_editor = TagListEditor(
-            tr("自動削除しないタグ"),
-            tr("ここに登録したタグは、フォルダ読込時に自動で削除・変更しません。"
-               "問答無用の削除タグに同じタグがあっても、こちらが優先されます。"
-               "重み指定（smile:1.2 → smile）と取り違えやすい :3 や 0:00 などの Danbooru タグを登録します。"),
+            tr("重み除去の誤削除から除外"),
+            tr("フォルダ読込時に行う「重み記号の除去」（例: smile:1.2 → smile、(tag) → tag）で、"
+               "誤って削除・変更されないタグを登録します。"
+               "重み指定と見分けにくい :3 や 0:00 などの Danbooru タグが対象です。"
+               "同じタグが「問答無用の削除タグ」にもあるときは、こちらを優先して削除しません。"),
         )
         self.protected_tag_editor.setMinimumHeight(220)
         self.protected_tag_editor.tags_changed.connect(self._on_protected_tags_edited)

@@ -123,11 +123,11 @@ The seven tabs along the top are meant to be worked through from left to right.
 - **Strip weights:** on every load, emphasis syntax such as `(tag:1.2)`, `((tag))` or `tag:0.8` becomes the plain tag (in memory).
   - Only a matching pair of `( )` around the whole tag is removed (`(o)_(o)` is unchanged).
   - `:number` counts as a weight only when a tag name remains in front of it and that name is not all digits. `:3` (an emoticon) and `0:00` (a time) are unchanged.
-  - Tags in the tags never deleted automatically (`protected_tags`) are unchanged (compared after normalization).
+  - Tags in "Excluded from weight-removal errors" (`protected_tags`) are unchanged (compared after normalization).
 - **Automatic cleanup:** runs these steps in memory, then moves to tab 2. It can be undone.
   - When `ui_settings.auto_clean_on_load` in `config.json` is `true` (the default), it runs automatically on load.
   - When it is `false`, the "🚀 Run automatic cleanup and go to review" button runs it. This setting cannot be changed from the UI.
-  1. **Remove always-delete tags:** tags that **exactly** match an always-delete tag are removed. Partial matches are never removed. Tags that are also in the tags never deleted automatically are kept (`effective_always_delete_tags()`).
+  1. **Remove always-delete tags:** tags that **exactly** match an always-delete tag are removed. Partial matches are never removed. Tags that are also in "Excluded from weight-removal errors" are kept (`effective_always_delete_tags()`).
   2. **Count check tags:** the matching images are counted for each check-before-delete tag.
 - **Summary:** the screen shows the selected folder, the total number of images, and how many have a `.txt` and how many do not.
 - **Unsaved changes:** before reloading (for example with "Reload from disk"), the app asks whether to discard them.
@@ -342,7 +342,9 @@ Without a CSV, only the built-in basic tags are suggested.
 - With `auto`, the OS language is used if a translation file exists for it; otherwise English.
 - What switches: UI text (menus, tabs, buttons, messages), messages from `core/` (errors, save progress, AI tag completion explanations), built-in category names and descriptions, and Qt's standard buttons (`qtbase_<lang>.qm`).
 - What does not: tag names, category names from the user's JSON dictionary, file names and paths, logs, and the instructions sent to the AI (in English).
-- Saved data (`.txt`, JSON dictionaries, `config.json`, `history.json`) does not depend on the display language. Neither do the labels written into a new dictionary template.
+- Saved data (`.txt`, JSON dictionaries, `config.json`, `history.json`) does not depend on the display language.
+  - The only exception is the names (`label`) of the categories and subcategories written into a new dictionary template (`build_empty_dictionary_template()`). They are written in the display language at creation (the `N_()` markers in `DEFAULT_CATEGORY_TEMPLATE`), so English users can create an English dictionary.
+  - The IDs and the structure of the categories and subcategories do not depend on the language. A dictionary that has been created is not rewritten when the display language changes.
 - Text with no translation is shown in Japanese.
 
 ### 4.10 Tag translations
@@ -370,7 +372,7 @@ Tab 2's tables (check tags and unwanted-tag removal) and the dictionary editor s
 | Menu "Deduplicate tags in all images" | Exact match |
 | Dictionary and category lookup | Normalize first: unescape parentheses (`\(` → `(`) → lowercase → `_` to space → collapse all whitespace (half- and full-width spaces, tabs, newlines and so on) into one space and trim |
 | AI and Danbooru dictionary lookup | The same normalization, compared in Danbooru form (spaces turned into `_`) |
-| Weight stripping | Remove a matching pair of `( )` around the whole tag and a trailing `:number`. When nothing or only digits come before `:number` (`:3`, `0:00`), it is not a weight. Tags never deleted automatically are compared after normalization and left unchanged |
+| Weight stripping | Remove a matching pair of `( )` around the whole tag and a trailing `:number`. When nothing or only digits come before `:number` (`:3`, `0:00`), it is not a weight. Tags in "Excluded from weight-removal errors" are compared after normalization and left unchanged |
 | List order | Case-insensitive. Among tags that differ only in case, the all-lowercase one comes first, so the order is the same on every run |
 
 > Adding, removing and replacing tags is implemented in `core/tag_edit_service.py`; the comparison is chosen with the `match` argument (`exact` / `normalized` / a function).
@@ -406,7 +408,7 @@ At startup the file is merged over the defaults. `ui_settings` is merged one lev
 |---|---|---|---|
 | `always_delete_tags` | array | `bow`, `bowtie`, `dress`, and 42 more (full list: `DEFAULT_CONFIG` in `core/config_manager.py`) | Always-delete tags |
 | `check_before_delete_tags` | array | `apron`, `bikini`, `buruma`, and 73 more (same place) | Check-before-delete tags |
-| `protected_tags` | array | `:3`, `0:00`, `7:08`, `7:24`, `(o)_(o)`, `(+)_(+)` | Tags never deleted automatically. They win over weight stripping on load and over the always-delete tags (compared after normalization). The settings screen warns when a tag is in both lists |
+| `protected_tags` | array | `:3`, `0:00`, `7:08`, `7:24`, `(o)_(o)`, `(+)_(+)` | Tags excluded from weight-removal errors: tags that must not be removed or changed by mistake when weight syntax is stripped on load. If the same tag is also in the always-delete tags, this list wins (compared after normalization). The settings screen warns when a tag is in both lists |
 | `recent_folders` | array | `[]` | Recently opened folders |
 | `ui_settings.thumbnail_size` | number | `160` | Not used at present |
 | `ui_settings.theme` | string | `dark` | Not used at present (the theme is always dark) |
@@ -431,21 +433,30 @@ At startup the file is merged over the defaults. `ui_settings` is merged one lev
 {
   "version": 1,
   "updated_at": "2026-10-28T00:00:00Z",
-  "category_order": ["body_count", "hair", "face", "...", "other"],
+  "category_order": ["subject", "appearance", "attire", "...", "other"],
   "categories": {
-    "hair": { "label": "髪", "tags": ["long hair", "short hair"] },
+    "appearance": {
+      "label": "外見(髪・目・顔・体)",
+      "tags": ["long hair", "short hair", "blue eyes"],
+      "subcategories": {
+        "hair": { "label": "髪", "tags": ["long hair", "short hair"] },
+        "eyes": { "label": "目", "tags": ["blue eyes"] }
+      }
+    },
     "other": { "label": "その他", "tags": [], "position": "keep" }
   },
   "aliases": { "long_hair": "long hair" },
-  "rules": { "legacy_group_map": { "clothing": "tops" } }
+  "rules": { "legacy_group_map": { "clothing": "attire" } }
 }
 ```
 
 - `category_order`: the order of the categories. This is the sort order.
 - `categories.<id>.tags`: the tags in the category. The array order is the order inside the group.
-  - Subcategories are expressed by listing the tags in this array in subcategory order.
+  - Subcategories are expressed by listing the tags in this array in subcategory order. `subcategories.<id>` also holds each subcategory's own `label` and `tags` (used by the dictionary editor and the merge).
 - `aliases`: maps an alias to its canonical tag. An alias is put in its canonical tag's category.
 - `rules.legacy_group_map`: maps the built-in groups to categories in the dictionary.
+  - A group that is not written there is chosen automatically from the categories in the dictionary (for example the built-in "face & hair" group, `face_hair`, looks for `hair`, `face`, `eyes`, `body_parts` in that order, and then `appearance`).
+- **The template for a new dictionary:** "Create new dictionary..." creates 8 categories without tags (`subject`, `appearance`, `attire`, `expression`, `action`, `sexual_attire`, `scene`, `other`) and the frame of their subcategories. The structure follows the categorized dictionary (`output/tag_dictionary_refined.json`). `other` gets `position: keep`. The "manual" subcategory (`manual`) is created when the dictionary editor moves a tag.
 
 **Loading:** the loaded dictionary is cached. It is read again when the file's path, modification time or size changes.
 
@@ -589,11 +600,11 @@ ui/                      PySide6 screens
     ai_assist_view.py          AI tag completion (requests, adding and removing tags, session state)
     ai_assist_panels.py        AI tag completion panels (image list, chat, candidates and tags)
     settings_view.py           Tab 7 (settings) as a whole
-    sort_settings_view.py      Tab 7 "Tag sorting & auto-delete" (including the tags never deleted automatically)
+    sort_settings_view.py      Tab 7 "Tag sorting & auto-delete" (including the exclusions from weight-removal errors)
     dictionary_settings_view.py Tab 7 "Dictionaries" (the autocomplete dictionary; choosing, creating and merging the JSON dictionary; strict mode, category order, user custom dictionary)
     ai_assist_settings.py      Tab 7 "AI tag completion"
     translation_settings.py    Tab 7 "Tag translations" (automatic translation settings and usage)
-  widgets/               Thumbnail grid, dictionary editor, candidate panel, autocomplete fields, tag list editor (tag_list_editor.py), version, copyright and license (about_dialog.py), translation cells and running automatic translation (translation_ui.py)
+  widgets/               Thumbnail grid, dictionary editor, candidate panel, autocomplete fields, tag list editor (tag_list_editor.py), shared category-order list handling (category_order_list.py, used by tab 3 and the dictionary settings), version, copyright and license (about_dialog.py), translation cells and running automatic translation (translation_ui.py)
   workers.py             Shared background-task helpers (FunctionWorker / start_worker / finished_thread_is_current)
   thumbnails.py          Thumbnail loading (scaled while decoding with QImageReader) and shared caches
   style.py               Theme and label styles (check box marks are the SVGs in icons/)

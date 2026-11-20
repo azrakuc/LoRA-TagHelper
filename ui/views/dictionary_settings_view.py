@@ -15,7 +15,7 @@ from typing import Dict, List
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QFileDialog, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QMessageBox, QPushButton, QSplitter, QVBoxLayout, QWidget,
+    QMessageBox, QPushButton, QSplitter, QVBoxLayout, QWidget,
 )
 
 from core.config_manager import ConfigManager
@@ -25,8 +25,9 @@ from core.dictionary_io import (
 )
 from core.dictionary_merger import collect_tag_locations
 from core.i18n import tr
-from core.tag_dictionary import build_group_order, load_tag_dictionary
+from core.tag_dictionary import build_category_labels, build_group_order, load_tag_dictionary
 from ui.style import LABEL_HINT, STATUS_ERROR, STATUS_INFO, STATUS_OK, STATUS_WARNING, set_label_role, set_label_status
+from ui.widgets.category_order_list import category_order, fill_category_order, move_category
 from ui.widgets.dictionary_merge_dialog import DictionaryMergeDialog
 from ui.widgets.tag_list_editor import TagListEditor
 
@@ -378,14 +379,23 @@ class DictionarySettingsWidget(QWidget):
         return True
 
     # ---------------------------------------------------------------- 厳密モード・カテゴリ順・ユーザーカスタム辞書
+    def _category_labels(self) -> Dict[str, str]:
+        """今選んでいる JSON辞書のカテゴリ名（辞書がないときは組み込みの名前）。
+
+        保存する前に選び直した辞書の名前も出す。タブ3と同じ名前で表示するため、辞書の label を使う。
+        """
+        path = self.dictionary_path()
+        dictionary = None
+        if path and Path(path).is_file():
+            try:
+                dictionary = load_tag_dictionary(path)
+            except (OSError, ValueError):
+                dictionary = None  # 読めない辞書は、状態の欄でエラーを出す。ここは組み込みの名前で表示する
+        return build_category_labels(dictionary)
+
     def _populate_group_order(self, group_order: List[str]):
-        group_names = {gid: tr(name) for gid, name, _ in DEFAULT_TAG_GROUPS}
-        self.list_group_order.clear()
-        for gid in group_order:
-            name = group_names.get(gid, gid)
-            item = QListWidgetItem(f"{name} ({gid})")
-            item.setData(Qt.UserRole, gid)
-            self.list_group_order.addItem(item)
+        """カテゴリ順を、タブ3と同じ「番号. カテゴリ名」（ツールチップにID）で表示する。"""
+        fill_category_order(self.list_group_order, group_order, self._category_labels())
 
     def _update_dictionary_state(self, path: str) -> None:
         """JSON辞書があるときは、ユーザーカスタム辞書を無効にし、厳密モードを有効にする。"""
@@ -426,25 +436,11 @@ class DictionarySettingsWidget(QWidget):
             self.changed.emit()
 
     def _move_group_up(self):
-        row = self.list_group_order.currentRow()
-        current_item = self.list_group_order.item(row) if row >= 0 else None
-        if row > 0 and current_item and current_item.data(Qt.UserRole) != "other":
-            item = self.list_group_order.takeItem(row)
-            self.list_group_order.insertItem(row - 1, item)
-            self.list_group_order.setCurrentRow(row - 1)
+        if move_category(self.list_group_order, -1):
             self.changed.emit()
 
     def _move_group_down(self):
-        row = self.list_group_order.currentRow()
-        current_item = self.list_group_order.item(row) if row >= 0 else None
-        if (
-            0 <= row < self.list_group_order.count() - 2
-            and current_item
-            and current_item.data(Qt.UserRole) != "other"
-        ):
-            item = self.list_group_order.takeItem(row)
-            self.list_group_order.insertItem(row + 1, item)
-            self.list_group_order.setCurrentRow(row + 1)
+        if move_category(self.list_group_order, 1):
             self.changed.emit()
 
     def _reset_categories(self):
@@ -468,10 +464,7 @@ class DictionarySettingsWidget(QWidget):
         self.changed.emit()
 
     def get_group_order(self) -> List[str]:
-        return [
-            self.list_group_order.item(i).data(Qt.UserRole)
-            for i in range(self.list_group_order.count())
-        ]
+        return category_order(self.list_group_order)
 
     # ---------------------------------------------------------------- オートコンプリート辞書
     def _browse_autocomplete_csv(self):

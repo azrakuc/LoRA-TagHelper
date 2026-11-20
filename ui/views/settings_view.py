@@ -198,7 +198,7 @@ class SettingsView(QWidget):
         """同じタグを複数のリストに登録したときに警告する（どちらが優先されるかも示す）。
 
         - 問答無用の削除タグと削除前要チェックタグ（要件5）: 問答無用の削除タグが優先され、自動削除される
-        - 問答無用の削除タグと自動削除しないタグ: 自動削除しないタグが優先され、削除されない（正規化して比べる）
+        - 問答無用の削除タグと重み除去の誤削除から除外: 重み除去の誤削除から除外が優先され、削除されない（正規化して比べる）
         """
         always_tags = self.editor_always.get_tags()
         check_set = set(self.editor_check.get_tags())
@@ -213,7 +213,7 @@ class SettingsView(QWidget):
             )
         if always_and_protected:
             messages.append(
-                tr("⚠️ 【警告】以下のタグが『問答無用の削除タグ』と『自動削除しないタグ』の両方に登録されています:\n「{duplicates}」\n※ 『自動削除しないタグ』が優先され、削除されません。", duplicates=', '.join(always_and_protected))
+                tr("⚠️ 【警告】以下のタグが『問答無用の削除タグ』と『重み除去の誤削除から除外』の両方に登録されています:\n「{duplicates}」\n※ 『重み除去の誤削除から除外』が優先され、削除されません。", duplicates=', '.join(always_and_protected))
             )
         if messages:
             self.lbl_warning.setText("\n\n".join(messages))

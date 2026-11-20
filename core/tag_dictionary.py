@@ -11,29 +11,54 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from .default_tag_dict import DEFAULT_TAG_GROUPS
-from core.i18n import tr
+from core.i18n import N_, tr
 
 # 辞書エディタでタグを別のカテゴリへ移したときに入れるサブカテゴリ（表示名「手動追加」）。
 # カテゴリではなく、移した先のカテゴリの中の、まだ振り分けていないタグの置き場所。
 MANUAL_SUBCATEGORY_ID = "manual"
 
+# 新しい辞書のひな形: (カテゴリID, ラベル, [(サブカテゴリID, ラベル), ...])。
+# 構造は、すでにある分類済みの辞書（output/tag_dictionary_refined.json）の 8 カテゴリに合わせた。
+# 並べ替えに使うのはカテゴリ直下の tags で、サブカテゴリは辞書の編集とマージで使う。
+# ラベルは N_() で印を付け、辞書を作るときの表示言語で書き込む（作ったあとは、表示言語を変えても変わらない）。
 DEFAULT_CATEGORY_TEMPLATE = [
-    "body_count",
-    "hair",
-    "face",
-    "eyes",
-    "body_parts",
-    "headwear",
-    "tops",
-    "bottoms",
-    "onepiece",
-    "legwear",
-    "footwear",
-    "accessories",
-    "pose",
-    "nsfw",
-    "other",
+    ("subject", N_("人数・被写体"), [
+        ("subject", N_("人数・被写体")),
+    ]),
+    ("appearance", N_("外見(髪・目・顔・体)"), [
+        ("hair", N_("髪")),
+        ("eyes", N_("目")),
+        ("face", N_("顔パーツ")),
+        ("body_parts", N_("体のパーツ")),
+    ]),
+    ("attire", N_("衣装"), [
+        ("outfit", N_("服(ワンピ・制服)")),
+        ("headwear", N_("頭部装飾")),
+        ("neckwear", N_("首まわり")),
+        ("tops", N_("トップス")),
+        ("bottoms", N_("ボトムス")),
+        ("legwear", N_("レッグウェア")),
+        ("footwear", N_("履物")),
+        ("handwear", N_("手の装飾")),
+        ("attire", N_("装飾品・その他衣装")),
+    ]),
+    ("expression", N_("表情"), [
+        ("expression", N_("表情")),
+    ]),
+    ("action", N_("ポーズ・持ち物"), [
+        ("pose", N_("ポーズ・視線")),
+        ("object", N_("持ち物・小物")),
+    ]),
+    ("sexual_attire", N_("NSFW"), []),
+    ("scene", N_("構図・背景"), [
+        ("composition", N_("構図")),
+        ("background", N_("背景")),
+    ]),
+    ("other", N_("その他"), []),
 ]
+
+# ひな形のカテゴリIDを、並べ替えの順に並べたもの
+DEFAULT_CATEGORY_IDS = [category_id for category_id, _label, _subcategories in DEFAULT_CATEGORY_TEMPLATE]
 
 
 _ESCAPED_PAREN = re.compile(r"\\([()])")
@@ -82,23 +107,23 @@ def load_tag_dictionary(path: str | Path) -> Dict[str, Any]:
 
 
 def build_empty_dictionary_template() -> Dict[str, Any]:
+    """タグが空で、8 カテゴリ（とそのサブカテゴリ）の枠だけがある辞書を作る。ラベルは今の表示言語で書く。"""
     categories: Dict[str, Dict[str, Any]] = {}
-    for category_id in DEFAULT_CATEGORY_TEMPLATE:
-        label = "NSFW" if category_id == "nsfw" else category_id.replace("_", " ")
-        categories[category_id] = {
-            "label": label,
-            "tags": [],
-        }
-    categories["other"] = {
-        "label": "その他",
-        "tags": [],
-        "position": "keep",
-    }
+    for category_id, label, subcategories in DEFAULT_CATEGORY_TEMPLATE:
+        category: Dict[str, Any] = {"label": tr(label), "tags": []}
+        if subcategories:
+            category["subcategories"] = {
+                subcategory_id: {"label": tr(subcategory_label), "tags": []}
+                for subcategory_id, subcategory_label in subcategories
+            }
+        if category_id == "other":
+            category["position"] = "keep"  # その他は、いつも末尾
+        categories[category_id] = category
 
     return {
         "version": 1,
         "updated_at": "2026-10-28T00:00:00Z",
-        "category_order": list(DEFAULT_CATEGORY_TEMPLATE),
+        "category_order": list(DEFAULT_CATEGORY_IDS),
         "categories": categories,
         "aliases": {},
         "rules": {
@@ -143,7 +168,7 @@ def build_legacy_group_map(dictionary: Dict[str, Any]) -> Dict[str, str]:
             result[legacy_group] = target
 
     candidates = {
-        "face_hair": ("hair", "face", "eyes", "body_parts"),
+        "face_hair": ("hair", "face", "eyes", "body_parts", "appearance"),
         "clothing": ("attire", "outfit", "clothing"),
         "pose_action": ("pose", "action", "pose_action"),
         "expression": ("expression", "face"),
@@ -253,6 +278,9 @@ def build_tag_dict_index(dictionary):
     return result
 
 __all__ = [
+    "DEFAULT_CATEGORY_IDS",
+    "DEFAULT_CATEGORY_TEMPLATE",
+    "MANUAL_SUBCATEGORY_ID",
     "normalize_tag",
     "tag_sort_key",
     "load_tag_dictionary",
