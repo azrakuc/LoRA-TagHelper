@@ -46,6 +46,25 @@ class ConfigManagerTest(TempDirTestCase):
         self.write_config({"always_delete_tags": ["a"]})
         self.assertEqual(ConfigManager(self.config_path()).protected_tags, DEFAULT_CONFIG["protected_tags"])
 
+    def test_strip_weights_on_load_is_on_by_default_and_can_be_turned_off(self):
+        manager = ConfigManager(self.config_path())
+        self.assertTrue(manager.strip_weights_on_load)
+        self.assertIs(DEFAULT_CONFIG["ui_settings"]["strip_weights_on_load"], True)
+        manager.strip_weights_on_load = False
+        manager.save()
+        self.assertIs(self.read_config()["ui_settings"]["strip_weights_on_load"], False)
+        self.assertFalse(ConfigManager(self.config_path()).strip_weights_on_load)
+        # ほかの ui_settings の値は変えない
+        self.assertEqual(self.read_config()["ui_settings"]["dataset_scan_depth"], 0)
+
+    def test_existing_config_without_strip_weights_setting_keeps_it_on(self):
+        # 以前の config.json（この設定がない）でも、これまでどおり重み記号を除去する
+        self.write_config({"ui_settings": {"theme": "light"}})
+        manager = ConfigManager(self.config_path())
+        self.assertTrue(manager.strip_weights_on_load)
+        self.write_config({"ui_settings": None})
+        self.assertTrue(ConfigManager(self.config_path()).strip_weights_on_load)
+
     def test_existing_file_is_merged_with_defaults(self):
         self.write_config({"fixed_tag_count": 3, "ui_settings": {"theme": "light"}, "extra": 1})
         manager = ConfigManager(self.config_path())

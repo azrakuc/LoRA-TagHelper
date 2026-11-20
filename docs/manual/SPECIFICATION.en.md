@@ -120,7 +120,7 @@ The seven tabs along the top are meant to be worked through from left to right.
   1. All existing `.txt` files are backed up first.
   2. Then an empty `.txt` is created for each such image. Files are created exclusively, so an existing file is never overwritten.
   - You can use these empty files as targets in tab 4.
-- **Strip weights:** on every load, emphasis syntax such as `(tag:1.2)`, `((tag))` or `tag:0.8` becomes the plain tag (in memory).
+- **Strip weights:** when `ui_settings.strip_weights_on_load` in `config.json` is `true` (the default), every load turns emphasis syntax such as `(tag:1.2)`, `((tag))` or `tag:0.8` into the plain tag (in memory). When it is `false`, nothing is stripped and tags with weight syntax are kept as they are (change it with "Weight removal" in the "Tag sorting & auto-delete" settings tab; it takes effect from the next folder you load).
   - Only a matching pair of `( )` around the whole tag is removed (`(o)_(o)` is unchanged).
   - `:number` counts as a weight only when a tag name remains in front of it and that name is not all digits. `:3` (an emoticon) and `0:00` (a time) are unchanged.
   - Tags in "Excluded from weight-removal errors" (`protected_tags`) are unchanged (compared after normalization).
@@ -413,6 +413,7 @@ At startup the file is merged over the defaults. `ui_settings` is merged one lev
 | `ui_settings.thumbnail_size` | number | `160` | Not used at present |
 | `ui_settings.theme` | string | `dark` | Not used at present (the theme is always dark) |
 | `ui_settings.auto_clean_on_load` | boolean | `true` | Whether to clean up on load (not editable from the UI) |
+| `ui_settings.strip_weights_on_load` | boolean | `true` | Whether to strip weight syntax on load (change it with "Weight removal" in the settings). A `config.json` without this setting, or with a broken `ui_settings`, is treated as on |
 | `ui_settings.external_editor_path` | string | `""` | External editor executable |
 | `ui_settings.language` | string | `"auto"` | Display language (`auto` = match the OS, `ja`, `en`). Takes effect at the next start |
 | `fixed_tag_count` | number | `1` | Number of fixed leading tags |
@@ -600,7 +601,7 @@ ui/                      PySide6 screens
     ai_assist_view.py          AI tag completion (requests, adding and removing tags, session state)
     ai_assist_panels.py        AI tag completion panels (image list, chat, candidates and tags)
     settings_view.py           Tab 7 (settings) as a whole
-    sort_settings_view.py      Tab 7 "Tag sorting & auto-delete" (including the exclusions from weight-removal errors)
+    sort_settings_view.py      Tab 7 "Tag sorting & auto-delete" (including the weight removal switch and the exclusions from weight-removal errors)
     dictionary_settings_view.py Tab 7 "Dictionaries" (the autocomplete dictionary; choosing, creating and merging the JSON dictionary; strict mode, category order, user custom dictionary)
     ai_assist_settings.py      Tab 7 "AI tag completion"
     translation_settings.py    Tab 7 "Tag translations" (automatic translation settings and usage)

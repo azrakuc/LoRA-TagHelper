@@ -1,6 +1,6 @@
 """設定画面の「🏷️ タグ自動整列・自動削除設定」タブ（Issue #4 で settings_view から分離）。
 
-先頭固定数・個別位置指定・重み除去の誤削除から除外するタグを編集する。
+先頭固定数・個別位置指定・重み記号の除去のオン／オフ・重み除去の誤削除から除外するタグを編集する。
 JSON辞書・厳密モード・カテゴリ順・ユーザーカスタム辞書は「📚 辞書設定」タブ（dictionary_settings_view.py）にある（#29）。
 """
 
@@ -8,7 +8,8 @@ from typing import Dict, List
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
-    QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget,
+    QCheckBox, QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout,
+    QWidget,
 )
 
 from core.config_manager import ConfigManager
@@ -82,6 +83,23 @@ class TagSortSettingsWidget(QWidget):
         position_layout.addWidget(self.lbl_fixed_positions_status)
         layout.addWidget(position_box)
 
+        # 読み込み時の重み記号の除去のオン／オフ（初期値はオン）
+        weight_box = QGroupBox(tr("重み記号の除去"))
+        weight_layout = QVBoxLayout(weight_box)
+        self.chk_strip_weights = QCheckBox(tr("読み込み時にタグの重み記号を自動で除去する"))
+        self.chk_strip_weights.setChecked(self.config_mgr.strip_weights_on_load)
+        self.chk_strip_weights.toggled.connect(self._on_strip_weights_toggled)
+        weight_layout.addWidget(self.chk_strip_weights)
+        weight_help = QLabel(
+            tr("オンにすると、フォルダ読込時に (tag:1.2) や smile:1.2 のような重み記号を外して、普通のタグに直します"
+               "（例: smile:1.2 → smile）。オフにすると、重み記号付きのタグはそのまま残ります。"
+               "次に読み込むフォルダから反映されます。")
+        )
+        weight_help.setWordWrap(True)
+        set_label_role(weight_help, LABEL_HINT)
+        weight_layout.addWidget(weight_help)
+        layout.addWidget(weight_box)
+
         # 重み除去の誤削除から除外するタグ（読み込み時の重み記号の除去で、誤って消されないようにする。
         # 問答無用の削除タグより優先する）
         self.protected_tag_editor = TagListEditor(
@@ -112,6 +130,9 @@ class TagSortSettingsWidget(QWidget):
         )
         self.validate_fixed_positions()
         self.protected_tag_editor.set_tags(self.config_mgr.protected_tags)
+        self.chk_strip_weights.blockSignals(True)
+        self.chk_strip_weights.setChecked(self.config_mgr.strip_weights_on_load)
+        self.chk_strip_weights.blockSignals(False)
 
     def validate_fixed_positions(self) -> bool:
         try:
@@ -135,6 +156,12 @@ class TagSortSettingsWidget(QWidget):
 
     def _on_protected_tags_edited(self):
         self.changed.emit()
+
+    def _on_strip_weights_toggled(self, _checked: bool):
+        self.changed.emit()
+
+    def strip_weights_enabled(self) -> bool:
+        return self.chk_strip_weights.isChecked()
 
     def get_protected_tags(self) -> List[str]:
         return self.protected_tag_editor.get_tags()

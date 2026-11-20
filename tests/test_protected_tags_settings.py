@@ -158,6 +158,65 @@ class SettingsViewTest(TempDirTestCase):
 
 
 @unittest.skipUnless(HAS_QT, "PySide6 is not installed")
+class StripWeightsSettingTest(TempDirTestCase):
+    """読み込み時の重み記号の除去を、設定でオン／オフできる（初期値はオン）。"""
+
+    def setUp(self):
+        super().setUp()
+        from core.config_manager import ConfigManager
+        self.config = ConfigManager(self.tmp / "config.json")
+        for name in ("information", "warning", "critical"):
+            patcher = mock.patch.object(QMessageBox, name)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def settings_view(self):
+        from ui.views.settings_view import SettingsView
+        view = SettingsView(self.config)
+        self.addCleanup(setattr, self, "view", None)
+        self.view = view
+        return view
+
+    def test_checkbox_is_on_by_default_and_saved(self):
+        view = self.settings_view()
+        box = view.sort_settings_tab.chk_strip_weights
+        self.assertTrue(box.isChecked())
+        self.assertIs(view.sort_settings_tab.strip_weights_enabled(), True)
+        changed = []
+        view.sort_settings_tab.changed.connect(lambda: changed.append(True))
+        box.setChecked(False)
+        self.assertEqual(changed, [True])  # 変えたことを画面に知らせる
+        view.save_to_config()
+        self.assertFalse(self.config.strip_weights_on_load)
+        saved = json.loads((self.tmp / "config.json").read_text(encoding="utf-8"))
+        self.assertIs(saved["ui_settings"]["strip_weights_on_load"], False)
+        # 保存した設定が、次に画面を開いたときに出る
+        from core.config_manager import ConfigManager
+        self.config = ConfigManager(self.tmp / "config.json")
+        reopened = self.settings_view()
+        self.assertFalse(reopened.sort_settings_tab.chk_strip_weights.isChecked())
+        reopened.sort_settings_tab.chk_strip_weights.setChecked(True)
+        reopened.save_to_config()
+        self.assertTrue(self.config.strip_weights_on_load)
+
+    def test_loading_a_folder_strips_weights_only_when_the_setting_is_on(self):
+        from ui.main_window import MainWindow
+        folder = self.make_dataset_folder({"1.png": "(smile:1.2), :3, a:0.8"})
+        for enabled, expected in ((True, ["smile", ":3", "a"]), (False, ["(smile:1.2)", ":3", "a:0.8"])):
+            with self.subTest(strip_weights_on_load=enabled):
+                self.config.strip_weights_on_load = enabled
+                with mock.patch("core.history_manager.DEFAULT_HISTORY_FILE", self.tmp / "history.json"):
+                    window = MainWindow(self.config)
+                self.addCleanup(window.deleteLater)
+                window.dataset.load(str(folder))
+                window._on_folder_loaded(str(folder))
+                self.assertEqual(window.dataset.items[0].current_tags, expected)
+                self.assertEqual(window.dataset.items[0].original_tags, ["(smile:1.2)", ":3", "a:0.8"])
+                self.assertEqual(window.dataset.total_modified, 1 if enabled else 0)  # オフなら、読み込んだだけでは変更扱いにならない
+                window = None
+
+
+@unittest.skipUnless(HAS_QT, "PySide6 is not installed")
 class LoadingKeepsProtectedTagsTest(TempDirTestCase):
     """読み込み時の自動整理で、重み除去の誤削除から除外したタグは、問答無用の削除タグにあっても消えない。"""
 
