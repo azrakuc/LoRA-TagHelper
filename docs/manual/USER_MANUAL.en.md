@@ -528,7 +528,7 @@ This tab sets the CSV used for tag input suggestions, and the JSON dictionary us
 
 **JSON dictionary in use**
 
-- The recommended file is `output/tag_dictionary_refined.json`. It is based on Danbooru Wiki categories and covers about 2,900 common tags with refined subcategories (clothes, head, outerwear, underwear, shoes and so on).
+- The recommended file is `output/tag_dictionary_refined.json`. It is based on Danbooru Wiki categories and holds the registered tags with refined subcategories (clothes, head, outerwear, underwear, shoes and so on).
 - "Select JSON...": choose a dictionary file. When it loads, the number of categories and tags is shown in green.
 - "Create new dictionary...": creates an empty dictionary template.
 - "Merge updates from another JSON...": brings the contents of another dictionary into the current one.
