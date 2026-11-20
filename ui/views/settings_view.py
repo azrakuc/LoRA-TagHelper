@@ -251,6 +251,7 @@ class SettingsView(QWidget):
         self.config_mgr.always_delete_tags = self.editor_always.get_tags()
         self.config_mgr.check_before_delete_tags = self.editor_check.get_tags()
         self.config_mgr.protected_tags = self.sort_settings_tab.get_protected_tags()
+        self.config_mgr.strip_weights_on_load = self.sort_settings_tab.strip_weights_enabled()
         self.config_mgr.fixed_tag_count = self.sort_settings_tab.spin_default_fixed.value()
         self.config_mgr.fixed_tag_positions = self.sort_settings_tab.get_fixed_tag_positions()
         self.config_mgr.tag_dictionary_path = selected_dictionary_path

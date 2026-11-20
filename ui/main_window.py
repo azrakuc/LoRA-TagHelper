@@ -262,7 +262,8 @@ class MainWindow(QMainWindow):
         self.undo_stack.clear()
         self.cleaner.tag_summaries.clear()
         self.cleaner.always_removed_count = 0
-        self.cleaner.strip_weighted_tags(self.config_mgr.protected_tags)
+        if self.config_mgr.strip_weights_on_load:  # 設定の「重み記号の除去」。オフなら、重み記号付きのタグはそのまま残す
+            self.cleaner.strip_weighted_tags(self.config_mgr.protected_tags)
         self.history_mgr.register_project(folder_path)
         self.events.notify(Change.LOADED, clear_copy=True)
         if self.dataset_view.last_empty_txt_backup_path:

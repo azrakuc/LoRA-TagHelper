@@ -150,6 +150,7 @@ Hidden folders (names starting with `.`, or with the hidden attribute) and folde
 ### What happens automatically on load
 
 1. **Weight removal:** training weight syntax such as `(tag:1.2)` or `((tag))` is turned back into plain tags.
+   - It is on by default. You can turn it off with "Weight removal" in "Tag sorting & auto-delete" ([11.2](#112-️-tag-sorting--auto-delete-タグ自動整列自動削除設定)). When it is off, tags with weight syntax are kept as they are.
    - Danbooru tags that look like weight syntax, such as `:3` (an emoticon), `0:00` (a time) or `(o)_(o)`, are left as they are.
    - Tags in "Excluded from weight-removal errors" ([11.2](#112-️-tag-sorting--auto-delete-タグ自動整列自動削除設定)) are not changed either.
 2. **Empty `.txt` creation:** an empty `.txt` is created for each image that has none.
@@ -492,7 +493,7 @@ Tags listed in tab 2, so you can look at the images before deciding whether to r
 
 ### 11.2 🏷️ Tag sorting & auto-delete (タグ自動整列・自動削除設定)
 
-Controls how tab 3 places tags (the number of fixed leading tags and the tags at fixed positions), and which tags are excluded from weight-removal errors on load (tags that must not be removed or changed by mistake when weight syntax is stripped). The JSON dictionary, strict mode, category order and user custom dictionary are set in "📚 Dictionaries" ([11.3](#113--dictionaries-and-external-editor-辞書設定外部編集エディタ)).
+Controls how tab 3 places tags (the number of fixed leading tags and the tags at fixed positions), and the weight removal on load (whether it is on, and which tags it must not remove or change by mistake). The JSON dictionary, strict mode, category order and user custom dictionary are set in "📚 Dictionaries" ([11.3](#113--dictionaries-and-external-editor-辞書設定外部編集エディタ)).
 
 **Basic sort settings**
 - **Default number of fixed leading tags:** the starting value of "fixed leading tags" in tab 3 (initially `1`).
@@ -507,6 +508,13 @@ Puts specific tags at a fixed position (counted from 1), regardless of the categ
 my_character_trigger = 1
 swimsuit = 5
 ```
+
+**Weight removal**
+
+- "Remove tag weight syntax automatically when loading": when on (the default), loading a folder removes weight syntax such as `(tag:1.2)` or `smile:1.2` and turns the tag back into a plain tag (`smile:1.2` → `smile`).
+- When off, tags with weight syntax are kept as they are. Turn it off when you use the tags in the form of an image-generation prompt.
+- A changed setting takes effect from the next folder you load, after "💾 Save settings". The tags of a dataset that is already loaded do not change.
+- While it is off, the "Excluded from weight-removal errors" list below only matters for its priority over the always-delete tags.
 
 **Excluded from weight-removal errors**
 

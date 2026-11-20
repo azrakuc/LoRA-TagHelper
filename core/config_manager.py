@@ -157,6 +157,8 @@ DEFAULT_CONFIG = {
         "thumbnail_size": 160,
         "theme": "dark",
         "auto_clean_on_load": True,
+        # 読み込み時に、タグの重み記号（(tag:1.2)、smile:1.2 など）を取り除くか。設定画面で変えられる
+        "strip_weights_on_load": True,
         # データセットを読み込む階層。0 はフォルダ直下だけ、最大 5（Issue #26）
         "dataset_scan_depth": 0,
         "external_editor_path": "",
@@ -306,6 +308,18 @@ class ConfigManager:
     @property
     def ui_settings(self) -> Dict[str, Any]:
         return self.config.get("ui_settings", {})
+
+    @property
+    def strip_weights_on_load(self) -> bool:
+        """読み込み時にタグの重み記号を取り除くか（初期値はオン。値がなければオンとみなす）。"""
+        settings = self.ui_settings
+        return bool(settings.get("strip_weights_on_load", True)) if isinstance(settings, dict) else True
+
+    @strip_weights_on_load.setter
+    def strip_weights_on_load(self, enabled: bool) -> None:
+        settings = dict(self.ui_settings) if isinstance(self.ui_settings, dict) else {}
+        settings["strip_weights_on_load"] = bool(enabled)
+        self.config["ui_settings"] = settings
 
     @property
     def dataset_scan_depth(self) -> int:
