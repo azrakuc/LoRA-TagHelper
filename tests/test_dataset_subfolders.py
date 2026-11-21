@@ -14,7 +14,7 @@ from unittest import mock
 from tests.helpers import DUMMY_IMAGE_BYTES, TempDirTestCase
 from core.backup_manager import BACKUP_DIR_NAME, BACKUP_INFO_NAME, BackupManager, read_backup_depth
 from core.config_manager import ConfigManager
-from core.dataset import MAX_SCAN_DEPTH, DatasetModel, clamp_scan_depth, list_image_files
+from core.dataset import MAX_SCAN_DEPTH, DatasetModel, _is_folder_link, clamp_scan_depth, list_image_files
 
 try:
     import PySide6  # noqa: F401
@@ -86,6 +86,22 @@ class ListImageFilesDepthTest(SubfolderTestCase):
         except (OSError, subprocess.CalledProcessError) as error:
             self.skipTest(f"リンクを作れません: {error}")
         self.assertNotIn("link/1.png", self.names(self.root, 2))
+
+    def test_folder_link_check_works_without_the_windows_constant(self):
+        # #34: stat.IO_REPARSE_TAG_MOUNT_POINT は Windows の Python にしかない。ない環境でも落ちず、
+        # 普通のフォルダは False、シンボリックリンクは True を返す
+        import core.dataset as dataset_module
+
+        plain = self.make_tree({"1.png": None}, name="plain")
+        with mock.patch.object(dataset_module, "_MOUNT_POINT_TAG", None):
+            self.assertFalse(_is_folder_link(plain))
+            if sys.platform != "win32":
+                link = self.root / "symlink"
+                try:
+                    os.symlink(plain, link, target_is_directory=True)
+                except OSError as error:
+                    self.skipTest(f"リンクを作れません: {error}")
+                self.assertTrue(_is_folder_link(link))
 
     def test_unreadable_subfolder_is_skipped_but_unreadable_root_raises(self):
         original = type(self.root).iterdir

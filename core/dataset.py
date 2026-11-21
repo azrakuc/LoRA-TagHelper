@@ -50,6 +50,10 @@ def is_hidden_folder(path: Path) -> bool:
     return bool(attributes & stat.FILE_ATTRIBUTE_HIDDEN)
 
 
+# Windows の Python にしかない定数。Linux・macOS にはジャンクションがないので、なければ比べない（#34）
+_MOUNT_POINT_TAG = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", None)
+
+
 def _is_folder_link(path: Path) -> bool:
     """シンボリックリンク・ジャンクション。たどるとループや、データセットの外に出るおそれがある。
 
@@ -62,7 +66,7 @@ def _is_folder_link(path: Path) -> bool:
         return True
     if stat.S_ISLNK(info.st_mode):
         return True
-    return getattr(info, "st_reparse_tag", 0) == stat.IO_REPARSE_TAG_MOUNT_POINT
+    return _MOUNT_POINT_TAG is not None and getattr(info, "st_reparse_tag", 0) == _MOUNT_POINT_TAG
 
 
 def list_image_files(folder: Union[Path, str], depth: int = 0) -> List[Path]:
