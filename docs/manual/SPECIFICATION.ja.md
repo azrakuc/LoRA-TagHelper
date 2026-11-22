@@ -43,15 +43,19 @@ LoRA-TagHelper は、LoRA 学習用データセット（画像と同名のキャ
 |---|---|
 | OS | Windows（主対象）。その他の OS でも Python で起動可能 |
 | Python | 3.10 以降 |
-| GUI | PySide6 6.5 以降 |
-| 依存ライブラリ | `requirements.txt`：PySide6, Pillow, google-genai, openai, pydantic, rapidfuzz, keyring |
+| GUI | PySide6-Essentials 6.8 以降（PySide6 のうち、画面に使う部品だけ） |
+| 依存ライブラリ | `requirements.txt`：PySide6-Essentials, Pillow, google-genai, openai, pydantic, rapidfuzz, keyring |
 
 ### Windows
 
 1. 初回のみ `setup.bat` を実行します。プロジェクト専用の `.venv` を作り、`requirements.txt` の内容をインストールします。インターネット接続が必要です。
+   - ダウンロードしたパッケージを pip のキャッシュに残しません（`--no-cache-dir`）。もう一度実行すると、ダウンロードし直します。
+   - 以前の版で入れた PySide6 一式（WebEngine などを含む）が `.venv` にあるときは、`.venv` を消して作り直します。PySide6 一式は PySide6-Essentials と同じファイルを持っているので、アンインストールでは外せません。`.venv` には設定や辞書は入っていません。
 2. `start.bat` で起動します。`.venv` がない場合は、`setup.bat` の実行を促して終了します。
 
 > 依存ライブラリが更新されたとき（例: AIタグ補完の追加時）は、`setup.bat` をもう一度実行してください。
+>
+> 以前に溜まった pip のキャッシュは、`py -m pip cache purge` で消せます。PC 全体の pip のキャッシュが消えるので（ほかの Python のプロジェクトの分も含む）、`setup.bat` では自動で消しません。
 
 ### 手動で起動する場合
 

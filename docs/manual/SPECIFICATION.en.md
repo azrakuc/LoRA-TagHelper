@@ -47,15 +47,19 @@ LoRA-TagHelper is a desktop tool for cleaning up the tags in a LoRA training dat
 |---|---|
 | OS | Windows is the main target. The app also runs on other operating systems through Python |
 | Python | 3.10 or later |
-| GUI | PySide6 6.5 or later |
-| Dependencies | `requirements.txt`: PySide6, Pillow, google-genai, openai, pydantic, rapidfuzz, keyring |
+| GUI | PySide6-Essentials 6.8 or later (only the parts of PySide6 the screens use) |
+| Dependencies | `requirements.txt`: PySide6-Essentials, Pillow, google-genai, openai, pydantic, rapidfuzz, keyring |
 
 ### Windows
 
 1. Run `setup.bat` once. It creates a project-local `.venv` and installs `requirements.txt`. This step needs an internet connection.
+   - It does not keep the downloaded packages in the pip cache (`--no-cache-dir`). Running it again downloads them again.
+   - If `.venv` has the full PySide6 (with WebEngine and more) from an earlier version, it deletes `.venv` and creates it again. The full PySide6 shares files with PySide6-Essentials, so it cannot be uninstalled. `.venv` holds no settings or dictionaries.
 2. Launch the app with `start.bat`. If `.venv` is missing, the script tells you to run `setup.bat` and exits.
 
 > Run `setup.bat` again whenever the dependencies change. AI tag completion, for example, added new packages.
+>
+> To delete a pip cache left by earlier installs, run `py -m pip cache purge`. It clears the pip cache of the whole PC (other Python projects too), so `setup.bat` does not do it automatically.
 
 ### Manual setup
 

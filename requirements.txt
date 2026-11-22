@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
-PySide6>=6.5,<7
+# 画面で使う Qt の部品（QtCore・QtGui・QtWidgets）だけを入れる。PySide6 一式は WebEngine などを含み、
+# .venv が倍以上になる（#39）。PyPI の PySide6-Essentials は 6.8 から
+PySide6-Essentials>=6.8,<7
 # AIタグ補完で送る画像の縮小に使う（画面のサムネイルは Qt で読み込む）
 Pillow>=9.0,<14
 # AIタグ補完（タグクレンジング「🤖 AIタグ補完」）
