@@ -2,7 +2,7 @@
 
 [English](SPECIFICATION.en.md) ｜ 日本語
 
-本書は README の内容と、現在の実装（コミット `8fa3008` 時点）の仕様を1つにまとめたものです。操作手順の詳しい説明は [利用マニュアル](USER_MANUAL.ja.md) を参照してください。
+本書は README の内容と、現在の実装（v0.14 時点）の仕様を1つにまとめたものです。操作手順の詳しい説明は [利用マニュアル](USER_MANUAL.ja.md) を参照してください。
 
 ---
 
@@ -412,6 +412,7 @@ CSV がない場合は、組み込みの基本タグだけを候補にします�
 | `ui_settings.strip_weights_on_load` | 真偽値 | `true` | 読み込み時に重みの記法を外すか（設定の「重み記号の除去」で変更）。この設定がない `config.json` や、`ui_settings` が壊れている `config.json` でも、オンとして扱う |
 | `ui_settings.external_editor_path` | 文字列 | `""` | 外部エディタの実行ファイル |
 | `ui_settings.language` | 文字列 | `"auto"` | 表示言語（`auto`＝OS の言語に合わせる、`ja`、`en`）。次回の起動から反映 |
+| `ui_settings.dataset_scan_depth` | 数値 | `0` | タブ1で読み込むサブフォルダの階層（0〜5。0 はフォルダ直下だけ）。アプリ全体で 1 つ |
 | `fixed_tag_count` | 数値 | `1` | 先頭固定数 |
 | `tag_group_order` | 配列 | 組み込みのグループ順 | 組み込み分類でのカテゴリ順 |
 | `custom_tag_groups` | オブジェクト | `{}` | ユーザーカスタム辞書（タグ → グループ）。JSON 辞書の使用中は使わない |
@@ -667,7 +668,7 @@ python -m unittest discover -s tests -t .
 - 画面のテストは、PySide6 がない環境では飛ばします。
 - AI のテストは、pydantic と rapidfuzz がない環境では飛ばします。
 - 画面のない環境で動かすときは、`QT_QPA_PLATFORM=offscreen` を設定します。
-- すべての依存ライブラリがそろった環境では、426件のテストが通ります。
+- すべての依存ライブラリがそろった環境では、498件のテストが通ります。
 - AI のテストは偽の LLM を使います。実際の API には接続しません。
 
 ---

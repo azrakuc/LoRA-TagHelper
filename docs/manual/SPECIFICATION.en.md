@@ -2,7 +2,7 @@
 
 English | [日本語](SPECIFICATION.ja.md)
 
-This document brings together the README and the current behavior of the implementation, as of commit `8fa3008`. For step-by-step instructions, see the [user manual](USER_MANUAL.en.md).
+This document brings together the README and the current behavior of the implementation, as of v0.14. For step-by-step instructions, see the [user manual](USER_MANUAL.en.md).
 
 Labels in quotes, such as "Delete from all images", are the labels of the English UI. The app shows Japanese or English (Settings → Display language).
 
@@ -416,6 +416,7 @@ At startup the file is merged over the defaults. `ui_settings` is merged one lev
 | `ui_settings.strip_weights_on_load` | boolean | `true` | Whether to strip weight syntax on load (change it with "Weight removal" in the settings). A `config.json` without this setting, or with a broken `ui_settings`, is treated as on |
 | `ui_settings.external_editor_path` | string | `""` | External editor executable |
 | `ui_settings.language` | string | `"auto"` | Display language (`auto` = match the OS, `ja`, `en`). Takes effect at the next start |
+| `ui_settings.dataset_scan_depth` | number | `0` | How many levels of subfolders tab 1 loads (0 to 5; 0 = the folder itself only). One setting for the whole app |
 | `fixed_tag_count` | number | `1` | Number of fixed leading tags |
 | `tag_group_order` | array | Built-in group order | Category order for the built-in categories |
 | `custom_tag_groups` | object | `{}` | User custom dictionary (tag → group). Not used while a JSON dictionary is in use |
@@ -668,7 +669,7 @@ python -m unittest discover -s tests -t .
 - UI tests are skipped when PySide6 is not installed.
 - AI tests are skipped when pydantic or rapidfuzz is not installed.
 - To run without a display, set `QT_QPA_PLATFORM=offscreen`.
-- With all dependencies installed, 426 tests pass.
+- With all dependencies installed, 498 tests pass.
 - The AI tests use a fake LLM. They never connect to a real API.
 
 ---
