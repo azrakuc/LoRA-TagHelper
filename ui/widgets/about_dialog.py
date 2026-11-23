@@ -20,7 +20,7 @@ LICENSE_PATH = Path(__file__).resolve().parent.parent.parent / "LICENSE"
 
 # (名前, ライセンス, 用途)。requirements.txt と合わせる
 THIRD_PARTY = [
-    ("PySide6 (Qt for Python)", "LGPL-3.0", N_("画面")),
+    ("PySide6-Essentials (Qt for Python)", "LGPL-3.0", N_("画面")),
     ("Pillow", "MIT-CMU", N_("AIタグ補完で送る画像の縮小")),
     ("google-genai", "Apache-2.0", N_("AIタグ補完（Gemini）")),
     ("openai", "Apache-2.0", N_("AIタグ補完（OpenAI 互換）")),

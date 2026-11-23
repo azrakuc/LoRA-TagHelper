@@ -66,6 +66,10 @@ LoRA-TagHelper is a tool for cleaning up the tags in a LoRA training dataset. A 
 
 > **After updating the app, run `setup.bat` again.** New features may need new libraries.
 
+**Disk space**
+- If your `.venv` was made by an earlier version, `setup.bat` creates it again, and it becomes smaller (the Qt parts the app does not use are no longer installed). Your settings and dictionaries are kept.
+- `setup.bat` does not keep the downloaded libraries in the pip cache. To delete a cache left by earlier installs, run `py -m pip cache purge` in the Command Prompt. It also clears the cache of other Python tools, so run it only when you need to.
+
 ### Manual launch
 
 ```bash
