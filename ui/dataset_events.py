@@ -96,6 +96,7 @@ class DatasetEvents(QObject):
             activate()
 
     def has_pending(self, view) -> bool:
+        """反映待ちの変更があるか（アプリからは使わない。テストで状態を確かめるために残す）。"""
         return id(view) in self._pending
 
 

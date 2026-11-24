@@ -207,7 +207,6 @@ class StripWeightsSettingTest(TempDirTestCase):
                 self.config.strip_weights_on_load = enabled
                 with mock.patch("core.history_manager.DEFAULT_HISTORY_FILE", self.tmp / "history.json"):
                     window = MainWindow(self.config)
-                self.addCleanup(window.deleteLater)
                 window.dataset.load(str(folder))
                 window._on_folder_loaded(str(folder))
                 self.assertEqual(window.dataset.items[0].current_tags, expected)

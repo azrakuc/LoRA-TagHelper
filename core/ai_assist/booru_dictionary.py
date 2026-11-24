@@ -89,6 +89,7 @@ class TagDictionary:
 
     @classmethod
     def from_rows(cls, rows: list[list[str]], config: DictConfig | None = None) -> "TagDictionary":
+        """CSV の行から辞書を作る（アプリはファイルから load する。テストで小さな辞書を作るために残す）。"""
         config = config or DictConfig()
         d = cls()
         for row in rows:

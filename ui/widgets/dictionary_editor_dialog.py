@@ -215,6 +215,7 @@ class DictionaryEditorDialog(QDialog):
         add_machine_translations(self.dictionary, {k: v for k, v in on_disk.items() if k not in edited})
 
     def _move_tag(self, tag: str, target_category: str):
+        # アプリからは使わない。テストで「1件ずつ順に動かした結果」を作り、_move_tags と比べるために残す
         self._move_tags([(tag, target_category)])
 
     def _move_tags(self, moves):
