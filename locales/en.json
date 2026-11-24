@@ -129,6 +129,7 @@
     "空txtを作成できませんでした": "Could not create empty txt files",
     "{count} 件のtxtを作成できませんでした。": "Could not create {count} txt files.",
     "LoRA-TagHelper - LoRAタグ整理・削除支援ツール": "LoRA-TagHelper - Tag cleanup for LoRA training images",
+    " [開発版 v{version}]": " [dev build v{version}]",
     "📂 1. データセット選択": "📂 1. Dataset",
     "🏷️ 2. タグ整理・削除前確認": "🏷️ 2. Tag review",
     "📋 3. タグソート・保存": "📋 3. Sort && save",

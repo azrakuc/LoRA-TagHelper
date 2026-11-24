@@ -25,6 +25,7 @@ from ui.restore_controller import RestoreController
 from ui.save_controller import SaveController
 from ui.widgets.about_dialog import AboutDialog, APP_NAME
 from core.i18n import tr
+from core.version import IS_DEV_BUILD, __version__
 from core.ai_assist import AIAssistService, migrate_legacy_settings
 
 from ui.views import (
@@ -39,7 +40,10 @@ from ui.views import (
 class MainWindow(QMainWindow):
     def __init__(self, config_mgr: ConfigManager = None):
         super().__init__()
-        self.setWindowTitle(tr("LoRA-TagHelper - LoRAタグ整理・削除支援ツール"))
+        title = tr("LoRA-TagHelper - LoRAタグ整理・削除支援ツール")
+        if IS_DEV_BUILD:
+            title += tr(" [開発版 v{version}]", version=__version__)
+        self.setWindowTitle(title)
         self.resize(1200, 850)
         self.setMinimumSize(950, 650)
 

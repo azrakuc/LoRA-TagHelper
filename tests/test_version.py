@@ -19,8 +19,13 @@ STATUS_PAGE = ROOT / "docs" / "DEVELOPMENT_STATUS.md"
 
 class VersionConsistencyTest(unittest.TestCase):
     def test_version_format(self):
-        # Git のタグは v<番号>。X.Y か X.Y.Z
-        self.assertRegex(__version__, r"^\d+\.\d+(\.\d+)?$")
+        # Git のタグは v<番号>。X.Y か X.Y.Z。開発中は末尾に .devN を付ける（例: 0.15.dev0）
+        self.assertRegex(__version__, r"^\d+\.\d+(\.\d+)?(\.dev\d+)?$")
+
+    def test_dev_build_flag_follows_the_version(self):
+        from core.version import IS_DEV_BUILD
+
+        self.assertEqual(IS_DEV_BUILD, ".dev" in __version__)
 
     def test_readme_shows_the_current_version_in_both_languages(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
