@@ -178,16 +178,6 @@ class HistoryManager:
             results = [r for r in results if file_q in r.filename.lower()]
         return results
 
-    def get_project_folders(self) -> List[str]:
-        """Return unique normalized project folders represented by history records."""
-        folders = set(self.projects)
-        folders.update({
-            str(Path(record.folder_path).resolve())
-            for record in self.records
-            if record.folder_path
-        })
-        return sorted(folders, key=str.casefold)
-
     def get_project_records(self, folder_path: str) -> List[HistoryRecord]:
         return self.filter_records(folder_path=folder_path)
 

@@ -232,7 +232,6 @@ class ThumbnailGrid(QScrollArea):
         self.cards: List[ThumbnailCard] = []
         self.selected_card: Optional[ThumbnailCard] = None
         self._items_signature = None
-        self._target_tag = ""
 
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
@@ -268,7 +267,6 @@ class ThumbnailGrid(QScrollArea):
 
         self.clear()
         self._items_signature = signature
-        self._target_tag = target_tag
         cols = max(1, self.viewport().width() // (self.thumb_size + 40))
 
         for idx, item in enumerate(items):
@@ -300,7 +298,6 @@ class ThumbnailGrid(QScrollArea):
         self.cards.clear()
         self.selected_card = None
         self._items_signature = None
-        self._target_tag = ""
 
     def _select_card(self, card: ThumbnailCard):
         if self.selected_card:

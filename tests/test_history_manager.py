@@ -92,9 +92,6 @@ class HistoryManagerTest(TempDirTestCase):
         self.assertEqual(len(manager.get_project_records(folder_b)), 1)
         summary = manager.get_deleted_tags_summary(folder_a)
         self.assertEqual(sorted(summary), ["1girl", "Smile"])
-        self.assertEqual(manager.get_project_folders(),
-                         sorted([str((self.tmp / "a").resolve()), str((self.tmp / "b").resolve())],
-                                key=str.casefold))
 
     def test_register_project_saves(self):
         manager = HistoryManager(self.history_path())

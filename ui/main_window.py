@@ -324,9 +324,6 @@ class MainWindow(QMainWindow):
     def _reload_dataset_from_disk(self):
         self.restore_controller.reload_dataset_from_disk()
 
-    def _restore_from_backup(self, backup_dir: Path, dataset: DatasetModel):
-        return self.restore_controller.restore_from_backup(backup_dir, dataset)
-
     def _on_history_restore_requested(self, folder_path: str, backup_path: str):
         self.restore_controller.restore_from_history(folder_path, backup_path)
 
@@ -334,6 +331,7 @@ class MainWindow(QMainWindow):
         self.restore_controller.restore_backup_dialog()
 
     def _on_equalizer_data_changed(self, changed_count: int, skipped_count: int):
+        # skipped_count は使わないが、シグナル data_changed(int, int) の形に合わせて受け取る
         if changed_count:
             # 発信元のタグコピペタブは自身で表示を更新済み（貼り付け印などを保つ）
             self.events.notify(Change.TAGS, source=self.tag_set_equalizer_view)

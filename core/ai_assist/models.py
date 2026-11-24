@@ -44,14 +44,6 @@ class AssistResult(BaseModel):
     def candidates(self) -> list[TagCandidate]:
         return [*self.suggested_tags, *self.possible_tags]
 
-    def to_spec_json(self) -> dict:
-        """仕様書の出力JSON形式."""
-        return {
-            "suggested_tags": [{"tag": c.tag, "confidence": c.confidence} for c in self.suggested_tags],
-            "possible_tags": [{"tag": c.tag, "confidence": c.confidence} for c in self.possible_tags],
-            "questions": [{"id": q.id, "question": q.question} for q in self.questions],
-        }
-
 
 class Answer(BaseModel):
     question: str

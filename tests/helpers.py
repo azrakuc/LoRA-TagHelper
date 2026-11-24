@@ -2,6 +2,11 @@
 
 All file-system work happens inside a TemporaryDirectory so that the
 repository's own config.json / history.json are never touched.
+
+テストの書き方の規則（Issue #23・#35）:
+- 画面の部品の後始末に ``addCleanup(x.deleteLater)`` を使わない。``deleteLater`` を呼ぶと持ち主が Qt 側に移るが、
+  テストではそのあとイベントループが動かないので削除されず、部品がプロセスの終了まで残る（終了時に落ちる原因になる）。
+  変数に ``None`` を入れるなどして参照を手放し、Python 側で消えるようにする。
 """
 
 import struct
