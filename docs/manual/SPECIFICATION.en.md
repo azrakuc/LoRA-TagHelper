@@ -69,7 +69,7 @@ python -m venv .venv
 .venv\Scripts\python.exe lora-taghelper.py [dataset folder]
 ```
 
-- The entry point is `lora-taghelper.py`. `lora_taghelper.py` is a compatibility wrapper that only runs it.
+- The entry point is `lora-taghelper.py`.
 - If you pass a folder as an argument, the app loads that folder at startup.
 
 ---
@@ -612,7 +612,7 @@ ui/                      PySide6 screens
     translation_settings.py    Tab 7 "Tag translations" (automatic translation settings and usage)
   widgets/               Thumbnail grid, dictionary editor, candidate panel, autocomplete fields, tag list editor (tag_list_editor.py), shared category-order list handling (category_order_list.py, used by tab 3 and the dictionary settings), version, copyright and license (about_dialog.py), translation cells and running automatic translation (translation_ui.py)
   workers.py             Shared background-task helpers (FunctionWorker / start_worker / finished_thread_is_current)
-  thumbnails.py          Thumbnail loading (scaled while decoding with QImageReader) and shared caches
+  thumbnails.py          Thumbnail loading (scaled while decoding with QImageReader) and shared caches; the loader that reads the grid's images in parallel on other threads (ThumbnailLoader)
   style.py               Theme and label styles (check box marks are the SVGs in icons/)
 tools/                   Dictionary build scripts (fetching from Danbooru, generating dictionaries)
 tests/                   unittest
