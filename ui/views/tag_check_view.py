@@ -368,8 +368,7 @@ class TagCheckView(QWidget):
         classify = self.config_mgr.get_sort_category_classifier()
         counts: Counter = Counter()
         for item in self.dataset.items:
-            for tag in dict.fromkeys(item.current_tags):
-                counts[tag] += 1
+            counts.update(dict.fromkeys(item.current_tags).keys())  # 同じ画像の重複は 1 回と数える（辞書そのものを渡すと、値を足してしまう）
         other = [tag for tag in counts if classify(tag) == "other"]
         other.sort(key=lambda tag: (-counts[tag], tag))
         return other

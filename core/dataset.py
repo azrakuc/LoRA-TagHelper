@@ -2,6 +2,8 @@ import logging
 import os
 import re
 import stat
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional, Dict, Any, Union, Callable
 from .i18n import N_
@@ -14,8 +16,14 @@ IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
 # 読み込む階層（Issue #26）。0 はフォルダ直下だけ、1 はその中のサブフォルダまで……と深くなる
 MAX_SCAN_DEPTH = 5
 
+# txt を並べて読むスレッドの数。待ち時間（ディスク・ウイルス対策の検査）が大半なので、コア数より多くする
+LOAD_THREADS = 16
+
 # load() の progress_callback に渡すフェーズ名
 PHASE_LOAD_IMAGES = N_("画像確認・不足txt作成中")
+
+
+_DIGITS = re.compile(r"(\d+)")
 
 
 def natural_sort_key(path_or_str: Union[Path, str]) -> List[Union[int, str]]:
@@ -25,7 +33,7 @@ def natural_sort_key(path_or_str: Union[Path, str]) -> List[Union[int, str]]:
     name = path_or_str.name if isinstance(path_or_str, Path) else str(path_or_str)
     return [
         int(text) if text.isdigit() else text.lower()
-        for text in re.split(r"(\d+)", name)
+        for text in _DIGITS.split(name)
     ]
 
 
@@ -69,6 +77,18 @@ def _is_folder_link(path: Path) -> bool:
     return _MOUNT_POINT_TAG is not None and getattr(info, "st_reparse_tag", 0) == _MOUNT_POINT_TAG
 
 
+def _entry_sort_key(entry: "os.DirEntry[str]") -> List[Union[int, str]]:
+    return natural_sort_key(entry.name)
+
+
+def _entry_is(entry: "os.DirEntry[str]", check: str) -> bool:
+    """DirEntry の is_file / is_dir。Path.is_file / is_dir と同じく、調べられないときは False（リンクはたどる）。"""
+    try:
+        return getattr(entry, check)()
+    except OSError:
+        return False
+
+
 def list_image_files(folder: Union[Path, str], depth: int = 0) -> List[Path]:
     """対応画像ファイルを、指定した階層まで自然順ソート（1, 2, ..., 10）で返す。
 
@@ -81,35 +101,123 @@ def list_image_files(folder: Union[Path, str], depth: int = 0) -> List[Path]:
 
     def visit(directory: Path, level: int) -> None:
         try:
-            entries = sorted(directory.iterdir(), key=natural_sort_key)
+            # scandir は、ファイルかどうかを一覧と一緒に返す（1 つずつ OS に問い合わせない）
+            with os.scandir(directory) as scanned:
+                entries = sorted(scanned, key=_entry_sort_key)
         except OSError as error:
             if level == 0:
                 raise
             logger.warning("サブフォルダを読めません (%s): %s", directory, error)
             return
         images.extend(
-            entry for entry in entries
-            if entry.is_file() and entry.suffix.lower() in IMAGE_EXTENSIONS
+            directory / entry.name for entry in entries
+            if _entry_is(entry, "is_file") and Path(entry.name).suffix.lower() in IMAGE_EXTENSIONS
         )
         if level >= depth:
             return
         for entry in entries:
-            if entry.is_dir() and not _is_folder_link(entry) and not is_hidden_folder(entry):
-                visit(entry, level + 1)
+            if not _entry_is(entry, "is_dir"):
+                continue
+            subfolder = directory / entry.name
+            if not _is_folder_link(subfolder) and not is_hidden_folder(subfolder):
+                visit(subfolder, level + 1)
 
     visit(Path(folder), 0)
     return images
 
 
+_READ_CHUNK_SIZE = 1 << 16
+
+
+def _read_file_bytes(path: Path) -> bytes:
+    """ファイルの中身をそのまま読む。open() より、1 ファイルあたりの準備が軽い（1 万枚で効く）。"""
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+    try:
+        chunks = []
+        while True:
+            chunk = os.read(fd, _READ_CHUNK_SIZE)
+            if not chunk:
+                return b"".join(chunks)
+            chunks.append(chunk)
+    finally:
+        os.close(fd)
+
+
+def _decode_caption(data: bytes) -> str:
+    """UTF-8 で読めなければ CP932（Shift-JIS）で読む。改行は、テキストモードで読んだときと同じ「\n」にそろえる。"""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        text = data.decode("cp932")
+    if "\r" in text:
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return text
+
+
+def _read_caption_text(txt_path: Path) -> str:
+    """txt を読む。UTF-8 で読めなければ CP932（Shift-JIS）で読み直す。"""
+    return _decode_caption(_read_file_bytes(txt_path))
+
+
+@dataclass
+class _PreparedTxt:
+    """1 枚分の txt の準備の結果（スレッドで先に済ませる）。ImageItem と load の集計に渡す。"""
+    exists: bool = False
+    text: str = ""
+    error: Optional[Exception] = None   # 読めなかったときの例外（ImageItem が警告を記録して、txt なしとして扱う）
+    created: bool = False               # 空の txt を作った
+    create_error: str = ""              # 空の txt を作れなかったときの理由
+
+    def read(self) -> str:
+        if self.error is not None:
+            raise self.error
+        return self.text
+
+
+def _prepare_txt(image_path: Path, create_missing_txt: bool) -> _PreparedTxt:
+    """空の txt の作成（頼まれたとき）と、txt の読み込みを、1 枚分まとめて行う。スレッドから呼ぶ。"""
+    txt_path = image_path.with_suffix(".txt")
+    prepared = _PreparedTxt()
+    if create_missing_txt:
+        try:
+            # Exclusive creation leaves existing captions untouched, even if
+            # another process creates the sidecar after the initial check.
+            with txt_path.open("x", encoding="utf-8"):
+                pass
+            prepared.created = True
+        except FileExistsError:
+            pass
+        except OSError as error:
+            prepared.create_error = str(error)
+    # 先に存在を調べず、いきなり読む（1 枚ごとの問い合わせを省く）。なければ FileNotFoundError
+    try:
+        data = _read_file_bytes(txt_path)
+    except FileNotFoundError:
+        return prepared
+    except OSError as error:
+        # フォルダなど、ファイルではないものは「txt なし」。ファイルなのに読めないものは、ImageItem が警告を記録する
+        prepared.exists = txt_path.is_file()
+        if prepared.exists:
+            prepared.error = error
+        return prepared
+    prepared.exists = True
+    try:
+        prepared.text = _decode_caption(data)
+    except Exception as error:  # どちらの文字コードでも読めない。ImageItem が警告を記録する
+        prepared.error = error
+    return prepared
+
+
 class ImageItem:
-    def __init__(self, image_path: Path, root: Optional[Path] = None):
+    def __init__(self, image_path: Path, root: Optional[Path] = None, prepared: Optional[_PreparedTxt] = None):
+        """prepared は、DatasetModel.load が txt を先に読んだ結果（なければ、ここで読む）。"""
         self.image_path: Path = image_path
         self.txt_path: Path = image_path.with_suffix(".txt")
         # データセットのフォルダからの相対パス。root がなければファイル名だけ
         self.relative_path: Path = (
             image_path.relative_to(root) if root is not None else Path(image_path.name)
         )
-        self.has_txt: bool = self.txt_path.is_file()
+        self.has_txt: bool = prepared.exists if prepared is not None else self.txt_path.is_file()
         
         self.original_caption: str = ""
         self.original_tags: List[str] = []
@@ -118,20 +226,14 @@ class ImageItem:
         self.deleted_tags: List[str] = []  # 削除されたタグ一覧
         self.removed_always_tags: List[str] = []  # 問答無用で削除されたタグ
 
-        self._load_txt()
+        self._load_txt(prepared)
 
-    def _load_txt(self) -> None:
+    def _load_txt(self, prepared: Optional[_PreparedTxt] = None) -> None:
         if self.has_txt:
             try:
                 # UTF-8で読み込み、失敗時はCP932/Shift-JIS試行
-                content = ""
-                try:
-                    with open(self.txt_path, "r", encoding="utf-8") as f:
-                        content = f.read()
-                except UnicodeDecodeError:
-                    with open(self.txt_path, "r", encoding="cp932") as f:
-                        content = f.read()
-                
+                content = prepared.read() if prepared is not None else _read_caption_text(self.txt_path)
+
                 self.original_caption = content.strip()
                 self.original_tags = parse_tags(self.original_caption)
                 self.current_tags = list(self.original_tags)
@@ -164,6 +266,23 @@ class ImageItem:
     @property
     def is_modified(self) -> bool:
         return self.current_tags != self.original_tags
+
+    @property
+    def snapshot_key(self) -> str:
+        """スナップショットの中での、この画像の名前（画像のパスの文字列）。1 万枚では、毎回文字列にするのが重いので覚えておく。"""
+        cached = self.__dict__.get("_snapshot_key")
+        if cached is None or cached[0] is not self.image_path:
+            cached = self.__dict__["_snapshot_key"] = (self.image_path, str(self.image_path))
+        return cached[1]
+
+    def matches_snapshot(self, snapshot: Dict[str, Any]) -> bool:
+        """to_snapshot() の結果と同じ状態か。"""
+        return (
+            snapshot["current_tags"] == self.current_tags
+            and snapshot["is_checked"] == self.is_checked
+            and snapshot["deleted_tags"] == self.deleted_tags
+            and snapshot["removed_always_tags"] == self.removed_always_tags
+        )
 
     def to_snapshot(self) -> Dict[str, Any]:
         """Undo用のスナップショット情報"""
@@ -211,22 +330,20 @@ class DatasetModel:
 
         image_entries = list_image_files(self.folder_path, self.depth)
         total = len(image_entries)
-        for index, entry in enumerate(image_entries, start=1):
-            if create_missing_txt:
-                txt_path = entry.with_suffix(".txt")
-                try:
-                    # Exclusive creation leaves existing captions untouched, even if
-                    # another process creates the sidecar after the initial check.
-                    with txt_path.open("x", encoding="utf-8"):
-                        pass
+        if not total:
+            return
+        # txt の作成と読み込みは、待ち時間が大半なので並べて行う。結果は画像の順に受け取り、
+        # 画像の作成・集計・進み具合の表示は、今までと同じ順に行う
+        with ThreadPoolExecutor(min(LOAD_THREADS, total)) as pool:
+            prepared_txts = pool.map(lambda entry: _prepare_txt(entry, create_missing_txt), image_entries)
+            for index, (entry, prepared) in enumerate(zip(image_entries, prepared_txts), start=1):
+                if prepared.created:
                     self.created_txt_count += 1
-                except FileExistsError:
-                    pass
-                except OSError as error:
-                    self.failed_txt_creations.append((txt_path, str(error)))
-            self.items.append(ImageItem(entry, self.folder_path))
-            if progress_callback:
-                progress_callback(PHASE_LOAD_IMAGES, index, total)
+                if prepared.create_error:
+                    self.failed_txt_creations.append((entry.with_suffix(".txt"), prepared.create_error))
+                self.items.append(ImageItem(entry, self.folder_path, prepared))
+                if progress_callback:
+                    progress_callback(PHASE_LOAD_IMAGES, index, total)
 
     @property
     def total_images(self) -> int:
@@ -249,13 +366,24 @@ class DatasetModel:
     def create_snapshot(self) -> Dict[str, Any]:
         """データセット全体のスナップショットを作成"""
         return {
-            str(item.image_path): item.to_snapshot()
+            item.snapshot_key: item.to_snapshot()
             for item in self.items
         }
+
+    def differs_from_snapshot(self, snapshot: Dict[str, Any]) -> bool:
+        """create_snapshot() の結果と、今の状態が違うか（``create_snapshot() != snapshot`` と同じ結果を、
+        新しい辞書を作らずに求める。Undo に積むかどうかの判断に使う）。"""
+        if len(snapshot) != len(self.items):  # 画像のパスは重ならないので、数が違えば、画像が増減している
+            return True
+        for item in self.items:
+            before = snapshot.get(item.snapshot_key)
+            if before is None or not item.matches_snapshot(before):
+                return True
+        return False
 
     def restore_snapshot(self, snapshot: Dict[str, Any]) -> None:
         """スナップショットから状態を復元"""
         for item in self.items:
-            key = str(item.image_path)
+            key = item.snapshot_key
             if key in snapshot:
                 item.restore_snapshot(snapshot[key])

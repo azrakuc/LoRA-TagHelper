@@ -65,7 +65,7 @@ python -m venv .venv
 .venv\Scripts\python.exe lora-taghelper.py [対象フォルダパス]
 ```
 
-- 起動スクリプトは `lora-taghelper.py` です。`lora_taghelper.py` は、これを呼び出すだけの互換用ラッパーです。
+- 起動スクリプトは `lora-taghelper.py` です。
 - 引数にフォルダを渡すと、起動時にそのフォルダを読み込みます。
 
 ---
@@ -610,7 +610,7 @@ ui/                      PySide6 の画面
     translation_settings.py    タブ7「タグの訳」（自動翻訳の設定と使用量）
   widgets/               サムネイル一覧、辞書エディタ、候補パネル、オートコンプリート欄、タグ一覧の編集（tag_list_editor.py）、カテゴリ順の一覧の共通処理（category_order_list.py。タブ3と辞書設定で使う）、バージョン・著作権・ライセンスの表示（about_dialog.py）、訳のセルと自動翻訳の確認・実行（translation_ui.py）
   workers.py             バックグラウンド処理の共通部品（FunctionWorker / start_worker / finished_thread_is_current）
-  thumbnails.py          サムネイルの読み込み（QImageReader で縮小しながら読む）と共有キャッシュ
+  thumbnails.py          サムネイルの読み込み（QImageReader で縮小しながら読む）と共有キャッシュ。一覧の画像を別のスレッドで並べて読む窓口（ThumbnailLoader）
   style.py               テーマとラベルの見た目（チェックボックスの印は icons/ の SVG）
 tools/                   辞書を作るためのスクリプト（Danbooru からの取得、辞書の生成）、翻訳ファイルの更新（update_locales.py）
 locales/                 翻訳ファイル（ja.json＝元の文の一覧、en.json＝英訳）

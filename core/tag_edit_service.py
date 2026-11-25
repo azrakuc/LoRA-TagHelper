@@ -41,6 +41,21 @@ def tag_key_function(match: Match = MATCH_NORMALIZED) -> Callable[[str], str]:
     raise ValueError(tr("不明な一致判定です: {match!r}", match=match))
 
 
+class _KeyMemo(dict):
+    """タグ → キーを、同じ表記は 1 回だけ求める。``memo[tag]`` で引く。
+
+    1 万枚では同じ表記が何十万回も出てくるので、関数を呼ぶより、辞書で引くほうが速い（v0.14.2）。
+    """
+
+    def __init__(self, key: Callable[[str], str]):
+        super().__init__()
+        self._key = key
+
+    def __missing__(self, tag: str) -> str:
+        result = self[tag] = self._key(tag)
+        return result
+
+
 def unique_tags(tags: Iterable[str], match: Match = MATCH_NORMALIZED) -> List[str]:
     """同じタグ（match で判定）の2回目以降と、空のタグを除く。順序と最初の表記は保つ。"""
     key = tag_key_function(match)
@@ -61,12 +76,12 @@ def plan_additions(items: Sequence[ImageItem], tags: Iterable[str],
 
     追加されるタグがある画像だけを返す。
     """
-    key = tag_key_function(match)
+    key = _KeyMemo(tag_key_function(match))
     wanted = unique_tags(tags, match)
     plan: Additions = []
     for item in items:
-        present = {key(tag) for tag in item.current_tags}
-        additions = [tag for tag in wanted if key(tag) not in present]
+        present = {key[tag] for tag in item.current_tags}
+        additions = [tag for tag in wanted if key[tag] not in present]
         if additions:
             plan.append((item, additions))
     return plan
@@ -93,13 +108,13 @@ def remove_tags(items: Sequence[ImageItem], tags: Iterable[str],
     keep_original=True のときは、元のキャプション（original_tags）にあったタグは残す
     （AIタグ補完で「追加したタグだけを外す」ため）。
     """
-    key = tag_key_function(match)
-    targets = {key(tag) for tag in tags}
+    key = _KeyMemo(tag_key_function(match))
+    targets = {key[tag] for tag in tags}
     targets.discard("")
     changed = []
     for item in items:
-        protected = {key(tag) for tag in item.original_tags} if keep_original else set()
-        kept = [tag for tag in item.current_tags if key(tag) not in targets or key(tag) in protected]
+        protected = {key[tag] for tag in item.original_tags} if keep_original else set()
+        kept = [tag for tag in item.current_tags if key[tag] not in targets or key[tag] in protected]
         if kept != item.current_tags:
             item.current_tags = kept
             changed.append(item)
@@ -114,16 +129,16 @@ def replace_tag(items: Sequence[ImageItem], old: str, new: str,
     - その画像に new と同じタグ（old とは別のタグ）がすでにある場合は、old を取り除くだけにする
       （new を重複させない）。
     """
-    key = tag_key_function(match)
-    old_key, new_key = key(old), key(new)
+    key = _KeyMemo(tag_key_function(match))
+    old_key, new_key = key[old], key[new]
     changed = []
     for item in items:
-        if not any(key(tag) == old_key for tag in item.current_tags):
+        if not any(key[tag] == old_key for tag in item.current_tags):
             continue
-        inserted = new_key != old_key and any(key(tag) == new_key for tag in item.current_tags)
+        inserted = new_key != old_key and any(key[tag] == new_key for tag in item.current_tags)
         replaced = []
         for tag in item.current_tags:
-            if key(tag) == old_key:
+            if key[tag] == old_key:
                 if not inserted:
                     replaced.append(new)
                     inserted = True
@@ -151,13 +166,13 @@ def tags_on_every_item(items: Sequence[ImageItem], tags: Iterable[str],
     タブ6では、データセット全体に付いている共通タグ（トリガーワードなど）を誤って消さないよう、
     削除の前にこれで確かめる。items が空なら空集合。
     """
-    key = tag_key_function(match)
-    keys = {key(tag) for tag in tags}
+    key = _KeyMemo(tag_key_function(match))
+    keys = {key[tag] for tag in tags}
     keys.discard("")
     if not items:
         return set()
     for item in items:
-        keys &= {key(tag) for tag in item.current_tags}
+        keys &= {key[tag] for tag in item.current_tags}
         if not keys:
             break
     return keys
@@ -188,27 +203,32 @@ def tag_usage(items: Sequence[ImageItem], classify: Optional[Callable[[str], str
     classify（タグ → カテゴリID）を渡すと category を埋める（渡さなければ空文字）。
     """
     key = tag_key_function(match)
-    usages: Dict[str, TagUsage] = {}
     variants: Dict[str, Set[str]] = {}
-    for item in items:
-        seen: Set[str] = set()
-        for tag in item.current_tags:
-            text = tag.strip()
-            k = key(text) if text else ""
-            if not k:
-                continue
+
+    def key_of_text(tag: str) -> str:
+        text = tag.strip()
+        k = key(text) if text else ""
+        if k:
             variants.setdefault(k, set()).add(text)
-            if k in seen:
-                continue
-            seen.add(k)
-            usage = usages.get(k)
-            if usage is None:
-                usage = usages[k] = TagUsage(k, [], "")
-            usage.items.append(item)
-    for k, usage in usages.items():
-        usage.variants = sorted(variants[k])
-        usage.category = classify(usage.variants[0]) if classify else ""
-    return sorted(usages.values(), key=lambda u: (u.count, u.key))
+        return k
+
+    # 同じ表記は、キーを 1 回だけ求める（1 万枚では、同じ表記が何十万回も出てくる）
+    memo = _KeyMemo(key_of_text)
+    items_of: Dict[str, List[ImageItem]] = {}
+    for item in items:
+        keys = {memo[tag] for tag in item.current_tags}   # 同じ画像の表記ゆれ・重複は 1 つと数える
+        keys.discard("")
+        for k in keys:
+            holders = items_of.get(k)
+            if holders is None:
+                items_of[k] = [item]
+            else:
+                holders.append(item)
+    usages = []
+    for k, holders in items_of.items():
+        tag_variants = sorted(variants[k])
+        usages.append(TagUsage(k, tag_variants, classify(tag_variants[0]) if classify else "", holders))
+    return sorted(usages, key=lambda u: (u.count, u.key))
 
 
 def remove_tags_with_history(items: Sequence[ImageItem], tags: Iterable[str],
@@ -218,16 +238,16 @@ def remove_tags_with_history(items: Sequence[ImageItem], tags: Iterable[str],
     タブ2の削除（TagCleaner.apply_action_to_tag）と同じ形式で、消えた表記ごとに1件作る。
     消した表記は画像の deleted_tags にも記録する（タブ3の変更確認で使う）。
     """
-    key = tag_key_function(match)
-    targets = {key(tag) for tag in tags}
+    key = _KeyMemo(tag_key_function(match))
+    targets = {key[tag] for tag in tags}
     targets.discard("")
     records: List[Dict[str, Any]] = []
     for item in items:
-        removed = [tag for tag in item.current_tags if key(tag) in targets]
+        removed = [tag for tag in item.current_tags if key[tag] in targets]
         if not removed:
             continue
         before = item.current_caption
-        item.current_tags = [tag for tag in item.current_tags if key(tag) not in targets]
+        item.current_tags = [tag for tag in item.current_tags if key[tag] not in targets]
         after = item.current_caption
         for tag in unique_tags(removed, MATCH_EXACT):
             if tag not in item.deleted_tags:

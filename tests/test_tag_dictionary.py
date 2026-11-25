@@ -1,6 +1,7 @@
 """Characterization tests for core.tag_dictionary."""
 
 import json
+import re
 import unittest
 
 from tests.helpers import TempDirTestCase
@@ -60,6 +61,20 @@ class NormalizeTagTest(unittest.TestCase):
         self.assertEqual(normalize_tag("Saber \\(Fate\\)"), "saber (fate)")
         self.assertEqual(normalize_tag("saber_(fate)"), "saber (fate)")
         self.assertEqual(normalize_tag("(tag)"), "(tag)")  # unescaped parentheses are kept
+
+    def test_remembered_results_equal_the_plain_computation(self):
+        # v0.14.2: 結果を覚えても、同じ表記からは覚える前と同じ結果が出る（2 回目以降も、別の表記を挟んでも）
+        def plain(text):
+            return " ".join(re.sub(r"\\([()])", r"\1", text).lower().replace("_", " ").split())
+
+        samples = ["Long_Hair", "long hair", "Saber \\(Fate\\)", "^_^", "", "  ", "　A\tB C", "1girl", "ＡＢＣ"]
+        for _ in range(3):
+            for text in samples:
+                self.assertEqual(normalize_tag(text), plain(text), repr(text))
+
+    def test_non_string_values_are_handled_as_before(self):
+        self.assertEqual(normalize_tag(None), "")
+        self.assertEqual(normalize_tag(123), "123")
 
     def test_booru_form_is_the_same_rule_with_underscores(self):
         cases = {

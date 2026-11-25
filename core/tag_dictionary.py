@@ -7,6 +7,7 @@ and the legacy TagSorter API, which expects a custom dict and group order.
 
 import json
 import re
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -63,6 +64,9 @@ DEFAULT_CATEGORY_IDS = [category_id for category_id, _label, _subcategories in D
 
 _ESCAPED_PAREN = re.compile(r"\\([()])")
 
+# 正規化の結果を覚える件数。1 万枚・数千種類のタグでも収まる大きさ（1 件は短い文字列 2 つ）
+_NORMALIZE_CACHE_SIZE = 65536
+
 
 def normalize_tag(value: str) -> str:
     """タグを照合用の形（スペース形式）にする。リポジトリ内で唯一の正規化の実装（Issue #7）。
@@ -81,8 +85,13 @@ def normalize_tag(value: str) -> str:
     """
     if value is None:
         return ""
-    text = _ESCAPED_PAREN.sub(r"\1", str(value)).lower().replace("_", " ")
-    return " ".join(text.split())
+    return _normalize_text(str(value))
+
+
+@lru_cache(maxsize=_NORMALIZE_CACHE_SIZE)
+def _normalize_text(text: str) -> str:
+    """normalize_tag の本体。同じ表記は何度も正規化するので、結果を覚えておく（v0.14.2）。"""
+    return " ".join(_ESCAPED_PAREN.sub(r"\1", text).lower().replace("_", " ").split())
 
 
 def to_booru_tag(value: str) -> str:

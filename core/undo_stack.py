@@ -60,7 +60,7 @@ class UndoStack:
         try:
             yield result
         finally:
-            if dataset.create_snapshot() != before:
+            if dataset.differs_from_snapshot(before):
                 self._push_snapshot(before)
                 result.changed = True
 
