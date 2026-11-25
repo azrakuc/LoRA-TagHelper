@@ -188,27 +188,32 @@ def tag_usage(items: Sequence[ImageItem], classify: Optional[Callable[[str], str
     classify（タグ → カテゴリID）を渡すと category を埋める（渡さなければ空文字）。
     """
     key = tag_key_function(match)
-    usages: Dict[str, TagUsage] = {}
+    items_of: Dict[str, List[ImageItem]] = {}
     variants: Dict[str, Set[str]] = {}
+    # 同じ表記は、キーを 1 回だけ求める（1 万枚では、同じ表記が何十万回も出てくる）
+    key_of: Dict[str, str] = {}
     for item in items:
         seen: Set[str] = set()
         for tag in item.current_tags:
-            text = tag.strip()
-            k = key(text) if text else ""
-            if not k:
-                continue
-            variants.setdefault(k, set()).add(text)
-            if k in seen:
+            k = key_of.get(tag)
+            if k is None:
+                text = tag.strip()
+                k = key_of[tag] = key(text) if text else ""
+                if k:
+                    variants.setdefault(k, set()).add(text)
+            if not k or k in seen:
                 continue
             seen.add(k)
-            usage = usages.get(k)
-            if usage is None:
-                usage = usages[k] = TagUsage(k, [], "")
-            usage.items.append(item)
-    for k, usage in usages.items():
-        usage.variants = sorted(variants[k])
-        usage.category = classify(usage.variants[0]) if classify else ""
-    return sorted(usages.values(), key=lambda u: (u.count, u.key))
+            holders = items_of.get(k)
+            if holders is None:
+                items_of[k] = [item]
+            else:
+                holders.append(item)
+    usages = []
+    for k, holders in items_of.items():
+        tag_variants = sorted(variants[k])
+        usages.append(TagUsage(k, tag_variants, classify(tag_variants[0]) if classify else "", holders))
+    return sorted(usages, key=lambda u: (u.count, u.key))
 
 
 def remove_tags_with_history(items: Sequence[ImageItem], tags: Iterable[str],

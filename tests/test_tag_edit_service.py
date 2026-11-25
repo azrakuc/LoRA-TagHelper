@@ -210,6 +210,37 @@ class TagUsageTest(unittest.TestCase):
         # 同じ画像に表記ゆれが2つあっても、画像は1回だけ数える
         self.assertEqual(next(u for u in usage if u.key == "long hair").items, [a, b])
 
+    def test_matches_the_plain_per_tag_computation(self):
+        # v0.14.2: 表記ごとにキーを覚える作りに変えても、結果（キー・表記・画像・順序・分類）は同じ
+        import random
+        from core.tag_edit_service import tag_usage
+        rng = random.Random(5)
+        words = ["Long_Hair", "long hair", "LONG HAIR", " smile ", "smile", "1girl", "", "  ", "Saber \\(Fate\\)",
+                 "saber (fate)", "a", "A", "b_c", "b c"]
+        items = [make_named_item(f"i{n}", [rng.choice(words) for _ in range(rng.randint(0, 12))]) for n in range(60)]
+        classify = lambda tag: "cat:" + tag
+
+        key = tag_key_function(MATCH_NORMALIZED)
+        expected = {}
+        variants = {}
+        for item in items:
+            seen = set()
+            for tag in item.current_tags:
+                text = tag.strip()
+                k = key(text) if text else ""
+                if not k:
+                    continue
+                variants.setdefault(k, set()).add(text)
+                if k not in seen:
+                    seen.add(k)
+                    expected.setdefault(k, []).append(item)
+        expected_rows = sorted(
+            ((k, sorted(variants[k]), classify(sorted(variants[k])[0]), holders) for k, holders in expected.items()),
+            key=lambda r: (len(r[3]), r[0]))
+
+        actual = tag_usage(items, classify)
+        self.assertEqual([(u.key, u.variants, u.category, u.items) for u in actual], expected_rows)
+
     def test_without_classifier_and_empty(self):
         from core.tag_edit_service import tag_usage
         self.assertEqual(tag_usage([]), [])
