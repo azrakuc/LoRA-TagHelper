@@ -104,14 +104,14 @@ class ListImageFilesDepthTest(SubfolderTestCase):
                 self.assertTrue(_is_folder_link(link))
 
     def test_unreadable_subfolder_is_skipped_but_unreadable_root_raises(self):
-        original = type(self.root).iterdir
+        original = os.scandir
 
-        def iterdir(path):
-            if path.name == "a":
+        def scandir(path):
+            if os.path.basename(path) == "a":
                 raise PermissionError("denied")
             return original(path)
 
-        with mock.patch.object(type(self.root), "iterdir", iterdir), self.assertLogs("core.dataset", "WARNING"):
+        with mock.patch("core.dataset.os.scandir", scandir), self.assertLogs("core.dataset", "WARNING"):
             names = self.names(self.root, 2)
         self.assertNotIn("a/1.png", names)
         self.assertIn("b2/1.png", names)
