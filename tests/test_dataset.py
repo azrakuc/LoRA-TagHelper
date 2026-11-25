@@ -207,6 +207,30 @@ class DatasetModelTest(TempDirTestCase):
         DatasetModel(str(folder))
         self.assertFalse((folder / "1.txt").exists())
 
+    def test_differs_from_snapshot_equals_comparing_two_snapshots(self):
+        # v0.14.2: Undo に積むかの判断を、新しい辞書を作らずに行う。結果は「create_snapshot() != 前の状態」と同じ
+        folder = self.make_dataset_folder({f"{n}.png": f"a{n}, b, c" for n in range(1, 9)})
+        dataset = DatasetModel(str(folder))
+        before = dataset.create_snapshot()
+        self.assertFalse(dataset.differs_from_snapshot(before))
+        changes = {
+            "tags": lambda: dataset.items[3].current_tags.append("x"),
+            "tags replaced": lambda: setattr(dataset.items[0], "current_tags", ["z"]),
+            "checked": lambda: setattr(dataset.items[5], "is_checked", True),
+            "deleted": lambda: dataset.items[2].deleted_tags.append("gone"),
+            "removed always": lambda: dataset.items[7].removed_always_tags.append("gone"),
+        }
+        for name, change in changes.items():
+            dataset.restore_snapshot(before)
+            self.assertFalse(dataset.differs_from_snapshot(before), name)
+            change()
+            self.assertTrue(dataset.differs_from_snapshot(before), name)
+            self.assertEqual(dataset.differs_from_snapshot(before), dataset.create_snapshot() != before, name)
+        dataset.restore_snapshot(before)
+        dataset.items.pop()  # 画像が減った
+        self.assertTrue(dataset.differs_from_snapshot(before))
+        self.assertEqual(dataset.create_snapshot() != before, True)
+
     def test_total_modified(self):
         folder = self.make_dataset_folder({"1.png": "a", "2.png": "b", "3.png": None})
         dataset = DatasetModel(str(folder))

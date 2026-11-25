@@ -267,6 +267,23 @@ class ImageItem:
     def is_modified(self) -> bool:
         return self.current_tags != self.original_tags
 
+    @property
+    def snapshot_key(self) -> str:
+        """スナップショットの中での、この画像の名前（画像のパスの文字列）。1 万枚では、毎回文字列にするのが重いので覚えておく。"""
+        cached = self.__dict__.get("_snapshot_key")
+        if cached is None or cached[0] is not self.image_path:
+            cached = self.__dict__["_snapshot_key"] = (self.image_path, str(self.image_path))
+        return cached[1]
+
+    def matches_snapshot(self, snapshot: Dict[str, Any]) -> bool:
+        """to_snapshot() の結果と同じ状態か。"""
+        return (
+            snapshot["current_tags"] == self.current_tags
+            and snapshot["is_checked"] == self.is_checked
+            and snapshot["deleted_tags"] == self.deleted_tags
+            and snapshot["removed_always_tags"] == self.removed_always_tags
+        )
+
     def to_snapshot(self) -> Dict[str, Any]:
         """Undo用のスナップショット情報"""
         return {
@@ -349,13 +366,24 @@ class DatasetModel:
     def create_snapshot(self) -> Dict[str, Any]:
         """データセット全体のスナップショットを作成"""
         return {
-            str(item.image_path): item.to_snapshot()
+            item.snapshot_key: item.to_snapshot()
             for item in self.items
         }
+
+    def differs_from_snapshot(self, snapshot: Dict[str, Any]) -> bool:
+        """create_snapshot() の結果と、今の状態が違うか（``create_snapshot() != snapshot`` と同じ結果を、
+        新しい辞書を作らずに求める。Undo に積むかどうかの判断に使う）。"""
+        if len(snapshot) != len(self.items):  # 画像のパスは重ならないので、数が違えば、画像が増減している
+            return True
+        for item in self.items:
+            before = snapshot.get(item.snapshot_key)
+            if before is None or not item.matches_snapshot(before):
+                return True
+        return False
 
     def restore_snapshot(self, snapshot: Dict[str, Any]) -> None:
         """スナップショットから状態を復元"""
         for item in self.items:
-            key = str(item.image_path)
+            key = item.snapshot_key
             if key in snapshot:
                 item.restore_snapshot(snapshot[key])
