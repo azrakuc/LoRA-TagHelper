@@ -2,13 +2,14 @@ from typing import Optional, List
 from html import escape
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QCheckBox, QScrollArea, QGridLayout, QFrame, QSizePolicy
 )
 
 from core.dataset import ImageItem
-from ui.thumbnails import ThumbnailPixmapCache
+from ui.thumbnails import ThumbnailLoadToken, ThumbnailPixmapCache, get_thumbnail_loader
 from core.i18n import tr
 
 # サムネイルカードの共有キャッシュ（表示サイズごと）。他のタブと同じ読み込み処理を使う
@@ -31,8 +32,10 @@ class ThumbnailCard(QFrame):
     zoom_requested = Signal(object)   # self
 
     def __init__(self, item: ImageItem, target_tag: str = "", thumb_size: int = 140,
-                 show_confirm: bool = True, parent=None):
+                 show_confirm: bool = True, parent=None, defer_thumbnail: bool = False):
+        """defer_thumbnail=True のときは、画像を読まずに作る（一覧が、まとめて別のスレッドで読んで入れる）。"""
         super().__init__(parent)
+        self._defer_thumbnail = defer_thumbnail
         self.item = item
         self.target_tag = target_tag
         self.thumb_size = thumb_size
@@ -111,7 +114,8 @@ class ThumbnailCard(QFrame):
         self.chk_confirm.setVisible(self.show_confirm)
 
         # 非同期/遅延ロード
-        self.load_thumbnail()
+        if not self._defer_thumbnail:
+            self.load_thumbnail()
         self.update_tooltip()
 
     def _on_zoom_clicked(self):
@@ -125,6 +129,29 @@ class ThumbnailCard(QFrame):
         if pixmap.isNull():
             self.img_label.setText("Error")
             return
+        self.img_label.setPixmap(pixmap)
+
+    def show_cached_thumbnail(self) -> bool:
+        """読み込まずに出せるもの（読み込み済み・画像がない）を出す。あとで読み込みが要るときは False。"""
+        if not self.item.image_path.exists():
+            self.img_label.setText("No Image")
+            return True
+        pixmap = _card_cache(self.thumb_size).cached_pixmap(self.item.image_path)
+        if pixmap is None:
+            return False
+        if pixmap.isNull():
+            self.img_label.setText("Error")
+        else:
+            self.img_label.setPixmap(pixmap)
+        return True
+
+    def show_loaded_thumbnail(self, image: QImage):
+        """別のスレッドで読み込んだ画像を出し、読み込み済みのキャッシュに入れる。"""
+        if image.isNull():
+            self.img_label.setText("Error")
+            return
+        pixmap = QPixmap.fromImage(image)
+        _card_cache(self.thumb_size).put(self.item.image_path, pixmap)
         self.img_label.setPixmap(pixmap)
 
     def update_tooltip(self):
@@ -232,6 +259,9 @@ class ThumbnailGrid(QScrollArea):
         self.cards: List[ThumbnailCard] = []
         self.selected_card: Optional[ThumbnailCard] = None
         self._items_signature = None
+        # 別のスレッドで読み込み中のサムネイル。番号は、読み込みに渡した画像の順（_pending_cards の順）
+        self._thumbnail_token: Optional[ThumbnailLoadToken] = None
+        self._pending_cards: List[ThumbnailCard] = []
 
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
@@ -272,7 +302,7 @@ class ThumbnailGrid(QScrollArea):
         for idx, item in enumerate(items):
             card = ThumbnailCard(
                 item, target_tag=target_tag, thumb_size=self.thumb_size,
-                show_confirm=self.show_confirm,
+                show_confirm=self.show_confirm, defer_thumbnail=True,
             )
             card.clicked.connect(self._on_card_clicked)
             card.double_clicked.connect(self._on_card_double_clicked)
@@ -289,9 +319,33 @@ class ThumbnailGrid(QScrollArea):
         if self.cards:
             self._select_card(self.cards[0])
 
+        self._start_thumbnail_loading()
         self.action_selection_changed.emit()
 
+    def _start_thumbnail_loading(self):
+        """カードの画像を、別のスレッドで並べて読む。画面に近い順（一覧の先頭から）に出てくる。"""
+        self._pending_cards = [card for card in self.cards if not card.show_cached_thumbnail()]
+        if not self._pending_cards:
+            return
+        cache = _card_cache(self.thumb_size)
+        self._thumbnail_token = get_thumbnail_loader().start(
+            [str(card.item.image_path) for card in self._pending_cards],
+            cache.box, cache.oversample, self._on_thumbnail_ready,
+        )
+
+    def _on_thumbnail_ready(self, token, index: int, image: QImage):
+        if token is not self._thumbnail_token:
+            return  # 一覧が作り直されたあとに届いた、前の一覧の画像
+        self._pending_cards[index].show_loaded_thumbnail(image)
+
+    def _cancel_thumbnail_loading(self):
+        if self._thumbnail_token is not None:
+            self._thumbnail_token.cancel()
+        self._thumbnail_token = None
+        self._pending_cards = []
+
     def clear(self):
+        self._cancel_thumbnail_loading()
         for card in self.cards:
             self.grid_layout.removeWidget(card)
             card.deleteLater()
