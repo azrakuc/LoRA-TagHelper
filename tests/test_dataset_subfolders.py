@@ -11,7 +11,7 @@ import sys
 import unittest
 from unittest import mock
 
-from tests.helpers import DUMMY_IMAGE_BYTES, TempDirTestCase
+from tests.helpers import DUMMY_IMAGE_BYTES, CallRecorder, TempDirTestCase
 from core.backup_manager import BACKUP_DIR_NAME, BACKUP_INFO_NAME, BackupManager, read_backup_depth
 from core.config_manager import ConfigManager
 from core.dataset import MAX_SCAN_DEPTH, DatasetModel, _is_folder_link, clamp_scan_depth, list_image_files
@@ -273,16 +273,17 @@ class DatasetViewDepthTest(SubfolderTestCase):
         self.assertEqual(combo.itemText(0), "0（フォルダ直下のみ）")
 
     def test_choosing_a_depth_without_an_open_folder_only_saves_it(self):
-        with mock.patch("ui.views.dataset_view.QMessageBox.question") as question:
+        question = CallRecorder()   # MagicMock は、引数の親の部品を記録して持ち続ける（#41）
+        with mock.patch("ui.views.dataset_view.QMessageBox.question", question):
             self.view._on_depth_selected(1)
-        question.assert_not_called()
+        self.assertFalse(question.called)
         self.assertEqual(ConfigManager(self.tmp / "config.json").dataset_scan_depth, 1)
 
     def test_choosing_a_depth_with_an_open_folder_asks_and_reloads(self):
         from PySide6.QtWidgets import QMessageBox
         root = self.make_tree({"1.png": "x", "a/1.png": "y"})
         self.dataset.load(str(root), depth=2)
-        with mock.patch("ui.views.dataset_view.QMessageBox.question", return_value=QMessageBox.Yes), \
+        with mock.patch("ui.views.dataset_view.QMessageBox.question", CallRecorder(QMessageBox.Yes)), \
                 mock.patch.object(self.view, "load_folder") as load_folder:
             self.view._on_depth_selected(0)
         load_folder.assert_called_once_with(str(root))
@@ -293,7 +294,8 @@ class DatasetViewDepthTest(SubfolderTestCase):
         self.dataset.load(str(root), depth=2)
         self.dataset.items[0].current_tags = ["edited"]
         answers = iter([QMessageBox.Yes, QMessageBox.No])
-        with mock.patch("ui.views.dataset_view.QMessageBox.question", side_effect=lambda *a, **k: next(answers)), \
+        with mock.patch("ui.views.dataset_view.QMessageBox.question",
+                        CallRecorder(side_effect=lambda *a, **k: next(answers))), \
                 mock.patch.object(self.view, "load_folder") as load_folder:
             self.view._on_depth_selected(0)
         load_folder.assert_not_called()

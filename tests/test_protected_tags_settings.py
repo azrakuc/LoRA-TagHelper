@@ -17,7 +17,7 @@ try:
 except ImportError:
     HAS_QT = False
 
-from tests.helpers import TempDirTestCase
+from tests.helpers import CallRecorder, TempDirTestCase
 
 if HAS_QT:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -36,7 +36,8 @@ class SettingsViewTest(TempDirTestCase):
         self.view = SettingsView(self.config)
         self.addCleanup(setattr, self, "view", None)
         for name in ("information", "warning", "critical"):
-            patcher = mock.patch.object(QMessageBox, name)
+            # MagicMock は、引数の親の部品を記録して持ち続ける（#41）
+            patcher = mock.patch.object(QMessageBox, name, CallRecorder())
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -102,7 +103,7 @@ class SettingsViewTest(TempDirTestCase):
         self.assertFalse(sort_tab.chk_strict_mode.isEnabled())
 
         with mock.patch("ui.views.dictionary_settings_view.QFileDialog.getOpenFileName",
-                        return_value=(str(path), "")):
+                        CallRecorder((str(path), ""))):
             self.view.dictionary_settings_tab._browse_dictionary()
         self.assertEqual(self.view.dictionary_settings_tab.dictionary_path(), str(path))
         self.assertFalse(sort_tab.custom_dictionary_box.isEnabled())  # JSON辞書があるときは無効
@@ -132,7 +133,7 @@ class SettingsViewTest(TempDirTestCase):
         moved_order = dictionary_tab.get_group_order()
         self.assertNotEqual(moved_order, list(DEFAULT_GROUP_ORDER))
 
-        with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+        with mock.patch.object(QMessageBox, "question", CallRecorder(QMessageBox.Yes)):
             sort_tab._reset_to_default()
         self.assertEqual(sort_tab.spin_default_fixed.value(), 1)
         self.assertEqual(sort_tab.txt_fixed_positions.toPlainText(), "")
@@ -140,7 +141,7 @@ class SettingsViewTest(TempDirTestCase):
         self.assertEqual(dictionary_tab.custom_groups_data, {"attire": ["my_tag"]})
 
         sort_tab.spin_default_fixed.setValue(5)
-        with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+        with mock.patch.object(QMessageBox, "question", CallRecorder(QMessageBox.Yes)):
             dictionary_tab._reset_categories()
         self.assertEqual(dictionary_tab.get_group_order(), list(DEFAULT_GROUP_ORDER))
         self.assertEqual(dictionary_tab.custom_groups_data, {})
@@ -166,7 +167,7 @@ class StripWeightsSettingTest(TempDirTestCase):
         from core.config_manager import ConfigManager
         self.config = ConfigManager(self.tmp / "config.json")
         for name in ("information", "warning", "critical"):
-            patcher = mock.patch.object(QMessageBox, name)
+            patcher = mock.patch.object(QMessageBox, name, CallRecorder())
             patcher.start()
             self.addCleanup(patcher.stop)
 

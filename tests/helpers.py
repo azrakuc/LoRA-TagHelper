@@ -96,6 +96,42 @@ class TempDirTestCase(unittest.TestCase):
         return folder
 
 
+def _is_qt_object(value) -> bool:
+    """value が QObject（部品など）か。PySide6 を読み込んでいなければ False（画面のないテストでも使える）。"""
+    qt_core = sys.modules.get("PySide6.QtCore")
+    return qt_core is not None and isinstance(value, qt_core.QObject)
+
+
+class CallRecorder:
+    """テストで差し替える関数（ダイアログなど）の代わり。呼び出しの引数を記録し、return_value を返す。
+
+    ``mock.MagicMock`` で差し替えると、呼び出しの記録（call_args_list）が、引数で渡された親の部品を持ち続ける。
+    MagicMock はそれ自体が循環参照を持つので、その部品が GC まで消えなくなる（#41）。
+    ここでは、QObject（親の部品など）は ``None`` に置き換えて記録し、持たない。
+    side_effect を渡すと、呼ばれるたびに side_effect(*args, **kwargs) の戻り値を返す。
+    """
+
+    def __init__(self, return_value=None, side_effect=None):
+        self.return_value = return_value
+        self.side_effect = side_effect
+        self.calls = []   # [(args, kwargs)]。QObject は None
+
+    def __call__(self, *args, **kwargs):
+        self.calls.append((tuple(None if _is_qt_object(v) else v for v in args),
+                           {k: None if _is_qt_object(v) else v for k, v in kwargs.items()}))
+        if self.side_effect is not None:
+            return self.side_effect(*args, **kwargs)
+        return self.return_value
+
+    @property
+    def called(self) -> bool:
+        return bool(self.calls)
+
+    @property
+    def last_args(self) -> tuple:
+        return self.calls[-1][0]
+
+
 class _Marker:
     """caller_is_released_without_gc の目印（弱参照を作れるオブジェクト）。"""
 

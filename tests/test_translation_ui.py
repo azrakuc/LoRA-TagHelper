@@ -331,7 +331,10 @@ class BackgroundRunTest(TranslationUITestBase):
 
     def test_save_failure_is_reported(self):
         self.enable_ai()
-        with mock.patch.object(TranslationStore, "save", side_effect=OSError("disk full")):
+        def disk_full(*_args):
+            raise OSError("disk full")   # 毎回新しい例外を作る（unexpected_error と同じ理由。#41）
+
+        with mock.patch.object(TranslationStore, "save", side_effect=disk_full):
             with self.assertLogs("ui.widgets.translation_ui", level="WARNING"):
                 translation_ui.translate_missing(None, ["zxzx"])
         self.assertIn("disk full", self.infos[-1])

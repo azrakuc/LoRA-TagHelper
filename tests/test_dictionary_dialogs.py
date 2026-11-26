@@ -11,6 +11,8 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
+from tests.helpers import CallRecorder
+
 try:
     import PySide6  # noqa: F401
     HAS_QT = True
@@ -207,9 +209,10 @@ class TagCheckOtherCategoryTest(unittest.TestCase):
         self.config.tag_dictionary_path = ""
         self.view.refresh_views()
         self.assertEqual(self.view.lbl_other_count.text(), "（JSON辞書が未設定）")
-        with mock.patch("ui.views.tag_check_view.QMessageBox.information") as info:
+        info = CallRecorder()   # MagicMock は、引数の親の部品を記録して持ち続ける（#41）
+        with mock.patch("ui.views.tag_check_view.QMessageBox.information", info):
             self.view.btn_classify_other.click()
-        info.assert_called_once()
+        self.assertEqual(len(info.calls), 1)
 
 
 if __name__ == "__main__":
