@@ -3,6 +3,7 @@
 import os
 import time
 import unittest
+from contextlib import contextmanager
 from unittest import mock
 
 from tests.helpers import TempDirTestCase
@@ -81,11 +82,27 @@ class HistoryViewTest(TempDirTestCase):
                 expected.append((f"{tag} ({len(files)}件)", files))
         return expected
 
+    @contextmanager
+    def counting_loads(self):
+        """_load_project_details の呼び出しを数える（読み込んだフォルダのリストを返す）。
+
+        ``mock.patch.object(self.view, ..., wraps=self.view._load_project_details)`` は、
+        「部品 → mock → 部品のメソッド → 部品」の循環になり、部品が GC まで消えなかった（#41）。
+        クラスの関数を、部品を持たない関数で包む。
+        """
+        loads = []
+        original = HistoryView._load_project_details
+
+        def counted(view, folder_path):
+            loads.append(folder_path)
+            return original(view, folder_path)
+        with mock.patch.object(HistoryView, "_load_project_details", counted):
+            yield loads
+
     def test_refresh_loads_the_project_only_once(self):
-        with mock.patch.object(self.view, "_load_project_details",
-                               wraps=self.view._load_project_details) as load:
+        with self.counting_loads() as load:
             self.view.refresh_history()
-        self.assertEqual(load.call_count, 1)
+        self.assertEqual(len(load), 1)
         self.assertEqual(self.table_files(), ["x5.png", "img4.png", "x3.png", "img2.png", "x1.png"])
         self.assertEqual(self.summary(), self.expected_summary())
 
@@ -99,13 +116,12 @@ class HistoryViewTest(TempDirTestCase):
 
     def test_typing_in_the_filter_refreshes_once_after_a_pause(self):
         self.view.refresh_history()
-        with mock.patch.object(self.view, "_load_project_details",
-                               wraps=self.view._load_project_details) as load:
+        with self.counting_loads() as load:
             for text in ("s", "sm", "smi"):
                 self.view.txt_search_tag.setText(text)
-            self.assertEqual(load.call_count, 0)         # 打っている間は作り直さない
+            self.assertEqual(len(load), 0)         # 打っている間は作り直さない
             self.assertEqual(len(self.table_files()), 5)
-            self.assertTrue(wait_until(lambda: load.call_count == 1,
+            self.assertTrue(wait_until(lambda: len(load) == 1,
                                        seconds=history_view.FILTER_DELAY_MS / 1000 + 2))
         self.assertEqual(self.table_files(), ["img4.png", "x3.png", "x1.png"])
 
@@ -113,14 +129,13 @@ class HistoryViewTest(TempDirTestCase):
         self.view.refresh_history()
         self.view.txt_search_tag.setText("hat")
         self.view._refresh_project_details()
-        with mock.patch.object(self.view, "_load_project_details",
-                               wraps=self.view._load_project_details) as load:
+        with self.counting_loads() as load:
             self.view._clear_filters()
-            self.assertEqual(load.call_count, 1)
+            self.assertEqual(len(load), 1)
             self.assertEqual(len(self.table_files()), 5)
             time.sleep(history_view.FILTER_DELAY_MS / 1000 + 0.1)
             QApplication.processEvents()
-        self.assertEqual(load.call_count, 1)
+        self.assertEqual(len(load), 1)
 
 
 if __name__ == "__main__":

@@ -32,11 +32,33 @@ class _ActivatableView(_View):
         self.activated += 1
 
 
+class _CurrentView:
+    """表示中の画面（テストで切り替える）。DatasetEvents の is_active に渡す。
+
+    lambda で ``self.current`` を読むと、lambda がテスト自身を持ち、テストは events を持つので、
+    循環参照になる（#41）。この入れ物だけを渡す。
+    """
+
+    def __init__(self):
+        self.view = None
+
+    def __call__(self, view) -> bool:
+        return view is self.view
+
+
 @unittest.skipUnless(HAS_QT, "PySide6 is not installed")
 class DatasetEventsTest(unittest.TestCase):
+    @property
+    def current(self):
+        return self._current.view
+
+    @current.setter
+    def current(self, view):
+        self._current.view = view
+
     def setUp(self):
-        self.current = None
-        self.events = DatasetEvents(is_active=lambda view: view is self.current)
+        self._current = _CurrentView()
+        self.events = DatasetEvents(is_active=self._current)
         self.a, self.b = _View("a"), _ActivatableView("b")
         self.events.register(self.a)
         self.events.register(self.b)

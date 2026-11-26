@@ -16,7 +16,7 @@ except ImportError:
 
 if HAS_QT:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PySide6.QtCore import QObject, Slot
+    from PySide6.QtCore import QEvent, QObject, Slot
     from PySide6.QtGui import QColor, QImage
     from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -206,6 +206,23 @@ class FinishedThreadIsCurrentTest(unittest.TestCase):
         self.assertTrue(finished_thread_is_current(owner, None))
 
 
+if HAS_QT:
+    class _ShowSpy(QObject):
+        """別のウインドウとして表示された部品を記録する（Issue #10 のテスト用）。
+
+        テストの中でクラスを作ると、クラスはそれ自体が循環参照を持つので、テストのたびに GC まで残る（#41）。
+        """
+
+        def __init__(self):
+            super().__init__()
+            self.shown = []
+
+        def eventFilter(self, obj, event):
+            if event.type() == QEvent.Show and obj.isWidgetType() and obj.isWindow():
+                self.shown.append(type(obj).__name__)
+            return False
+
+
 @unittest.skipUnless(HAS_QT, "PySide6 is not installed")
 class ThumbnailTest(TempDirTestCase):
     def make_image(self, name, width, height, color="red"):
@@ -309,20 +326,11 @@ class ThumbnailTest(TempDirTestCase):
     def test_thumbnail_card_shows_no_separate_window_while_built(self):
         # Issue #10: the "確認済" checkbox was made visible before it had a parent, so it
         # flashed as a small top-level window for every card.
-        from PySide6.QtCore import QEvent, QObject
-
         from core.dataset import ImageItem
         from ui.widgets.thumbnail_grid import ThumbnailCard
 
-        shown = []
-
-        class _ShowSpy(QObject):
-            def eventFilter(self, obj, event):
-                if event.type() == QEvent.Show and obj.isWidgetType() and obj.isWindow():
-                    shown.append(type(obj).__name__)
-                return False
-
         spy = _ShowSpy()
+        shown = spy.shown
         APP.installEventFilter(spy)
         try:
             path = self.make_image("card.png", 50, 50)

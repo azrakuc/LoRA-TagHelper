@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable, Dict, Optional, Sequence, Union
 
+import shiboken6
 from PySide6.QtCore import QObject, QSize, Qt, QThread, Signal
 from PySide6.QtGui import QIcon, QImage, QImageReader, QPixmap
 
@@ -290,8 +291,18 @@ class ThumbnailLoader(QObject):
         if error:
             logger.warning("サムネイルの読み込みを途中でやめました: %s", error)
 
+    def _forget_finished_threads(self) -> None:
+        """終わったスレッド（後片付けで消えたものも）を一覧から外す。
+
+        送り手（``sender()``）では見分けない。重いときは、スレッドの後片付け（``deleteLater``）がこの処理より
+        先に動き、送り手がもう分からない（``None``）。それで一覧から外れず、GC も止まったままになっていた。
+        """
+        for thread in list(self._running):
+            if not shiboken6.isValid(thread) or thread.isFinished():
+                del self._running[thread]
+
     def _on_thread_finished(self) -> None:
-        self._running.pop(self.sender(), None)
+        self._forget_finished_threads()
         if not self._running and self._gc_was_enabled:
             # GUI スレッドで呼ばれる。止めていた間のごみは、ここですぐ集める（あとで、ほかの処理の途中に
             # まとめて集めると、そのときに動いているほかのスレッドとぶつかって落ちることがあった）
@@ -304,7 +315,8 @@ class ThumbnailLoader(QObject):
         for _thread, worker in running:
             worker.token.cancel()
         for thread, _worker in running:
-            thread.wait(timeout_ms)
+            if shiboken6.isValid(thread):   # 後片付けで消えたスレッドは、もう終わっている
+                thread.wait(timeout_ms)
 
 
 _loader: Optional[ThumbnailLoader] = None

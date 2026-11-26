@@ -10,7 +10,7 @@ try:
 except ImportError:
     HAS_QT = False
 
-from tests.helpers import DUMMY_IMAGE_BYTES, TempDirTestCase
+from tests.helpers import DUMMY_IMAGE_BYTES, CallRecorder, TempDirTestCase
 
 if HAS_QT:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -93,10 +93,11 @@ class RemoveTagsTabTest(TempDirTestCase):
 
     def test_direct_input_targets_any_category_and_reports_missing(self):
         self.tab.direct_input.setText("Long_Hair, nothing_here")
-        with mock.patch.object(QMessageBox, "information") as info:
+        info = CallRecorder()   # MagicMock は、引数の親の部品を記録して持ち続ける（#41）
+        with mock.patch.object(QMessageBox, "information", info):
             self.tab._add_direct_input()
         self.assertEqual(self.tab._targets, ["long hair"])
-        self.assertIn("nothing here", info.call_args.args[2])
+        self.assertIn("nothing here", info.last_args[2])
 
     def test_tag_on_every_image_warns_and_defaults_to_no(self):
         self.tab.direct_input.setText("1girl")
