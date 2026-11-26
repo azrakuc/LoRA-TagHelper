@@ -4,6 +4,7 @@ import gc
 import os
 import time
 import unittest
+from unittest import mock
 
 from tests.helpers import TempDirTestCase
 
@@ -15,6 +16,7 @@ except ImportError:
 
 if HAS_QT:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    import shiboken6
     from PySide6.QtGui import QColor, QImage
     from PySide6.QtWidgets import QApplication
 
@@ -22,7 +24,7 @@ if HAS_QT:
 
     from core.dataset import ImageItem
     from ui.thumbnails import (
-        ThumbnailPixmapCache, get_thumbnail_loader, load_thumbnail_image, load_thumbnail_pixmap,
+        ThumbnailLoader, ThumbnailPixmapCache, get_thumbnail_loader, load_thumbnail_image, load_thumbnail_pixmap,
     )
     from ui.widgets.thumbnail_grid import ThumbnailGrid
 
@@ -153,6 +155,31 @@ class ThumbnailLoadingTest(TempDirTestCase):
         grid.set_items(self.make_items(5))
         self.assertTrue(wait_until(lambda: not get_thumbnail_loader()._running))
         self.assertFalse(gc.isenabled())
+
+    def test_thread_is_forgotten_even_if_it_was_deleted_before_the_finished_slot_runs(self):
+        # 重いときは、終わったスレッドの後片付け（deleteLater）が、ThumbnailLoader の終わりの処理より先に動き、
+        # 送り手（sender()）がもう分からない。送り手で見分けていたので、一覧から外れず、GC も止まったままだった
+        # （全テストの 5 回に 1 回、stop_all が消えたスレッドを待とうとして RuntimeError になった）
+        self.assertTrue(wait_until(lambda: not get_thumbnail_loader()._running))
+        self.addCleanup(gc.enable)
+        gc.enable()
+        grid = ThumbnailGrid(thumb_size=BOX)
+        with mock.patch.object(ThumbnailLoader, "sender", lambda _self: None):   # 送り手が消えた状態
+            grid.set_items(self.make_items(3))
+            self.assertTrue(wait_until(lambda: not get_thumbnail_loader()._running))
+        self.assertTrue(gc.isenabled())
+        get_thumbnail_loader().stop_all()
+
+    def test_stop_all_skips_threads_that_were_already_deleted(self):
+        loader = get_thumbnail_loader()
+        self.assertTrue(wait_until(lambda: not loader._running))
+        grid = ThumbnailGrid(thumb_size=BOX)
+        grid.set_items(self.make_items(3))
+        thread, worker = next(iter(loader._running.items()))
+        self.assertTrue(wait_until(lambda: not shiboken6.isValid(thread)))   # 後片付けで消える
+        loader._running[thread] = worker   # 一覧に残ってしまった場合
+        loader.stop_all()                  # 消えたスレッドを待とうとして、エラーにならない
+        loader._running.clear()
 
     def test_pixmap_cache_put_and_cached(self):
         path = self.make_image("c.png", 100, 50)
