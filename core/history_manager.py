@@ -61,9 +61,24 @@ class HistoryManager:
         self.history_file: Path = history_file or DEFAULT_HISTORY_FILE
         self.records: List[HistoryRecord] = []
         self.projects: Dict[str, Dict[str, str]] = {}
+        # フォルダの表記 → 正規化したパス。Path.resolve() は OS への問い合わせで遅く（Windows で 1 回 0.1 ms 以上）、
+        # 履歴の 1 件ごとに呼ぶと、削除履歴の画面を開くのに数秒かかるため、表記ごとに 1 回だけ求める
+        self._normalized_folders: Dict[str, str] = {}
         self.load()
 
+    def normalize_folder(self, folder_path: str) -> str:
+        """フォルダのパスを、比べるための形（``str(Path(folder_path).resolve())``）にする。結果は覚えておく。
+
+        覚えた結果は ``load()`` で捨てる（アプリの起動中にフォルダのリンク先が変わった場合も、読み直せば正しくなる）。
+        """
+        normalized = self._normalized_folders.get(folder_path)
+        if normalized is None:
+            normalized = str(Path(folder_path).resolve())
+            self._normalized_folders[folder_path] = normalized
+        return normalized
+
     def load(self) -> None:
+        self._normalized_folders = {}
         if self.history_file.exists():
             try:
                 with open(self.history_file, "r", encoding="utf-8") as f:
@@ -168,8 +183,8 @@ class HistoryManager:
         """条件に応じた履歴レコードの絞り込み検索"""
         results = self.records
         if folder_path:
-            norm_target = str(Path(folder_path).resolve())
-            results = [r for r in results if str(Path(r.folder_path).resolve()) == norm_target]
+            norm_target = self.normalize_folder(folder_path)
+            results = [r for r in results if self.normalize_folder(r.folder_path) == norm_target]
         if tag_query:
             tag_q = tag_query.lower().strip()
             results = [r for r in results if tag_q in r.deleted_tag.lower()]

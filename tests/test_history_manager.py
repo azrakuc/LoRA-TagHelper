@@ -1,6 +1,8 @@
 """Characterization tests for core.history_manager (history.json format)."""
 
 import json
+from pathlib import Path
+from unittest import mock
 
 from tests.helpers import TempDirTestCase
 from core.history_manager import HistoryManager, HistoryRecord
@@ -100,3 +102,32 @@ class HistoryManagerTest(TempDirTestCase):
         manager.register_project(str(self.tmp))
         self.assertIn(str(self.tmp.resolve()), manager.projects)
         self.assertTrue(self.history_path().exists())
+
+    def test_project_filter_equals_resolving_every_record(self):
+        folder = self.tmp / "a"
+        folder.mkdir()
+        spellings = [str(folder), str(folder / "." ), str(folder / ".." / "a"), str(self.tmp / "b")]
+        manager = HistoryManager(self.history_path())
+        for n, spelling in enumerate(spellings * 3):
+            manager.add_records(spelling, [record_data(f"{n}.png")])
+        for target in spellings:
+            plain = [r for r in manager.records
+                     if str(Path(r.folder_path).resolve()) == str(Path(target).resolve())]
+            self.assertEqual(manager.filter_records(folder_path=target), plain, target)
+        self.assertEqual(len(manager.filter_records(folder_path=str(folder))), 9)
+
+    def test_each_folder_spelling_is_resolved_only_once(self):
+        folder_a, folder_b = str(self.tmp / "a"), str(self.tmp / "b")
+        manager = HistoryManager(self.history_path())
+        manager.add_records(folder_a, [record_data(f"{n}.png") for n in range(50)])
+        manager.add_records(folder_b, [record_data(f"{n}.png") for n in range(50)])
+        manager.load()  # 読み直すと、覚えた結果は捨てる
+        original = Path.resolve
+        with mock.patch.object(Path, "resolve", autospec=True, side_effect=original) as resolve:
+            for _ in range(3):
+                self.assertEqual(len(manager.get_project_records(folder_a)), 50)
+            self.assertEqual(resolve.call_count, 2)    # a と b を 1 回ずつ（100 件・3 回の呼び出しでも）
+            manager.load()
+            resolve.reset_mock()                       # load() 自体も、プロジェクトの一覧のパスを確かめる
+            manager.get_project_records(folder_a)
+            self.assertEqual(resolve.call_count, 2)    # 読み直したあとは、もう一度求める

@@ -6,6 +6,7 @@ EXIF の回転情報は反映しない（ファイルに保存されたままの
 """
 
 import atexit
+import gc
 import logging
 import os
 from collections import OrderedDict
@@ -258,17 +259,26 @@ class ThumbnailLoader(QObject):
 
     スレッドの持ち主を、画面の部品ではなくこのオブジェクトにする。一覧が作り直されたり、部品が消えたり
     しても、読み込み中のスレッドが先に壊れない（読み込み中のスレッドが消えると、Qt が異常終了する）。
+
+    読み込み中は、Python の自動のごみ回収（GC）を止め、すべて読み終えたら GUI スレッドで元に戻す。
+    GC は、そのときに動いているスレッドで、Qt の部品の Python 側のオブジェクトもたどる。GUI スレッドが
+    GIL を手放して部品を消している最中に、読み込みのスレッドで GC が走ると、消えかけの部品に触れて
+    アクセス違反で落ちる（v0.14.2 の開発中に、全テストで毎回、一覧の作り直しの繰り返しで 3 回に 2 回起きた）。
     """
 
     def __init__(self) -> None:
         super().__init__()
         self._running: Dict[QThread, ThumbnailLoadWorker] = {}
+        self._gc_was_enabled = False   # 読み込みを始める前に、自動の GC が有効だったか
 
     def start(self, paths: Sequence[str], box: int, oversample: int,
               on_image: Callable[[object, int, QImage], None]) -> ThumbnailLoadToken:
         """paths を読み始める。画像が 1 枚読めるたびに on_image(token, 番号, 画像) が GUI スレッドで呼ばれる。
         on_image は QObject のメソッドを渡すこと（部品が消えると、つなぎも自動で切れる）。"""
         token = ThumbnailLoadToken()
+        if not self._running:
+            self._gc_was_enabled = gc.isenabled()
+            gc.disable()
         worker = ThumbnailLoadWorker(token, paths, box, oversample)
         worker.image_ready.connect(on_image)
         thread = start_worker(self, worker, on_finished=self._on_worker_finished,
@@ -282,6 +292,11 @@ class ThumbnailLoader(QObject):
 
     def _on_thread_finished(self) -> None:
         self._running.pop(self.sender(), None)
+        if not self._running and self._gc_was_enabled:
+            # GUI スレッドで呼ばれる。止めていた間のごみは、ここですぐ集める（あとで、ほかの処理の途中に
+            # まとめて集めると、そのときに動いているほかのスレッドとぶつかって落ちることがあった）
+            gc.enable()
+            gc.collect()
 
     def stop_all(self, timeout_ms: int = 10000) -> None:
         """読み込み中のものをやめさせ、スレッドが終わるのを待つ（アプリの終了前に呼ぶ）。"""
