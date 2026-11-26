@@ -65,6 +65,10 @@
 - 不具合を直すときは、修正前のコードで失敗するテストを足す。
 - たまにしか起きない不具合の確認は、1 回ではなく、複数回（10〜20 回）流して数える。
 - テストで `addCleanup(x.deleteLater)` を使わない。参照を手放して消す（`tests/helpers.py` の説明を参照）。
+- 画面のテストを足したら、`python tools/check_qt_cycles.py` で、テストのあとに部品が循環参照に残っていないかを確かめる（Issue #41）。残ると、GC が別のスレッドで部品を回収して落ちることがある。よくある原因:
+  - ダイアログの関数を `MagicMock` で差し替える（呼び出しの記録が親の部品を持つ）。`tests/helpers.py` の `CallRecorder` を使う。
+  - `side_effect` に例外を 1 つだけ渡す（mock が例外をトレースバックごと持つ）。毎回新しい例外を作る関数を渡す。
+  - lambda や mock が、テスト自身や部品を持つ。
 - 翻訳ファイルが最新かは、`python tools/update_locales.py --check` で確かめる。
 
 ## 5. 文書
