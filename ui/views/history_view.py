@@ -1,8 +1,8 @@
-from typing import Optional, List
+from typing import Dict, List, Optional
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QTableWidget, QTableWidgetItem, QHeaderView,
@@ -15,6 +15,10 @@ from core.dataset import DatasetModel
 from core.backup_manager import BACKUP_TIMESTAMP_FORMAT, BackupManager
 from ui.style import LABEL_HINT, LABEL_SECTION_TITLE, set_label_role
 from core.i18n import tr
+
+
+# 絞り込みの入力欄は、打ち終わってこの時間が過ぎてから表示を作り直す（1 文字ごとに作り直すと、履歴が多いと入力が止まる）
+FILTER_DELAY_MS = 250
 
 
 class HistoryView(QWidget):
@@ -34,6 +38,10 @@ class HistoryView(QWidget):
         self.current_records: List[HistoryRecord] = []
         self.current_project_path: Optional[str] = None
         self.current_restore_points: List[Path] = []
+        self._filter_timer = QTimer(self)
+        self._filter_timer.setSingleShot(True)
+        self._filter_timer.setInterval(FILTER_DELAY_MS)
+        self._filter_timer.timeout.connect(self._refresh_project_details)
 
         self._init_ui()
 
@@ -91,12 +99,12 @@ class HistoryView(QWidget):
         filter_layout.addWidget(QLabel(tr("タグ:")))
         self.txt_search_tag = QLineEdit()
         self.txt_search_tag.setPlaceholderText(tr("削除タグを絞り込み"))
-        self.txt_search_tag.textChanged.connect(self._refresh_project_details)
+        self.txt_search_tag.textChanged.connect(self._filter_timer.start)
         filter_layout.addWidget(self.txt_search_tag)
         filter_layout.addWidget(QLabel(tr("ファイル:")))
         self.txt_search_file = QLineEdit()
         self.txt_search_file.setPlaceholderText(tr("ファイル名を絞り込み"))
-        self.txt_search_file.textChanged.connect(self._refresh_project_details)
+        self.txt_search_file.textChanged.connect(self._filter_timer.start)
         filter_layout.addWidget(self.txt_search_file)
         btn_clear = QPushButton(tr("クリア"))
         btn_clear.clicked.connect(self._clear_filters)
@@ -178,10 +186,12 @@ class HistoryView(QWidget):
             item.setData(Qt.UserRole, path)
             item.setToolTip(path)
             self.list_projects.addItem(item)
+        if active_path:
+            # 選択のシグナルを止めたまま選ぶ（シグナルからも読み込むと、同じ読み込みが 2 回になる）
+            self.list_projects.setCurrentRow(0)
         self.list_projects.blockSignals(False)
 
         if active_path:
-            self.list_projects.setCurrentRow(0)
             self._load_project_details(active_path)
         else:
             self.current_project_path = None
@@ -193,24 +203,24 @@ class HistoryView(QWidget):
             self._load_project_details(item.data(Qt.UserRole))
 
     def _load_project_details(self, folder_path: str):
+        self._filter_timer.stop()  # 今の入力欄の内容で作り直すので、待っている更新は要らない
         self.current_project_path = folder_path
-        records = self.history_mgr.get_project_records(folder_path)
+        all_records = self.history_mgr.get_project_records(folder_path)
         tag_query = self.txt_search_tag.text().strip()
         file_query = self.txt_search_file.text().strip()
         records = [
             record
-            for record in records
+            for record in all_records
             if (not tag_query or tag_query.casefold() in record.deleted_tag.casefold())
             and (not file_query or file_query.casefold() in record.filename.casefold())
         ]
         self.current_records = list(reversed(records))
 
-        all_records = self.history_mgr.get_project_records(folder_path)
         self.lbl_project_title.setText(
             tr("{folder_path}    |    削除記録 {all_records_count}件", folder_path=folder_path, all_records_count=len(all_records))
         )
         self._populate_history_table()
-        self._populate_tag_summary(folder_path, tag_query, file_query)
+        self._populate_tag_summary(records)
         self._populate_restore_points(Path(folder_path))
 
     def _clear_project_details(self):
@@ -244,19 +254,16 @@ class HistoryView(QWidget):
         else:
             self.browser_detail.clear()
 
-    def _populate_tag_summary(self, folder_path: str, tag_query: str, file_query: str):
+    def _populate_tag_summary(self, records: List[HistoryRecord]):
+        """絞り込み済みの records（古い順）を、削除したタグごとにまとめて出す。
+
+        タグは最初に削除した順、タグの中は古い順（``get_deleted_tags_summary`` を絞り込んだ結果と同じ並び）。
+        """
         self.tree_summary.clear()
-        grouped = self.history_mgr.get_deleted_tags_summary(folder_path=folder_path)
-        for tag, tag_records in grouped.items():
-            if tag_query and tag_query.casefold() not in tag.casefold():
-                continue
-            matching_records = [
-                record
-                for record in tag_records
-                if not file_query or file_query.casefold() in record.filename.casefold()
-            ]
-            if not matching_records:
-                continue
+        grouped: Dict[str, List[HistoryRecord]] = {}
+        for record in records:
+            grouped.setdefault(record.deleted_tag, []).append(record)
+        for tag, matching_records in grouped.items():
             tag_item = QTreeWidgetItem([tr("{tag} ({matching_records_count}件)", tag=tag, matching_records_count=len(matching_records)), "", "", ""])
             tag_item.setExpanded(True)
             for record in matching_records:
@@ -333,7 +340,7 @@ class HistoryView(QWidget):
     def _clear_filters(self):
         self.txt_search_tag.clear()
         self.txt_search_file.clear()
-        self._refresh_project_details()
+        self._refresh_project_details()  # すぐに作り直す（入力欄の変化で始まった待ちは、ここで止まる）
 
     def _on_row_selected(self):
         selected_rows = self.table_history.selectionModel().selectedRows()
