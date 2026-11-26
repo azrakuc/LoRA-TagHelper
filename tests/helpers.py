@@ -9,10 +9,12 @@ repository's own config.json / history.json are never touched.
   変数に ``None`` を入れるなどして参照を手放し、Python 側で消えるようにする。
 """
 
+import gc
 import struct
 import sys
 import tempfile
 import unittest
+import weakref
 import zlib
 from pathlib import Path
 
@@ -92,3 +94,27 @@ class TempDirTestCase(unittest.TestCase):
             else:
                 txt_path.write_text(caption, encoding="utf-8")
         return folder
+
+
+class _Marker:
+    """caller_is_released_without_gc の目印（弱参照を作れるオブジェクト）。"""
+
+
+def caller_is_released_without_gc(call) -> bool:
+    """call() を呼んだ関数のローカル変数が、関数を抜けたら GC なしで消えるか（#40）。
+
+    call() の中で、例外のトレースバックが循環参照になると、実行状態（フレーム）は呼び出し元を順に持つので、
+    呼び出し元のローカル変数（画面部品など）が、GC が走るまで消えなくなる。目印を持つ関数の中で call() を呼び、
+    自動の GC を止めたまま、関数を抜けた時点で目印が消えたかを返す。
+    """
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        def caller():
+            marker = _Marker()
+            call()
+            return weakref.ref(marker)
+        return caller()() is None
+    finally:
+        if was_enabled:
+            gc.enable()

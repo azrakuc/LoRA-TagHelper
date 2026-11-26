@@ -11,7 +11,7 @@ try:
 except ImportError:
     HAS_QT = False
 
-from tests.helpers import DUMMY_IMAGE_BYTES, TempDirTestCase
+from tests.helpers import DUMMY_IMAGE_BYTES, TempDirTestCase, caller_is_released_without_gc
 
 if HAS_QT:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -149,6 +149,12 @@ class GoogleFlowTest(TranslationUITestBase):
         icon, text, default = self.dialogs[-1]
         self.assertEqual((icon, default), (QMessageBox.Warning, QMessageBox.No))
         self.assertEqual(self.sent, [])
+
+
+def unexpected_error(*_args, **_kwargs):
+    # 実際の処理と同じく、毎回新しい例外を作る（例外を 1 つだけ作って side_effect に渡すと、Mock がその例外を
+    # 持ち続け、トレースバックの先の _Run・ダイアログまで循環に残る。#40）
+    raise RuntimeError("想定外")
 
 
 class BackgroundRunTest(TranslationUITestBase):
@@ -294,11 +300,34 @@ class BackgroundRunTest(TranslationUITestBase):
 
     def test_unexpected_error_is_shown_not_raised(self):
         self.enable_ai()
-        self.provider.generate = mock.Mock(side_effect=RuntimeError("想定外"))
+        self.provider.generate = mock.Mock(side_effect=unexpected_error)
         with self.assertLogs("core.tag_translation", level="ERROR"):
             self.assertFalse(translation_ui.translate_missing(None, ["zxzx"]))
         self.assertIn("想定外", self.infos[-1])
         self.wait_until_idle()
+
+    def test_failed_run_does_not_keep_the_callers(self):
+        # #40: 例外を run.outcome に持ったまま投げ直すと、run・ダイアログ・呼び出し元の部品が循環に残った
+        def fail(_cancelled, _progress):
+            raise RuntimeError("失敗")
+
+        def run_and_ignore():
+            try:
+                translation_ui.run_with_progress(None, "x", 1, fail)
+            except RuntimeError:
+                pass
+            self.wait_until_idle()
+        self.assertTrue(caller_is_released_without_gc(run_and_ignore))
+
+        self.enable_ai()
+        self.provider.generate = mock.Mock(side_effect=unexpected_error)
+
+        def translate():
+            with self.assertLogs("core.tag_translation", level="ERROR"):
+                translation_ui.translate_missing(None, ["zxzx"])
+            self.wait_until_idle()
+        self.assertTrue(caller_is_released_without_gc(translate))
+        self.assertIn("想定外", self.infos[-1])   # エラーの表示は今までどおり
 
     def test_save_failure_is_reported(self):
         self.enable_ai()

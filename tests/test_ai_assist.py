@@ -11,7 +11,7 @@ try:  # requirements.txt で入る依存。未導入の環境ではこのファ�
 except ImportError:
     raise unittest.SkipTest("AIタグ補完の依存（pydantic / rapidfuzz）が入っていません")
 
-from tests.helpers import PNG_GRAY_ALPHA, PNG_RGB, TempDirTestCase, write_png16
+from tests.helpers import PNG_GRAY_ALPHA, PNG_RGB, TempDirTestCase, caller_is_released_without_gc, write_png16
 from core.ai_assist.assistant import Assistant, AssistRequest, prepare_image
 from core.ai_assist.booru_dictionary import DictConfig, TagDictionary, normalize_tag
 from core.ai_assist.categories import UNCATEGORIZED, CategoryMap
@@ -687,6 +687,42 @@ class SettingsTest(TempDirTestCase):
             prepare_keyring()
         with mock.patch.dict("sys.modules", {"keyring": None}):
             prepare_keyring()
+
+    def test_keyring_failures_inside_the_library_do_not_keep_the_callers(self):
+        # #40: Windows で資格情報がないとき、pywin32-ctypes は例外を自分の変数に入れたまま投げ、keyring が
+        # それを捨てる。「例外 → トレースバック → 実行状態 → 例外」の循環が、呼び出し元（画面部品）を持ち続けた
+        def raise_error():
+            exception = OSError("Element not found")   # pywin32-ctypes の ErrorWhen._raise_error と同じ形
+            raise exception
+
+        def library_call(*_args):
+            try:
+                raise_error()
+            except OSError:
+                return None   # keyring は「見つからない」を None にする
+
+        with mock.patch("keyring.get_password", side_effect=library_call):
+            self.assertTrue(caller_is_released_without_gc(lambda: get_api_key("gemini")))
+        with mock.patch("keyring.set_password", side_effect=library_call):
+            self.assertTrue(caller_is_released_without_gc(lambda: set_api_key("gemini", "secret")))
+        with mock.patch("keyring.delete_password", side_effect=library_call):
+            self.assertTrue(caller_is_released_without_gc(lambda: set_api_key("gemini", "")))
+
+    def test_keyring_errors_still_reach_the_caller(self):
+        # 別スレッドで呼んでも、保存できないときの例外は、今までどおり呼び出し元に届く
+        def locked(*_args):
+            raise RuntimeError("locked")   # 実際の keyring と同じく、毎回新しい例外を作る
+
+        with mock.patch("keyring.set_password", side_effect=locked):
+            with self.assertRaisesRegex(RuntimeError, "locked"):
+                set_api_key("openai", "secret")
+
+            def save_and_ignore():
+                try:
+                    set_api_key("openai", "secret")
+                except RuntimeError:
+                    pass
+            self.assertTrue(caller_is_released_without_gc(save_and_ignore))
 
     def test_set_api_key_empty_deletes(self):
         with mock.patch("keyring.delete_password") as delete, mock.patch("keyring.set_password") as store:

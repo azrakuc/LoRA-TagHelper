@@ -31,6 +31,10 @@ class FunctionWorker(QObject):
             self.finished.emit(None, str(error))
             return
         self.finished.emit(result, "")
+        # 送った結果を手放す。結果が例外を持つと（ui/widgets/translation_ui.py の _Run）、例外のトレースバックが
+        # この関数の実行状態を持つので「例外 → … → 実行状態 → result → 例外」の循環になり、例外を投げ直した
+        # 先の呼び出し元（画面部品）まで、GC が走るまで消えなくなる（#40）
+        del result
 
 
 def start_worker(

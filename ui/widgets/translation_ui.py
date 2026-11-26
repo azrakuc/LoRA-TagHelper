@@ -239,8 +239,14 @@ def run_with_progress(parent, label: str, total: int, work):
     dialog.canceled.disconnect(run.cancel.set)  # 閉じるときの canceled で、終わった処理を中止扱いにしない
     dialog.close()
     kind, value = run.outcome
+    # 例外を持ったまま投げ直すと「run → outcome → 例外 → トレースバック → この関数の実行状態 → run」の
+    # 循環になり、run・ダイアログ・呼び出し元の部品が GC まで消えなくなる（#40）。投げる前に手放す
+    run.outcome = None
     if kind == "error":
-        raise value
+        try:
+            raise value
+        finally:
+            value = None
     return value
 
 
@@ -262,7 +268,9 @@ def run_translation(parent, label: str, total: int, translator, fetch):
     try:
         run_with_progress(parent, label, total, work)
     except TranslationError as exc:
-        error = exc
+        # トレースバックを外して持つ（持ったままだと、この関数の実行状態との循環になる。#40）。
+        # 想定外のエラーのトレースバックは、起きた場所でログに出している（core/tag_translation.py）
+        error = exc.with_traceback(None)
     done = 0
     try:
         done = translator.commit(batch)
