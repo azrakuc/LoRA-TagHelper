@@ -1,9 +1,11 @@
 """Tests for shared UI helpers (Tasks 014-017). Skipped when PySide6 is unavailable."""
 
+import gc
 import os
 import threading
 import time
 import unittest
+import weakref
 from pathlib import Path
 
 from tests.helpers import PNG_GRAY_ALPHA, PNG_RGB, TempDirTestCase, write_png16
@@ -29,7 +31,7 @@ if HAS_QT:
     from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
     from ui.widgets.tag_autocomplete_text_edit import TagAutocompleteTextEdit
     from ui.widgets.tag_completion import comma_token_bounds, completion_suffix
-    from ui.workers import FunctionWorker, finished_thread_is_current, start_worker
+    from ui.workers import FunctionWorker, finished_thread_is_current, running_worker_count, start_worker
 
 
 def wait_until(predicate, seconds=5.0):
@@ -160,6 +162,80 @@ class FunctionWorkerTest(unittest.TestCase):
 
         receiver = self.run_worker(job)
         self.assertEqual(receiver.results, [(None, "disk full")])
+
+
+class _Cyclic:
+    """自分自身を持つ（参照カウントでは消えず、GC でしか消えない）。"""
+
+    def __init__(self):
+        self.myself = self
+
+
+@unittest.skipUnless(HAS_QT, "PySide6 is not installed")
+class WorkerGcPauseTest(unittest.TestCase):
+    """別スレッドの処理が動いている間は自動の GC を止め、すべて終わったら GUI スレッドで戻して集める（v0.14.3）。
+
+    別スレッドで GC が走ると、GUI スレッドが消している最中の部品に触れて落ちる（データセットの読み込みと、
+    一覧の作り直しを重ねる試験で 6 回中 2 回）。
+    """
+
+    def setUp(self):
+        self.assertTrue(wait_until(lambda: running_worker_count() == 0))   # ほかのテストの処理を待つ
+        self.addCleanup(gc.enable)
+        self.workers = []
+        self.releases = []
+        self.addCleanup(self.finish_workers)
+
+    def finish_workers(self):
+        """テストが途中で失敗しても、スレッドを終わらせてから worker を手放す（動いている worker を消すと落ちる）。"""
+        for release in self.releases:
+            release.set()
+        wait_until(lambda: running_worker_count() == 0)
+        self.workers = self.releases = None
+
+    def start_blocked(self):
+        """release.set() するまで終わらない処理を始める。"""
+        release = threading.Event()
+        receiver = _Receiver()
+        worker = FunctionWorker(_wait_for, release)
+        start_worker(receiver, worker, receiver.on_finished, on_thread_finished=receiver.on_thread_finished)
+        # スレッドが終わるまで worker と、スレッドの持ち主を持つ（start_worker の決まり。持ち主が先に消えると、
+        # 動いているスレッドごと消えて落ちる）
+        self.workers.append((worker, receiver))
+        self.releases.append(release)
+        return release, receiver
+
+    def test_gc_is_paused_while_a_worker_runs_and_collected_after(self):
+        gc.enable()
+        release, receiver = self.start_blocked()
+        self.assertFalse(gc.isenabled())
+        garbage = weakref.ref(_Cyclic())
+        release.set()
+        self.assertTrue(wait_until(lambda: receiver.thread_done and running_worker_count() == 0))
+        self.assertTrue(wait_until(gc.isenabled))
+        self.assertIsNone(garbage())   # 戻すときに、止めていた間のごみを集める
+
+    def test_gc_stays_paused_until_the_last_worker_ends(self):
+        gc.enable()
+        first, first_receiver = self.start_blocked()
+        second, second_receiver = self.start_blocked()
+        first.set()
+        self.assertTrue(wait_until(lambda: first_receiver.thread_done and running_worker_count() == 1))
+        self.assertFalse(gc.isenabled())
+        second.set()
+        self.assertTrue(wait_until(lambda: second_receiver.thread_done and running_worker_count() == 0))
+        self.assertTrue(wait_until(gc.isenabled))
+
+    def test_gc_stays_disabled_when_it_was_disabled_before(self):
+        gc.disable()
+        release, receiver = self.start_blocked()
+        release.set()
+        self.assertTrue(wait_until(lambda: receiver.thread_done and running_worker_count() == 0))
+        self.assertFalse(gc.isenabled())
+
+
+def _wait_for(report, event):
+    event.wait(5)
 
 
 class _ChainedOwner(QObject if HAS_QT else object):

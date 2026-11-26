@@ -1,8 +1,10 @@
 """Run a function on a QThread and report progress / completion back to the GUI thread."""
 
-from typing import Any, Callable, Optional
+import gc
+from typing import Any, Callable, List, Optional
 
-from PySide6.QtCore import QObject, QThread, Signal
+import shiboken6
+from PySide6.QtCore import QObject, QThread, Signal, Slot
 
 
 class FunctionWorker(QObject):
@@ -37,6 +39,68 @@ class FunctionWorker(QObject):
         del result
 
 
+class _GcPause(QObject):
+    """別スレッドの処理が 1 つでも動いている間、Python の自動のごみ回収（GC）を止める（v0.14.3）。
+
+    GC は、そのときに動いているスレッドで、Qt の部品の Python 側のオブジェクトもたどる。GUI スレッドが
+    GIL を手放して部品を消している最中に、別スレッドで GC が走ると、消えかけの部品に触れてアクセス違反で
+    落ちる（v0.14.2 でサムネイルの読み込みで見つけ、データセットの読み込みでも、一覧の作り直しと重ねる
+    試験で 6 回中 2 回起きた）。止めている間のごみは、すべて終わったときに GUI スレッドでまとめて集める。
+
+    GUI スレッドだけで使う（``start_worker`` も終わりの通知も GUI スレッドで動く）。
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._threads: List[QThread] = []
+        self._gc_was_enabled = False   # 最初の処理を始める前に、自動の GC が有効だったか
+
+    def add(self, thread: QThread) -> None:
+        self._forget_finished_threads()
+        if not self._threads:
+            self._gc_was_enabled = gc.isenabled()
+            gc.disable()
+        self._threads.append(thread)
+        # 呼び出し側の後片付け（on_thread_finished）より後につなぐ。worker を手放したあとで集めるため
+        thread.finished.connect(self._on_thread_finished)
+
+    @property
+    def running(self) -> int:
+        """まだ終わっていないスレッドの数。"""
+        self._forget_finished_threads()
+        return len(self._threads)
+
+    def _forget_finished_threads(self) -> None:
+        # 送り手（sender()）では見分けない。スレッドの後片付け（deleteLater）が先に動くと、送り手が分からない
+        self._threads = [t for t in self._threads if shiboken6.isValid(t) and not t.isFinished()]
+
+    @Slot()
+    def _on_thread_finished(self) -> None:
+        self._forget_finished_threads()
+        if not self._threads and self._gc_was_enabled:
+            # 止めていた間のごみは、ここ（GUI スレッド）ですぐ集める。戻すだけにすると、あとでほかの
+            # スレッドの処理の途中にまとめて集めて、落ちることがあった（v0.14.2 のサムネイル）
+            self._gc_was_enabled = False
+            gc.enable()
+            gc.collect()
+
+
+_gc_pause: Optional[_GcPause] = None
+
+
+def _get_gc_pause() -> _GcPause:
+    """アプリで共通の _GcPause（GUI スレッドで作るので、終わりの通知も GUI スレッドで受け取る）。"""
+    global _gc_pause
+    if _gc_pause is None:
+        _gc_pause = _GcPause()
+    return _gc_pause
+
+
+def running_worker_count() -> int:
+    """``start_worker`` で始めて、まだ終わっていないスレッドの数（GUI スレッドで呼ぶ）。"""
+    return _get_gc_pause().running
+
+
 def start_worker(
     parent: QObject,
     worker: FunctionWorker,
@@ -57,6 +121,10 @@ def start_worker(
     thread held Qt's internal lock and waited for the GIL, and the GUI thread held the
     GIL and waited for that lock, so the app could freeze (a deadlock; seen in about a
     third of stress runs of the translation tests, 2026-11-16).
+
+    Python's automatic garbage collection is paused while any worker started here is
+    running, and resumed (with a collection) on the GUI thread when the last one ends.
+    See :class:`_GcPause` for why. Call this on the GUI thread.
     """
     thread = QThread(parent)
     worker.moveToThread(thread)
@@ -68,6 +136,7 @@ def start_worker(
     thread.finished.connect(thread.deleteLater)
     if on_thread_finished is not None:
         thread.finished.connect(on_thread_finished)
+    _get_gc_pause().add(thread)
     thread.start()
     return thread
 
@@ -84,4 +153,4 @@ def finished_thread_is_current(receiver: QObject, current: Optional[QThread]) ->
     return sender is None or sender is current
 
 
-__all__ = ["FunctionWorker", "finished_thread_is_current", "start_worker"]
+__all__ = ["FunctionWorker", "finished_thread_is_current", "running_worker_count", "start_worker"]

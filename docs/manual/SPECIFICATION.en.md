@@ -628,6 +628,7 @@ tests/                   unittest
 - Run heavy work on a background thread with `start_worker`.
   - Connect worker signals to **bound methods** of a QObject. A lambda or plain function connected there runs on the worker thread.
   - In a thread-finished cleanup (`on_thread_finished`), clear references only when `finished_thread_is_current()` is true. The previous task's cleanup can arrive after the next task has started.
+  - While any task started with `start_worker` is running, Python's automatic garbage collection (GC) is paused; when all of them have ended, it is resumed and run on the GUI thread (v0.14.3). GC running on a background thread can touch widgets that the GUI thread is deleting and crash the app. Start background work with `start_worker`, not with `QThread` or `threading` directly.
 - Give widget styles a selector, such as `setStyleSheet("QLabel { color: ... }")`. A style without one, such as `setStyleSheet("color: ...")`, also applies to the tooltips of that widget and its children and overrides the `QToolTip` rule in `ui/style.py` (dark text on white), making them unreadable (checked by `tests/test_tooltip_colors.py`).
 
 ### Translation files (`locales/`) and adding a language
