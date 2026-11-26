@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any
+import threading
+from typing import Any, Callable, TypeVar
 
 from pydantic import BaseModel, Field
 from core.i18n import tr
@@ -101,12 +102,45 @@ class AISettings(BaseModel):
 
 
 # ---------------------------------------------------------------- APIキー
+_T = TypeVar("_T")
+
+
+def _call_keyring(action: Callable[[], _T]) -> _T:
+    """keyring の操作 action() を、短い別スレッドで呼び、終わるまで待つ。例外はそのまま投げ直す。
+
+    Windows で、資格情報が保存されていないときの keyring の読み込みは、ライブラリ（pywin32-ctypes）の中で
+    「例外 → トレースバック → 例外を持つ関数の実行状態 → 例外」の循環を作ったまま、例外を捨てる。
+    実行状態は呼び出し元を順に持つので、画面部品を作る途中で読むと、その部品が GC まで消えなくなる（#40）。
+    別スレッドで呼べば、循環がたどれるのは、そのスレッドの中の関数だけになる。
+    呼び出し元は待っているだけ（部品を消さない）なので、そのスレッドで GC が走っても、部品とぶつからない。
+    """
+    outcome: list = []
+
+    def run() -> None:
+        try:
+            outcome.append((True, action()))
+        except BaseException as error:  # noqa: BLE001 - 呼び出し元のスレッドで投げ直す
+            # トレースバックを外す（投げ直すと、呼び出し元の実行状態がつながり、循環になるため）
+            outcome.append((False, error.with_traceback(None)))
+
+    thread = threading.Thread(target=run, name="keyring", daemon=True)
+    thread.start()
+    thread.join()
+    ok, value = outcome.pop()
+    if ok:
+        return value
+    try:
+        raise value
+    finally:
+        value = None   # この関数の実行状態が、投げた例外を持たないようにする（循環を作らない）
+
+
 def get_api_key(provider: str) -> str:
     """資格情報マネージャー → 環境変数の順に探す."""
     try:
         import keyring
 
-        key = keyring.get_password(KEYRING_SERVICE, provider)
+        key = _call_keyring(lambda: keyring.get_password(KEYRING_SERVICE, provider))
         if key:
             return key
     except Exception:  # noqa: BLE001 - keyring のバックエンドが無い環境でも環境変数で動かす
@@ -139,10 +173,11 @@ def set_api_key(provider: str, key: str) -> None:
     import keyring
 
     if key:
-        keyring.set_password(KEYRING_SERVICE, provider, key)
+        # 保存の前に、すでにあるかを読む（ない場合の読み込みが、get_api_key と同じ循環を作る）
+        _call_keyring(lambda: keyring.set_password(KEYRING_SERVICE, provider, key))
     else:
         try:
-            keyring.delete_password(KEYRING_SERVICE, provider)
+            _call_keyring(lambda: keyring.delete_password(KEYRING_SERVICE, provider))
         except Exception:  # noqa: BLE001 - 未登録の削除は無視
             pass
 
