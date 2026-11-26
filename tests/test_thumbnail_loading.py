@@ -1,5 +1,6 @@
 """サムネイルの一覧を、別のスレッドで並べて読む処理のテスト（v0.14.2）。"""
 
+import gc
 import os
 import time
 import unittest
@@ -129,6 +130,29 @@ class ThumbnailLoadingTest(TempDirTestCase):
         grid.clear()
         self.assertEqual(grid.cards, [])
         self.assertTrue(wait_until(lambda: not get_thumbnail_loader()._running))
+
+    def test_automatic_gc_is_paused_while_loading_and_restored_after(self):
+        # 読み込みのスレッドで GC が走ると、GUI スレッドが消している最中の部品に触れて落ちる（v0.14.2）
+        self.assertTrue(wait_until(lambda: not get_thumbnail_loader()._running))  # ほかのテストの読み込みを待つ
+        self.addCleanup(gc.enable)
+        gc.enable()
+        grid = ThumbnailGrid(thumb_size=BOX)
+        grid.set_items(self.make_items(20))
+        self.assertTrue(get_thumbnail_loader()._running)
+        self.assertFalse(gc.isenabled())
+        grid.set_items(self.make_items(5, prefix="again"))   # 読み込み中に、もう 1 つ始めても止めたまま
+        self.assertFalse(gc.isenabled())
+        self.assertTrue(wait_until(lambda: not get_thumbnail_loader()._running))
+        self.assertTrue(gc.isenabled())
+
+    def test_gc_stays_disabled_when_it_was_disabled_before_loading(self):
+        self.assertTrue(wait_until(lambda: not get_thumbnail_loader()._running))
+        self.addCleanup(gc.enable)
+        gc.disable()
+        grid = ThumbnailGrid(thumb_size=BOX)
+        grid.set_items(self.make_items(5))
+        self.assertTrue(wait_until(lambda: not get_thumbnail_loader()._running))
+        self.assertFalse(gc.isenabled())
 
     def test_pixmap_cache_put_and_cached(self):
         path = self.make_image("c.png", 100, 50)
