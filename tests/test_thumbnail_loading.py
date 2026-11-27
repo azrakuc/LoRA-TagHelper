@@ -170,6 +170,18 @@ class ThumbnailLoadingTest(TempDirTestCase):
         self.assertTrue(gc.isenabled())
         get_thumbnail_loader().stop_all()
 
+    def test_stop_all_ends_threads_without_an_event_loop(self):
+        # アプリの終了時（atexit）は、イベントループが回らない。止める合図（quit）がイベントループ経由だと
+        # 届かず、スレッドが動いたまま壊されて、プロセスが異常終了していた（v0.14.4）
+        loader = get_thumbnail_loader()
+        self.assertTrue(wait_until(lambda: not loader._running))
+        grid = ThumbnailGrid(thumb_size=BOX)
+        grid.set_items(self.make_items(30))
+        threads = list(loader._running)
+        self.assertTrue(threads)
+        loader.stop_all(timeout_ms=3000)          # イベントを処理しないまま止める
+        self.assertTrue(all(not shiboken6.isValid(t) or t.isFinished() for t in threads))
+
     def test_stop_all_skips_threads_that_were_already_deleted(self):
         loader = get_thumbnail_loader()
         self.assertTrue(wait_until(lambda: not loader._running))

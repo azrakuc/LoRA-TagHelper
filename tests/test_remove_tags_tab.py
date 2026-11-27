@@ -60,6 +60,12 @@ class RemoveTagsTabTest(TempDirTestCase):
             p.start()
             self.addCleanup(p.stop)
 
+    def tearDown(self):
+        # 一覧のサムネイルは別のスレッドで読む。読み終える前に、仮のフォルダを消したり、プロセスを終えたりしない
+        from ui.thumbnails import get_thumbnail_loader
+        get_thumbnail_loader().stop_all()
+        super().tearDown()
+
     def rows(self):
         return {self.tab.table.item(r, 0).data(Qt.UserRole): self.tab.table.item(r, 0)
                 for r in range(self.tab.table.rowCount())}
