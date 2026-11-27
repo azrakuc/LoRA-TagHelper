@@ -1,0 +1,211 @@
+"""タブ4「タグ編集」（TagEditorView、v0.15 段階 3）のテスト。画面は出さない。"""
+
+import os
+import unittest
+
+from tests.helpers import TempDirTestCase
+
+try:
+    import PySide6  # noqa: F401
+    HAS_QT = True
+except ImportError:
+    HAS_QT = False
+
+if HAS_QT:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtGui import QColor, QImage
+    from PySide6.QtWidgets import QApplication
+
+    APP = QApplication.instance() or QApplication([])
+
+    from core.config_manager import ConfigManager
+    from core.dataset import DatasetModel
+    from core.undo_stack import UndoStack
+    from ui.dataset_events import Change, DatasetChange
+    from ui.thumbnails import get_thumbnail_loader
+    from ui.views.tag_editor_view import POSITION_CHOICES, TagEditorView
+
+CAPTIONS = {
+    "a": "1girl, solo, smile",
+    "b": "1girl, long_hair",
+    "c": "1boy, smile",
+}
+
+
+class _Log:
+    """シグナルの回数を数える（部品を持たない）。"""
+
+    def __init__(self):
+        self.count = 0
+
+    def on_signal(self, *_args):
+        self.count += 1
+
+
+@unittest.skipUnless(HAS_QT, "PySide6 is not installed")
+class TagEditorViewTest(TempDirTestCase):
+    def setUp(self):
+        super().setUp()
+        folder = self.tmp / "dataset"
+        folder.mkdir()
+        image = QImage(16, 16, QImage.Format_RGB32)
+        image.fill(QColor("green"))
+        for name, caption in CAPTIONS.items():
+            self.assertTrue(image.save(str(folder / f"{name}.png")))
+            (folder / f"{name}.txt").write_text(caption, encoding="utf-8")
+        self.dataset = DatasetModel()
+        self.dataset.load(str(folder))
+        self.undo = UndoStack()
+        self.view = TagEditorView(self.dataset, self.undo, ConfigManager(self.tmp / "config.json"))
+        self.addCleanup(setattr, self, "view", None)
+        self.log = _Log()
+        self.view.data_changed.connect(self.log.on_signal)
+
+    def tearDown(self):
+        get_thumbnail_loader().stop_all()
+        super().tearDown()
+
+    def item(self, name):
+        return next(item for item in self.dataset.items if item.image_path.stem == name)
+
+    def tags(self, name):
+        return self.item(name).current_tags
+
+    def select(self, *names):
+        self.view.select_items([self.item(name) for name in names])
+
+    def select_tag(self, key, image_name=None):
+        """中央の一覧で、タグの行（image_name を渡すとその画像の子の行）を選ぶ。"""
+        model, tree = self.view.tags_model, self.view.tree_tags
+        row = model.row_of_key(key)
+        self.assertGreaterEqual(row, 0, key)
+        index = model.index(row, 0)
+        if image_name is not None:
+            usage = model.usage_at(index)
+            index = model.index(usage.items.index(self.item(image_name)), 0, index)
+        tree.selectionModel().clearSelection()
+        tree.setCurrentIndex(index)
+
+    def undo_and_refresh(self):
+        self.assertTrue(self.undo.undo(self.dataset))
+        self.view.apply_dataset_change(DatasetChange(Change.TAGS))
+
+    def test_selected_tags_are_listed_with_counts(self):
+        self.select("a", "b")
+        model = self.view.tags_model
+        self.assertEqual([usage.key for usage in model.usages()], ["1girl", "solo", "smile", "long hair"])
+        self.assertEqual(model.data(model.index(0, model.COLUMN_COUNT)), "2/2")
+        self.assertIn("2", self.view.lbl_status.text())
+
+    def test_add_at_end_and_start_and_one_undo_restores(self):
+        self.select("a", "b")
+        self.view.edit_tag.setText("blush, smile")
+        self.assertTrue(self.view.btn_add.isEnabled())
+        self.assertTrue(self.view.add_from_input())
+        self.assertEqual(self.tags("a"), ["1girl", "solo", "smile", "blush"])   # smile はあるので飛ばす
+        self.assertEqual(self.tags("b"), ["1girl", "long_hair", "blush", "smile"])
+        self.assertEqual(self.view.edit_tag.text(), "")
+        self.assertEqual(self.log.count, 1)
+        self.view.combo_position.setCurrentIndex(POSITION_CHOICES.index("start"))
+        self.view.edit_tag.setText("masterpiece")
+        self.view.add_from_input()
+        self.assertEqual(self.tags("b")[0], "masterpiece")
+        self.undo_and_refresh()
+        self.assertEqual(self.tags("b"), ["1girl", "long_hair", "blush", "smile"])
+        self.undo_and_refresh()
+        self.assertEqual(self.tags("b"), ["1girl", "long_hair"])
+
+    def test_add_at_a_given_position(self):
+        self.select("a")
+        self.view.combo_position.setCurrentIndex(POSITION_CHOICES.index("index"))
+        self.assertTrue(self.view.spin_position.isEnabled())
+        self.view.spin_position.setValue(2)
+        self.view.edit_tag.setText("blue_eyes")
+        self.view.add_from_input()
+        self.assertEqual(self.tags("a"), ["1girl", "blue_eyes", "solo", "smile"])
+
+    def test_remove_a_tag_from_the_selection_or_from_one_image(self):
+        self.select("a", "b", "c")
+        self.select_tag("1girl")
+        self.assertTrue(self.view.remove_selected_tags())
+        self.assertEqual(self.tags("a"), ["solo", "smile"])
+        self.assertEqual(self.tags("b"), ["long_hair"])
+        self.select_tag("smile", image_name="c")       # c だけから
+        self.assertTrue(self.view.remove_selected_tags())
+        self.assertEqual(self.tags("c"), ["1boy"])
+        self.assertEqual(self.tags("a"), ["solo", "smile"])
+        self.assertEqual(self.undo.depth, 2)
+
+    def test_rename_only_the_selected_images(self):
+        self.select("a")
+        self.select_tag("smile")
+        self.view.edit_tag.setText("grin")
+        self.assertTrue(self.view.btn_rename.isEnabled())
+        self.assertTrue(self.view.rename_selected_tag())
+        self.assertEqual(self.tags("a"), ["1girl", "solo", "grin"])
+        self.assertEqual(self.tags("c"), ["1boy", "smile"])
+
+    def test_move_a_tag_when_one_image_is_selected(self):
+        self.select("a")
+        self.select_tag("smile")
+        self.assertTrue(self.view.btn_up.isEnabled())
+        self.assertTrue(self.view.move_selected_tag_up())
+        self.assertEqual(self.tags("a"), ["1girl", "smile", "solo"])
+        self.assertTrue(self.view.move_selected_tag_up())     # 動かしたタグを選んだまま
+        self.assertEqual(self.tags("a"), ["smile", "1girl", "solo"])
+        self.assertFalse(self.view.move_selected_tag_up())    # 先頭より上はない
+        self.select("a", "b")
+        self.select_tag("1girl")
+        self.assertFalse(self.view.btn_up.isEnabled())        # 2 枚のときは動かせない
+        self.assertFalse(self.view.move_selected_tag_down())
+
+    def test_all_tags_and_common_tags_lists(self):
+        counts = self.view.counts_model
+        entries = [counts.entry_at(row) for row in range(counts.rowCount())]
+        self.assertEqual(entries[0][0], "1girl")
+        self.assertEqual(entries[0][2], 2)
+        self.select("a", "c")
+        self.view.radio_common.setChecked(True)
+        self.assertEqual([counts.entry_at(row)[0] for row in range(counts.rowCount())], ["smile"])
+        self.view.list_counts.setCurrentIndex(counts.index(0))
+        self.select("b")
+        self.view.radio_all.setChecked(True)
+        row = next(row for row in range(counts.rowCount()) if counts.entry_at(row)[0] == "solo")
+        self.view.list_counts.setCurrentIndex(counts.index(row))
+        self.assertTrue(self.view.add_listed_tags())
+        self.assertEqual(self.tags("b"), ["1girl", "long_hair", "solo"])
+        self.assertTrue(self.view.remove_listed_tags())
+        self.assertEqual(self.tags("b"), ["1girl", "long_hair"])
+        solo = next(counts.entry_at(r) for r in range(counts.rowCount()) if counts.entry_at(r)[0] == "solo")
+        self.assertEqual(solo[2], 1)                         # 全タグの件数も変わる
+
+    def test_images_without_txt_are_not_edited(self):
+        self.item("c").has_txt = False
+        self.view.refresh_items()
+        self.select("a", "c")
+        self.assertEqual(self.view.selected_items(), [self.item("a")])
+        self.view.edit_tag.setText("blush")
+        self.view.add_from_input()
+        self.assertEqual(self.tags("c"), ["1boy", "smile"])
+
+    def test_nothing_selected_changes_nothing(self):
+        self.view.edit_tag.setText("blush")
+        self.assertFalse(self.view.btn_add.isEnabled())
+        self.assertFalse(self.view.add_from_input())
+        self.assertFalse(self.view.remove_selected_tags())
+        self.assertEqual(self.undo.depth, 0)
+        self.assertEqual(self.log.count, 0)
+
+    def test_dataset_changes_from_elsewhere_are_shown(self):
+        self.select("a")
+        self.item("a").current_tags.append("blush")      # ほかのタブで変わった
+        self.view.apply_dataset_change(DatasetChange(Change.TAGS))
+        self.assertIn("blush", [usage.key for usage in self.view.tags_model.usages()])
+        self.view.apply_dataset_change(DatasetChange(Change.LOADED))   # 読み込み直しで選択を外す
+        self.assertEqual(self.view.selected_items(), [])
+        self.assertEqual(self.view.tags_model.rowCount(), 0)
+        self.view.apply_dataset_change(DatasetChange(Change.TAGS, source=self.view))   # 自分の変更は何もしない
+
+
+if __name__ == "__main__":
+    unittest.main()

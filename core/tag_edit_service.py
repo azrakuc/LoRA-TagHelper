@@ -26,6 +26,10 @@ from core.i18n import tr
 MATCH_EXACT = "exact"
 MATCH_NORMALIZED = "normalized"
 
+# add_tags_at の追加する位置（番号で指定することもできる）
+POSITION_START = "start"
+POSITION_END = "end"
+
 Match = Union[str, Callable[[str], str]]
 Additions = List[Tuple[ImageItem, List[str]]]
 
@@ -101,6 +105,33 @@ def add_tags(items: Sequence[ImageItem], tags: Iterable[str],
     return plan
 
 
+def add_tags_at(items: Sequence[ImageItem], tags: Iterable[str], position: Union[str, int] = POSITION_END,
+                match: Match = MATCH_NORMALIZED) -> Additions:
+    """まだ付いていないタグを、指定した位置にまとめて追加する（タグエディタ、v0.15）。
+
+    position は POSITION_START（先頭）・POSITION_END（末尾）か、番号（0 始まり。その位置の前に入れる。
+    範囲の外なら末尾）。付いているタグは飛ばし、既存のタグの順は変えない。戻り値は add_tags と同じ。
+    """
+    if not (position in (POSITION_START, POSITION_END) or _is_index(position)):
+        raise ValueError(tr("不明な追加の位置です: {position!r}", position=position))
+    plan = plan_additions(items, tags, match)
+    for item, additions in plan:
+        tags_now = item.current_tags
+        if position == POSITION_START:
+            index = 0
+        elif position == POSITION_END or not 0 <= position <= len(tags_now):
+            index = len(tags_now)
+        else:
+            index = position
+        tags_now[index:index] = additions
+        item.has_txt = True
+    return plan
+
+
+def _is_index(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def remove_tags(items: Sequence[ImageItem], tags: Iterable[str],
                 match: Match = MATCH_NORMALIZED, *, keep_original: bool = False) -> List[ImageItem]:
     """指定したタグ（match で同じとみなすものすべて）を取り除く。変更した画像を返す。
@@ -148,6 +179,31 @@ def replace_tag(items: Sequence[ImageItem], old: str, new: str,
             item.current_tags = replaced
             changed.append(item)
     return changed
+
+
+def remove_tag_from_item(item: ImageItem, tag: str, match: Match = MATCH_NORMALIZED) -> bool:
+    """1 枚の画像から、tag と同じタグ（すべての表記）を取り除く。変わったら True（タグエディタ、v0.15）。"""
+    return bool(remove_tags([item], [tag], match))
+
+
+def move_tag(item: ImageItem, tag: str, offset: int, match: Match = MATCH_NORMALIZED) -> bool:
+    """1 枚の画像の中で、tag と同じタグ（最初に見つかったもの）を offset だけ動かす（-1 で 1 つ上）。
+
+    行き先が範囲の外なら（端のタグをさらに外へ）何もしない。変わったら True（タグエディタ、v0.15）。
+    """
+    key = tag_key_function(match)
+    target = key(tag.strip())
+    if not target or not offset:
+        return False
+    index = next((i for i, current in enumerate(item.current_tags) if key(current) == target), None)
+    if index is None:
+        return False
+    destination = index + offset
+    if not 0 <= destination < len(item.current_tags):
+        return False
+    moved = item.current_tags.pop(index)
+    item.current_tags.insert(destination, moved)
+    return True
 
 
 def set_tags(item: ImageItem, tags: Sequence[str]) -> bool:
@@ -265,8 +321,13 @@ def remove_tags_with_history(items: Sequence[ImageItem], tags: Iterable[str],
 __all__ = [
     "MATCH_EXACT",
     "MATCH_NORMALIZED",
+    "POSITION_END",
+    "POSITION_START",
     "add_tags",
+    "add_tags_at",
+    "move_tag",
     "plan_additions",
+    "remove_tag_from_item",
     "remove_tags",
     "remove_tags_with_history",
     "replace_tag",

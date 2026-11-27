@@ -1,0 +1,293 @@
+"""タグエディタ（タブ4「タグ編集」、v0.15 段階 3）の表示のモデル。
+
+行ごとに部品を作らず、ビューが表示している行の分だけ ``data()`` で中身を渡す。1 万枚でも、
+一覧を作るのに待たされない。
+
+- ``ImageListModel``: 画像の一覧（サムネイル）。サムネイルは、表示された行の分だけ別のスレッドで読む。
+- ``SelectionTagsModel``: 選んだ画像のタグ（親の行 = タグ、子の行 = そのタグを持つ画像）。
+- ``TagCountsModel``: 全タグ／共通タグの一覧（件数つき）。
+"""
+
+from typing import Callable, Dict, List, Optional, Sequence
+
+from PySide6.QtCore import QAbstractItemModel, QAbstractListModel, QModelIndex, Qt, QTimer
+from PySide6.QtGui import QBrush, QColor, QIcon, QImage, QPixmap
+
+from core.dataset import ImageItem
+from core.i18n import tr
+from core.tag_index import SelectionTag
+from ui.thumbnails import ThumbnailIconCache, ThumbnailLoadToken, get_thumbnail_loader
+
+# txt のない画像（編集の対象にしない）の文字の色
+DISABLED_TEXT_COLOR = QColor(128, 128, 128)
+
+ItemRole = Qt.UserRole        # 行の ImageItem
+TagKeyRole = Qt.UserRole + 1  # 行のタグのキー（タグの一覧）
+
+Index = "QModelIndex | QPersistentModelIndex"
+
+
+def is_editable(item: ImageItem) -> bool:
+    """タグエディタで編集できる画像か（txt のない画像は、タグコピペと同じく対象にしない）。"""
+    return item.has_txt
+
+
+class ImageListModel(QAbstractListModel):
+    """データセットの画像の一覧。サムネイルは、表示された行の分だけ ThumbnailLoader に頼む。"""
+
+    def __init__(self, icon_cache: ThumbnailIconCache, parent=None):
+        super().__init__(parent)
+        self._icon_cache = icon_cache
+        self._items: List[ImageItem] = []
+        self._rows_of_path: Dict[str, List[int]] = {}
+        self._requested: set = set()            # 読み込みを頼んだ（まだ届いていない）画像のパス
+        self._pending: List[str] = []           # 次にまとめて頼む画像のパス
+        self._batches: Dict[ThumbnailLoadToken, List[str]] = {}
+        self._request_timer = QTimer(self)
+        self._request_timer.setSingleShot(True)
+        self._request_timer.setInterval(0)
+        self._request_timer.timeout.connect(self._start_loading)
+
+    # ---------------------------------------------------------------- 中身
+    def set_items(self, items: Sequence[ImageItem]) -> None:
+        self.cancel_loading()
+        self.beginResetModel()
+        self._items = list(items)
+        self._rows_of_path = {}
+        for row, item in enumerate(self._items):
+            self._rows_of_path.setdefault(str(item.image_path), []).append(row)
+        self.endResetModel()
+
+    def items(self) -> List[ImageItem]:
+        return list(self._items)
+
+    def item_at(self, row: int) -> Optional[ImageItem]:
+        return self._items[row] if 0 <= row < len(self._items) else None
+
+    def row_of(self, item: ImageItem) -> int:
+        """画像の行（なければ -1）。"""
+        for row in self._rows_of_path.get(str(item.image_path), []):
+            if self._items[row] is item:
+                return row
+        return -1
+
+    def refresh_rows(self) -> None:
+        """タグや txt の有無が変わったので、表示（文字・色）を描き直す。"""
+        if self._items:
+            self.dataChanged.emit(self.index(0), self.index(len(self._items) - 1))
+
+    # ---------------------------------------------------------------- Qt のモデル
+    def rowCount(self, parent: Index = QModelIndex()) -> int:
+        return 0 if parent.isValid() else len(self._items)
+
+    # flags() は上書きしない（Python で返すと、選択のたびに行の数だけ呼ばれ、1 万行では遅い）。
+    # txt のない画像も行としては選べるが、灰色で出し、タグエディタは編集の対象から外す（Q1）
+
+    def data(self, index: Index, role: int = Qt.DisplayRole):
+        if not index.isValid() or not 0 <= index.row() < len(self._items):
+            return None
+        item = self._items[index.row()]
+        if role == Qt.DisplayRole:
+            return item.filename if is_editable(item) else tr("{name} (txtなし)", name=item.filename)
+        if role == Qt.ToolTipRole:
+            if not is_editable(item):
+                return tr("{name}\ntxt がないので、編集の対象にしません", name=item.filename)
+            return tr("{name}\nタグ {count} 個", name=item.filename, count=len(item.current_tags))
+        if role == Qt.DecorationRole:
+            return self._icon(str(item.image_path))
+        if role == Qt.ForegroundRole and not is_editable(item):
+            return QBrush(DISABLED_TEXT_COLOR)
+        if role == ItemRole:
+            return item
+        return None
+
+    # ---------------------------------------------------------------- サムネイル
+    def _icon(self, path: str) -> QIcon:
+        cached = self._icon_cache.cached_icon(path)
+        if cached is not None:
+            return cached
+        if path not in self._requested:
+            self._requested.add(path)
+            self._pending.append(path)
+            self._request_timer.start()   # 描画で求められた行の分を、まとめて 1 回で頼む
+        return QIcon()
+
+    def _start_loading(self) -> None:
+        paths, self._pending = self._pending, []
+        if not paths:
+            return
+        token = get_thumbnail_loader().start(paths, self._icon_cache.box, 1, self._on_image_ready)
+        self._batches[token] = paths
+
+    def _on_image_ready(self, token, index: int, image: QImage) -> None:
+        paths = self._batches.get(token)
+        if paths is None:
+            return     # やめた読み込み（一覧を作り直した）の画像
+        path = paths[index]
+        if index == len(paths) - 1:
+            del self._batches[token]
+        self._requested.discard(path)
+        icon = QIcon(QPixmap.fromImage(image)) if not image.isNull() else QIcon()
+        self._icon_cache.put(path, icon)
+        for row in self._rows_of_path.get(path, []):
+            model_index = self.index(row)
+            self.dataChanged.emit(model_index, model_index, [Qt.DecorationRole])
+
+    def cancel_loading(self) -> None:
+        """読み込み中・読み込み待ちのサムネイルをやめる（一覧を作り直すとき、部品が消えるとき）。"""
+        self._request_timer.stop()
+        for token in self._batches:
+            token.cancel()
+        self._batches.clear()
+        self._pending.clear()
+        self._requested.clear()
+
+    def loading_count(self) -> int:
+        """読み込みを頼んで、まだ届いていないサムネイルの数。"""
+        return len(self._requested)
+
+
+class SelectionTagsModel(QAbstractItemModel):
+    """選んだ画像のタグ。親の行 = タグ（表記・件数・カテゴリ）、子の行 = そのタグを持つ画像。
+
+    子の行の internalId は「親の行の番号 + 1」、親の行は 0。1 枚だけ選んだときは件数を出さない。
+    """
+
+    COLUMN_TAG, COLUMN_COUNT, COLUMN_CATEGORY = range(3)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._usages: List[SelectionTag] = []
+        self._selected_count = 0
+        self._category_label: Callable[[str], str] = str
+
+    def set_summary(self, usages: Sequence[SelectionTag], selected_count: int,
+                    category_label: Optional[Callable[[str], str]] = None) -> None:
+        self.beginResetModel()
+        self._usages = list(usages)
+        self._selected_count = selected_count
+        if category_label is not None:
+            self._category_label = category_label
+        self.endResetModel()
+
+    def usages(self) -> List[SelectionTag]:
+        return list(self._usages)
+
+    def usage_at(self, index: Index) -> Optional[SelectionTag]:
+        """index の行のタグ（子の行なら親のタグ）。"""
+        if not index.isValid():
+            return None
+        parent_row = index.internalId() - 1 if index.internalId() else index.row()
+        return self._usages[parent_row] if 0 <= parent_row < len(self._usages) else None
+
+    def item_at(self, index: Index) -> Optional[ImageItem]:
+        """子の行の画像（親の行なら None）。"""
+        if not index.isValid() or not index.internalId():
+            return None
+        usage = self.usage_at(index)
+        return usage.items[index.row()] if usage and 0 <= index.row() < len(usage.items) else None
+
+    def row_of_key(self, key: str) -> int:
+        return next((row for row, usage in enumerate(self._usages) if usage.key == key), -1)
+
+    # ---------------------------------------------------------------- Qt のモデル
+    def index(self, row: int, column: int, parent: Index = QModelIndex()) -> QModelIndex:
+        if column < 0 or column >= 3 or row < 0:
+            return QModelIndex()
+        if not parent.isValid():
+            return self.createIndex(row, column, 0) if row < len(self._usages) else QModelIndex()
+        if parent.internalId():
+            return QModelIndex()      # 子の行の下には何もない
+        usage = self._usages[parent.row()]
+        return self.createIndex(row, column, parent.row() + 1) if row < usage.count else QModelIndex()
+
+    def parent(self, index: Index) -> QModelIndex:  # type: ignore[override]
+        if not index.isValid() or not index.internalId():
+            return QModelIndex()
+        return self.createIndex(index.internalId() - 1, 0, 0)
+
+    def rowCount(self, parent: Index = QModelIndex()) -> int:
+        if not parent.isValid():
+            return len(self._usages)
+        if parent.internalId() or parent.column() != 0:
+            return 0
+        return self._usages[parent.row()].count   # 持っている画像は、行を開いたときに初めて求める
+
+    def columnCount(self, parent: Index = QModelIndex()) -> int:
+        return 3
+
+    def headerData(self, section: int, orientation: Qt.Orientation, role: int = Qt.DisplayRole):
+        if orientation != Qt.Horizontal or role != Qt.DisplayRole:
+            return None
+        return (tr("タグ"), tr("件数"), tr("カテゴリ"))[section] if 0 <= section < 3 else None
+
+    def data(self, index: Index, role: int = Qt.DisplayRole):
+        usage = self.usage_at(index)
+        if usage is None:
+            return None
+        if index.internalId():                     # 子の行: 画像
+            item = self.item_at(index)
+            if item is None:
+                return None
+            if role == Qt.DisplayRole and index.column() == self.COLUMN_TAG:
+                return item.filename
+            if role == ItemRole:
+                return item
+            if role == TagKeyRole:
+                return usage.key
+            return None
+        if role == Qt.DisplayRole:
+            if index.column() == self.COLUMN_TAG:
+                return usage.label
+            if index.column() == self.COLUMN_COUNT:
+                return f"{usage.count}/{self._selected_count}" if self._selected_count > 1 else ""
+            if index.column() == self.COLUMN_CATEGORY:
+                return self._category_label(usage.category) if usage.category else ""
+        if role == Qt.ToolTipRole and index.column() == self.COLUMN_TAG:
+            return tr("{count} / {total} 枚にあるタグ", count=usage.count, total=self._selected_count)
+        if role == Qt.TextAlignmentRole and index.column() == self.COLUMN_COUNT:
+            return int(Qt.AlignRight | Qt.AlignVCenter)
+        if role == TagKeyRole:
+            return usage.key
+        return None
+
+
+class TagCountsModel(QAbstractListModel):
+    """全タグ／共通タグの一覧（「タグ（件数）」の 1 列）。行の並びは渡された順（件数の多い順を渡す）。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._entries: List[tuple] = []     # (キー, 表示する表記, 件数)
+
+    def set_entries(self, entries: Sequence[tuple]) -> None:
+        self.beginResetModel()
+        self._entries = list(entries)
+        self.endResetModel()
+
+    def entry_at(self, row: int) -> Optional[tuple]:
+        return self._entries[row] if 0 <= row < len(self._entries) else None
+
+    def rowCount(self, parent: Index = QModelIndex()) -> int:
+        return 0 if parent.isValid() else len(self._entries)
+
+    def data(self, index: Index, role: int = Qt.DisplayRole):
+        entry = self.entry_at(index.row()) if index.isValid() else None
+        if entry is None:
+            return None
+        key, label, count = entry
+        if role == Qt.DisplayRole:
+            return tr("{tag}（{count}）", tag=label, count=count)
+        if role == TagKeyRole:
+            return key
+        return None
+
+
+__all__ = [
+    "DISABLED_TEXT_COLOR",
+    "ImageListModel",
+    "ItemRole",
+    "SelectionTagsModel",
+    "TagCountsModel",
+    "TagKeyRole",
+    "is_editable",
+]

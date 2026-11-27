@@ -1,0 +1,172 @@
+"""タグエディタ（v0.15 段階 3）の表示のモデルのテスト（画面は出さない）。"""
+
+import os
+import time
+import unittest
+
+from tests.helpers import TempDirTestCase
+
+try:
+    import PySide6  # noqa: F401
+    HAS_QT = True
+except ImportError:
+    HAS_QT = False
+
+if HAS_QT:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import QModelIndex, Qt
+    from PySide6.QtGui import QColor, QImage
+    from PySide6.QtWidgets import QApplication
+
+    APP = QApplication.instance() or QApplication([])
+
+    from core.dataset import ImageItem
+    from core.tag_index import summarize_selection
+    from ui.thumbnails import ThumbnailIconCache, get_thumbnail_loader
+    from ui.views.tag_editor_models import (
+        ImageListModel, ItemRole, SelectionTagsModel, TagCountsModel, TagKeyRole,
+    )
+
+BOX = 32
+
+
+def wait_until(predicate, seconds=10.0):
+    deadline = time.time() + seconds
+    while not predicate() and time.time() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.005)
+    QApplication.processEvents()
+    return predicate()
+
+
+class _SignalLog:
+    """dataChanged の行と役割を記録する（モデルを持たない）。"""
+
+    def __init__(self):
+        self.changes = []
+
+    def on_data_changed(self, top_left, _bottom_right, roles=()):
+        self.changes.append((top_left.row(), list(roles)))
+
+
+@unittest.skipUnless(HAS_QT, "PySide6 is not installed")
+class ImageListModelTest(TempDirTestCase):
+    def tearDown(self):
+        get_thumbnail_loader().stop_all()
+        wait_until(lambda: not get_thumbnail_loader()._running)
+        super().tearDown()
+
+    def make_item(self, name, tags=None):
+        """画像を作る。tags が None なら txt を作らない（txt のない画像）。"""
+        path = self.tmp / f"{name}.png"
+        image = QImage(64, 48, QImage.Format_RGB32)
+        image.fill(QColor("blue"))
+        self.assertTrue(image.save(str(path)))
+        if tags is not None:
+            path.with_suffix(".txt").write_text(", ".join(tags), encoding="utf-8")
+        return ImageItem(path)
+
+    def test_rows_text_and_items_without_txt_are_shown_gray(self):
+        with_txt, without_txt = self.make_item("a", ["x", "y"]), self.make_item("b")
+        model = ImageListModel(ThumbnailIconCache(box=BOX))
+        model.set_items([with_txt, without_txt])
+        self.assertEqual(model.rowCount(), 2)
+        first, second = model.index(0), model.index(1)
+        self.assertEqual(model.data(first), "a.png")
+        self.assertIn("txt", model.data(second))
+        self.assertIs(model.data(first, ItemRole), with_txt)
+        self.assertIsNone(model.data(first, Qt.ForegroundRole))
+        self.assertIsNotNone(model.data(second, Qt.ForegroundRole))   # Q1: 灰色。編集の対象にしない
+        self.assertIn("txt", model.data(second, Qt.ToolTipRole))
+        self.assertEqual(model.row_of(without_txt), 1)
+        model.cancel_loading()
+
+    def test_thumbnails_are_loaded_only_for_requested_rows_and_cached(self):
+        items = [self.make_item(f"i{n}", ["t"]) for n in range(5)]
+        cache = ThumbnailIconCache(box=BOX)
+        model = ImageListModel(cache)
+        log = _SignalLog()
+        model.dataChanged.connect(log.on_data_changed)
+        model.set_items(items)
+        self.assertTrue(model.data(model.index(1), Qt.DecorationRole).isNull())   # まだ読んでいない
+        model.data(model.index(3), Qt.DecorationRole)
+        self.assertEqual(model.loading_count(), 2)
+        self.assertTrue(wait_until(lambda: model.loading_count() == 0))
+        self.assertEqual(sorted(row for row, roles in log.changes if Qt.DecorationRole in roles), [1, 3])
+        self.assertEqual(len(cache), 2)                                       # 求められた行だけ
+        self.assertFalse(model.data(model.index(1), Qt.DecorationRole).isNull())
+        self.assertEqual(model.loading_count(), 0)                            # 読んだものは頼まない
+
+    def test_resetting_the_items_drops_results_of_the_previous_loading(self):
+        items = [self.make_item(f"r{n}", ["t"]) for n in range(3)]
+        cache = ThumbnailIconCache(box=BOX)
+        model = ImageListModel(cache)
+        model.set_items(items)
+        model.data(model.index(0), Qt.DecorationRole)
+        QApplication.processEvents()          # 読み込みを始める
+        model.set_items(items[1:])            # 作り直すと、前の読み込みはやめる
+        self.assertEqual(model.loading_count(), 0)
+        self.assertTrue(wait_until(lambda: not get_thumbnail_loader()._running))
+        self.assertEqual(model.rowCount(), 2)
+
+
+def _item(name, tags):
+    item = ImageItem.__new__(ImageItem)
+    from pathlib import Path
+    item.image_path = Path(f"/data/{name}.png")
+    item.relative_path = Path(f"{name}.png")
+    item.current_tags = list(tags)
+    item.has_txt = True
+    return item
+
+
+@unittest.skipUnless(HAS_QT, "PySide6 is not installed")
+class SelectionTagsModelTest(unittest.TestCase):
+    def test_tags_with_counts_and_the_items_that_have_them(self):
+        first, second = _item("a", ["solo", "smile"]), _item("b", ["smile"])
+        model = SelectionTagsModel()
+        model.set_summary(summarize_selection([first, second], classify=lambda tag: "expr"), 2,
+                          category_label=lambda category: f"<{category}>")
+        self.assertEqual(model.rowCount(), 2)
+        smile = model.index(1, SelectionTagsModel.COLUMN_TAG)
+        self.assertEqual(model.data(smile), "smile")
+        self.assertEqual(model.data(model.index(1, SelectionTagsModel.COLUMN_COUNT)), "2/2")
+        self.assertEqual(model.data(model.index(0, SelectionTagsModel.COLUMN_COUNT)), "1/2")
+        self.assertEqual(model.data(model.index(0, SelectionTagsModel.COLUMN_CATEGORY)), "<expr>")
+        self.assertEqual(model.data(smile, TagKeyRole), "smile")
+        self.assertEqual(model.rowCount(smile), 2)
+        child = model.index(1, 0, smile)
+        self.assertEqual(model.data(child), "b.png")
+        self.assertIs(model.item_at(child), second)
+        self.assertEqual(model.usage_at(child).key, "smile")
+        self.assertEqual(model.parent(child).row(), 1)
+        self.assertFalse(model.parent(smile).isValid())
+        self.assertEqual(model.rowCount(child), 0)
+        self.assertFalse(model.index(5, 0).isValid())
+        self.assertEqual(model.row_of_key("solo"), 0)
+        self.assertEqual(model.row_of_key("missing"), -1)
+
+    def test_single_selection_hides_the_count(self):
+        model = SelectionTagsModel()
+        model.set_summary(summarize_selection([_item("a", ["solo"])]), 1)
+        self.assertEqual(model.data(model.index(0, SelectionTagsModel.COLUMN_COUNT)), "")
+        self.assertEqual(model.data(model.index(0, SelectionTagsModel.COLUMN_CATEGORY)), "")
+        model.set_summary([], 0)
+        self.assertEqual(model.rowCount(), 0)
+        self.assertIsNone(model.usage_at(QModelIndex()))
+
+
+@unittest.skipUnless(HAS_QT, "PySide6 is not installed")
+class TagCountsModelTest(unittest.TestCase):
+    def test_entries_are_shown_with_counts(self):
+        model = TagCountsModel()
+        model.set_entries([("long hair", "long_hair", 3), ("smile", "smile", 1)])
+        self.assertEqual(model.rowCount(), 2)
+        self.assertIn("long_hair", model.data(model.index(0)))
+        self.assertIn("3", model.data(model.index(0)))
+        self.assertEqual(model.data(model.index(1), TagKeyRole), "smile")
+        self.assertIsNone(model.entry_at(5))
+
+
+if __name__ == "__main__":
+    unittest.main()

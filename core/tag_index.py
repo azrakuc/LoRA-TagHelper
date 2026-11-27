@@ -1,0 +1,219 @@
+"""タグエディタ（v0.15 段階 3）のための、タグの数え方を速くする仕組み。
+
+- ``TagKeyCache``: 「タグの並び → キー」を覚える。同じ並びは 1 回だけ数える。Undo で元に戻った並びも、
+  覚えた結果をそのまま使う。``TagIndex`` と ``summarize_selection`` で共有する。
+- ``TagIndex``: データセット全体のタグの件数を、変わった画像の分だけ数え直して持つ。編集のたびに
+  ``tag_usage``（1 万枚で約 0.25 秒）で全部を数え直さずに済ませる。画像ごとに「最後に数えたときのタグ」を
+  覚えておき、``sync()`` で今のタグと比べて、違う画像だけ件数を足し引きする。どの画像が変わったかを
+  知らせてもらう必要はないので、Undo・読み込み直し・ほかのタブでの変更のあとも、``sync()`` を 1 回
+  呼べば正しい件数になる。
+- ``summarize_selection``: 選んだ画像のタグを、タグごとにまとめる（タグエディタの「選んだ画像のタグ」）。
+
+数え方は ``tag_usage`` と同じ: 同じタグ（match で判定）の表記はまとめ、同じ画像の表記ゆれ・重複は
+1 つと数え、空のタグは数えない。数える処理は、できるだけ Counter・dict.fromkeys（C で動く）に任せる。
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass
+from itertools import chain
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
+
+from .dataset import ImageItem
+from .tag_edit_service import MATCH_NORMALIZED, Match, _KeyMemo, tag_key_function
+
+# TagKeyCache が覚える並びの数の上限（超えたら、いったん忘れて覚え直す。1 万枚の 2〜3 回の編集分）
+TAG_KEY_CACHE_LIMIT = 50_000
+
+
+class _Keys:
+    """1 つのタグの並びのキー: 出てきた順のキー（重複なし）・その集合・表記（空のタグを除く）。"""
+
+    __slots__ = ("ordered", "keys", "spellings")
+
+    def __init__(self, ordered: Tuple[str, ...], spellings: frozenset):
+        self.ordered = ordered
+        self.keys = frozenset(ordered)
+        self.spellings = spellings
+
+
+class TagKeyCache:
+    """タグの並び（tuple）→ キーを覚える（GUI スレッドだけで使う）。"""
+
+    def __init__(self, match: Match = MATCH_NORMALIZED, limit: int = TAG_KEY_CACHE_LIMIT) -> None:
+        key = tag_key_function(match)
+        # タグ（前後の空白を含む表記のまま）→ キー。空のタグはキーが空
+        self.key_of = _KeyMemo(lambda tag: key(tag.strip()) if tag.strip() else "")
+        self._limit = limit
+        self._entries: Dict[Tuple[str, ...], _Keys] = {}
+
+    def keys(self, tags: Sequence[str]) -> _Keys:
+        tags = tuple(tags)
+        entry = self._entries.get(tags)
+        if entry is None:
+            if len(self._entries) >= self._limit:
+                self._entries.clear()
+            key_of = self.key_of
+            ordered = tuple(dict.fromkeys(map(key_of.__getitem__, tags)))
+            if "" in ordered:   # 空のタグ（キーが空になる表記も）は数えない
+                ordered = tuple(k for k in ordered if k)
+                spellings = frozenset(tag for tag in tags if key_of[tag])
+            else:
+                spellings = frozenset(tags)
+            entry = self._entries[tags] = _Keys(ordered, spellings)
+        return entry
+
+
+@dataclass(frozen=True)
+class TagCount:
+    """全体の 1 つのタグ: キー・表記（並べ替え済み）・付いている画像の数。"""
+    key: str
+    variants: Tuple[str, ...]
+    count: int
+
+    @property
+    def label(self) -> str:
+        return " / ".join(self.variants)
+
+
+class _Counted:
+    """1 枚の画像について、最後に数えたときのタグと、そのキー。"""
+
+    __slots__ = ("item", "tags", "keys")
+
+    def __init__(self, item: ImageItem, tags: List[str], keys: _Keys):
+        self.item = item
+        self.tags = tags
+        self.keys = keys
+
+
+class TagIndex:
+    """全タグの件数（GUI スレッドだけで使う）。``sync(items)`` で今の状態に合わせる。"""
+
+    def __init__(self, cache: Optional[TagKeyCache] = None) -> None:
+        self.cache = cache or TagKeyCache()
+        self._counted: Dict[int, _Counted] = {}     # id(画像) → 数えた内容
+        self._counts: Counter = Counter()           # キー → 付いている画像の数
+        self._spellings: Counter = Counter()        # 表記（タグの文字列のまま）→ その表記がある画像の数
+
+    def sync(self, items: Sequence[ImageItem]) -> int:
+        """items の今のタグに合わせる。数え直した画像（増えた・消えた・変わった）の数を返す。"""
+        old = self._counted
+        current: Dict[int, _Counted] = {}
+        added: List[_Keys] = []
+        removed: List[_Keys] = []
+        keys_of = self.cache.keys
+        for item in items:
+            record = old.pop(id(item), None)
+            if record is not None and record.item is item and record.tags == item.current_tags:
+                current[id(item)] = record
+                continue
+            if record is not None:
+                removed.append(record.keys)
+            keys = keys_of(item.current_tags)
+            current[id(item)] = _Counted(item, list(item.current_tags), keys)
+            added.append(keys)
+        removed.extend(record.keys for record in old.values())   # データセットから消えた画像
+        # 足す分・引く分は、まとめて数えてから 1 回で足し引きする（Counter は C で数えるので、1 件ずつより速い）
+        self._counts.update(chain.from_iterable(keys.keys for keys in added))
+        self._spellings.update(chain.from_iterable(keys.spellings for keys in added))
+        _subtract(self._counts, Counter(chain.from_iterable(keys.keys for keys in removed)))
+        _subtract(self._spellings, Counter(chain.from_iterable(keys.spellings for keys in removed)))
+        self._counted = current
+        return len(added) + len(old)
+
+    def __len__(self) -> int:
+        """タグ（キー）の種類の数。"""
+        return len(self._counts)
+
+    def count(self, tag: str) -> int:
+        """tag と同じタグが付いている画像の数（なければ 0）。"""
+        return self._counts.get(self.cache.key_of[tag], 0)
+
+    def tag_counts(self) -> List[TagCount]:
+        """全タグを、付いている画像の多い順（同数ならキーの順）で返す。"""
+        key_of = self.cache.key_of
+        variants: Dict[str, set] = {}
+        for text in self._spellings:
+            variants.setdefault(key_of[text], set()).add(text.strip())
+        result = [TagCount(k, tuple(sorted(variants[k])), n) for k, n in self._counts.items()]
+        result.sort(key=lambda entry: (-entry.count, entry.key))
+        return result
+
+
+def _subtract(counter: Counter, removed: Counter) -> None:
+    """counter から removed の数を引き、0 になったものは消す。"""
+    for entry, count in removed.items():
+        left = counter[entry] - count
+        if left > 0:
+            counter[entry] = left
+        else:
+            del counter[entry]
+
+
+class SelectionTag:
+    """選んだ画像の 1 つのタグ: キー・表記（出てきた順）・カテゴリ・持っている画像の数。
+
+    持っている画像（``items``）は、使うとき（一覧で行を開く・1 枚から削除する）に初めて求める。
+    選んだ画像が多いと、すべてのタグについて先に求めるのは重いため。
+    """
+
+    __slots__ = ("key", "variants", "category", "count", "_selection", "_items")
+
+    def __init__(self, key: str, variants: List[str], category: str, count: int, selection: "_Selection"):
+        self.key = key
+        self.variants = variants
+        self.category = category
+        self.count = count
+        self._selection = selection
+        self._items: Optional[List[ImageItem]] = None
+
+    @property
+    def label(self) -> str:
+        return " / ".join(self.variants)
+
+    @property
+    def items(self) -> List[ImageItem]:
+        """このタグを持っている画像（選んだ画像の順）。"""
+        if self._items is None:
+            key = self.key
+            self._items = [item for item, keys in self._selection.pairs if key in keys.keys]
+        return self._items
+
+
+class _Selection:
+    """summarize_selection の結果のタグが共有する、選んだ画像とそのキー。"""
+
+    __slots__ = ("pairs",)
+
+    def __init__(self, pairs: List[Tuple[ImageItem, _Keys]]):
+        self.pairs = pairs
+
+
+def summarize_selection(items: Sequence[ImageItem], cache: Optional[TagKeyCache] = None,
+                        classify: Optional[Callable[[str], str]] = None) -> List[SelectionTag]:
+    """選んだ画像のタグを、同じタグごとにまとめる。
+
+    並びは、画像の順にタグを見て、先に出てきた順（1 枚目のタグの並びが先頭になる）。表記（variants）も
+    出てきた順。同じ画像の表記ゆれ・重複は 1 つと数える。classify（タグ → カテゴリID）を渡すと
+    category を埋める（最初の表記で分ける。渡さなければ空文字）。
+    """
+    cache = cache or TagKeyCache()
+    keys_of, key_of = cache.keys, cache.key_of
+    pairs = [(item, keys_of(item.current_tags)) for item in items]
+    counts = Counter(chain.from_iterable(keys.keys for _item, keys in pairs))
+    order = dict.fromkeys(chain.from_iterable(keys.ordered for _item, keys in pairs))
+    variants: Dict[str, List[str]] = {k: [] for k in order}
+    for tag in dict.fromkeys(chain.from_iterable(item.current_tags for item in items)):
+        k = key_of[tag]
+        if k:
+            text = tag.strip()
+            if text not in variants[k]:
+                variants[k].append(text)
+    selection = _Selection(pairs)
+    return [SelectionTag(k, variants[k], classify(variants[k][0]) if classify else "", counts[k], selection)
+            for k in order]
+
+
+__all__ = ["SelectionTag", "TAG_KEY_CACHE_LIMIT", "TagCount", "TagIndex", "TagKeyCache", "summarize_selection"]

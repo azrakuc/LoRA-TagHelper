@@ -56,8 +56,8 @@ class WidgetLifetimeTest(TempDirTestCase):
         from ui.main_window import MainWindow
         window = MainWindow(self._config())
         refs = {name: weakref.ref(getattr(window, name)) for name in (
-            "dataset_view", "tag_check_view", "preview_view", "tag_set_equalizer_view", "history_view",
-            "tag_cleansing_view", "settings_view", "save_controller", "restore_controller", "events")}
+            "dataset_view", "tag_check_view", "preview_view", "tag_manager_view", "tag_set_equalizer_view",
+            "tag_editor_view", "history_view", "tag_cleansing_view", "settings_view", "save_controller", "restore_controller", "events")}
         del window
         gc.collect()
         APP.processEvents()
@@ -75,6 +75,18 @@ class WidgetLifetimeTest(TempDirTestCase):
         ref = weakref.ref(view)
         del view
         self.assertTrue(_is_freed(ref))
+
+    def test_tag_manager_views_are_freed(self):
+        # タブ4「タグマネージャー」と、その中のタグ編集（v0.15）。親なしで作っても、手放したら消える
+        from core.dataset import DatasetModel
+        from core.undo_stack import UndoStack
+        from ui.views.tag_editor_view import TagEditorView
+        from ui.views.tag_manager_view import TagManagerView
+        widgets = [TagManagerView(DatasetModel(), UndoStack(), self._config()),
+                   TagEditorView(DatasetModel(), UndoStack(), self._config())]
+        refs = [weakref.ref(widget) for widget in widgets]
+        del widgets
+        self.assertTrue(all(_is_freed(ref) for ref in refs))
 
     def test_settings_tabs_are_freed(self):
         from ui.views.dictionary_settings_view import DictionarySettingsWidget

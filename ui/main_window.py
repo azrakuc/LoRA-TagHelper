@@ -17,7 +17,7 @@ from core.backup_manager import BackupManager
 from core.undo_stack import UndoStack
 from ui.dataset_events import Change, DatasetEvents
 from core.tag_suggester import TagSuggester
-from ui.views.tag_set_equalizer_view import TagSetEqualizerView
+from ui.views.tag_manager_view import TagManagerView
 from ui.views.tag_cleansing_view import TagCleansingView
 from ui.widgets.translation_ui import request_cancel, set_ai_service, set_translator, translation_running
 from ui.dialogs import confirm_with_unsaved_changes, inform_dataset_not_loaded
@@ -109,9 +109,14 @@ class MainWindow(QMainWindow):
         self.preview_view.dictionary_saved.connect(self._on_preview_dictionary_saved)
         self.preview_view.save_requested.connect(self._request_save)
 
-        self.tag_set_equalizer_view = TagSetEqualizerView(
-            self.dataset, self.undo_stack, self.config_mgr, parent=self
-        )
+        # タブ4「タグマネージャー」: タグコピペ（今までのタブ4）とタグ編集（v0.15）を切り替える入れ物
+        self.tag_manager_view = TagManagerView(self.dataset, self.undo_stack, self.config_mgr, parent=self)
+        self.tag_set_equalizer_view = self.tag_manager_view.copy_view
+        self.tag_editor_view = self.tag_manager_view.editor_view
+        self.tag_editor_view.set_suggester(self.tag_suggester)
+        self.tag_editor_view.data_changed.connect(self._on_tag_editor_data_changed)
+        self.tag_editor_view.save_requested.connect(self._request_save)
+        self.tag_editor_view.undo_requested.connect(self._undo)
         self.tag_set_equalizer_view.set_suggester(self.tag_suggester)
         self.tag_set_equalizer_view.data_changed.connect(self._on_equalizer_data_changed)
         self.tag_set_equalizer_view.save_requested.connect(self._request_save)
@@ -147,7 +152,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.dataset_view, tr("📂 1. データセット選択"))
         self.tabs.addTab(self.tag_check_view, tr("🏷️ 2. タグ整理・削除前確認"))
         self.tabs.addTab(self.preview_view, tr("📋 3. タグソート・保存"))
-        self.tabs.addTab(self.tag_set_equalizer_view, tr("🔁 4. タグコピペ・保存"))
+        self.tabs.addTab(self.tag_manager_view, tr("🔁 4. タグマネージャー"))
         self.tabs.addTab(self.history_view, tr("📜 5. 削除履歴"))
         self.tabs.addTab(self.tag_cleansing_view, tr("🧹 6. タグクレンジング"))
         self.tabs.addTab(self.settings_view, tr("⚙️ 7. 設定"))
@@ -160,7 +165,7 @@ class MainWindow(QMainWindow):
         # lambda に self を持たせない（持たせると MainWindow が消えなくなる。#23）。持たせるのは tabs だけ
         tabs = self.tabs
         self.events = DatasetEvents(is_active=lambda view: tabs.currentWidget() is view, parent=self)
-        for view in (self.tag_check_view, self.preview_view, self.tag_set_equalizer_view,
+        for view in (self.tag_check_view, self.preview_view, self.tag_manager_view,
                      self.history_view, self.tag_cleansing_view):
             self.events.register(view)
         self.events.changed.connect(self._on_dataset_event)
@@ -338,6 +343,9 @@ class MainWindow(QMainWindow):
         else:
             self._update_status_bar()
 
+    def _on_tag_editor_data_changed(self):
+        self.events.notify(Change.TAGS, source=self.tag_editor_view)
+
     def _on_cleansing_data_changed(self):
         self._rebuild_check_summaries()
         self.events.notify(Change.TAGS, source=self.tag_cleansing_view)
@@ -396,6 +404,7 @@ class MainWindow(QMainWindow):
         self.tag_translator.save_machine_translations()  # JSON辞書を選び直したときも写す
         self.tag_check_view.set_suggester(self.tag_suggester)
         self.tag_set_equalizer_view.set_suggester(self.tag_suggester)
+        self.tag_editor_view.set_suggester(self.tag_suggester)
         self.tag_cleansing_view.set_suggester(self.tag_suggester)
         self.settings_view.set_suggester(self.tag_suggester)
         self.tag_set_equalizer_view.btn_open_external_editor.setEnabled(

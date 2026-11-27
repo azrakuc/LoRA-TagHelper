@@ -65,6 +65,20 @@ class ConfigManagerTest(TempDirTestCase):
         self.write_config({"ui_settings": None})
         self.assertTrue(ConfigManager(self.config_path()).strip_weights_on_load)
 
+    def test_tag_manager_page_is_remembered_and_unknown_values_fall_back(self):
+        # タブ4で最後に開いていた画面（v0.15）。初めては「タグコピペ」
+        manager = ConfigManager(self.config_path())
+        self.assertEqual(manager.tag_manager_page, "copy")
+        manager.tag_manager_page = "edit"
+        manager.save()
+        self.assertEqual(ConfigManager(self.config_path()).tag_manager_page, "edit")
+        with self.assertRaises(ValueError):
+            manager.tag_manager_page = "other"
+        self.write_config({"ui_settings": {"tag_manager_page": "broken"}})
+        self.assertEqual(ConfigManager(self.config_path()).tag_manager_page, "copy")
+        self.write_config({"ui_settings": None})
+        self.assertEqual(ConfigManager(self.config_path()).tag_manager_page, "copy")
+
     def test_existing_file_is_merged_with_defaults(self):
         self.write_config({"fixed_tag_count": 3, "ui_settings": {"theme": "light"}, "extra": 1})
         manager = ConfigManager(self.config_path())

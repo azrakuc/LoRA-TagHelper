@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """v0.15 段階 1: 読み込み・集計・まとめての編集を、A（今の Python）と B（工夫した Python）で測る。
+段階 3 の TagIndex（編集のあとの全タグの件数の数え直し）も、最後に測る。
 
 使い方（開発版のリポジトリの直下で）:
     python tools/bench_core.py WORK_DIR --images 1000 10000 --repeat 5
@@ -29,6 +30,7 @@ import bench_data  # noqa: E402
 from core.dataset import DatasetModel, ImageItem, list_image_files  # noqa: E402
 from core.tag_dictionary import normalize_tag  # noqa: E402
 from core.tag_edit_service import add_tags, remove_tags, replace_tag, tag_usage  # noqa: E402
+from core.tag_index import TagIndex  # noqa: E402
 from core.tag_parser import parse_tags  # noqa: E402
 from core.undo_stack import UndoStack  # noqa: E402
 
@@ -332,6 +334,32 @@ def run(work_dir: Path, count: int, repeat: int, cold_repeat: int):
         b_t, b_res = measure(edit_indexed(op_indexed), repeat, fresh)
         check(label + " B", a_res, b_res)
         report(count, label, a_t, b_t)
+
+    run_tag_index(count, items, rng, repeat)
+
+
+def run_tag_index(count: int, items: list, rng: random.Random, repeat: int):
+    """段階 3 の TagIndex: 編集のあとの数え直し。A は全部を数え直す tag_usage、B は TagIndex.sync。"""
+    def counts_a():
+        return sorted(((u.key, u.count) for u in tag_usage(items)), key=lambda e: (-e[1], e[0]))
+
+    def counts_b(index):
+        return [(e.key, e.count) for e in index.tag_counts()]
+
+    b_t, _ = measure(lambda: TagIndex().sync(items), repeat)
+    report(count, "TagIndex を作る（読み込みのあと 1 回）", None, b_t)
+    index = TagIndex()
+    index.sync(items)
+    for edited in (1, 100):
+        def edit():
+            for item in rng.sample(items, edited):
+                item.current_tags = item.current_tags[1:] + ["bench_tag"]
+        b_t, _ = measure(lambda d: index.sync(items), repeat, edit)
+        a_t, a_res = measure(counts_a, repeat)     # B の準備で画像を変えるので、A はあとで数える
+        check("TagIndex", a_res, counts_b(index))
+        report(count, f"編集のあとの全タグの件数（{edited} 枚を変えた）", a_t, b_t)
+    b_t, b_res = measure(index.tag_counts, repeat)
+    report(count, "全タグの一覧を作る（件数の多い順）", None, b_t)
 
 
 def main(argv):

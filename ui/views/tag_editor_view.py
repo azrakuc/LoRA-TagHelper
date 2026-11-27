@@ -1,0 +1,478 @@
+"""タブ4「タグ編集」（v0.15 段階 3）: 選んだ画像のタグを、まとめて追加・削除・書き換え・並べ替えする。
+
+左: 画像の一覧（複数選択）、中央: 選んだ画像のタグ、右: 全タグ／共通タグの一覧。
+変更は ``undo_stack.record`` で囲み、1 回の Undo で戻せる。保存は今のタブ3・4と同じ（``save_requested``）。
+txt のない画像は、タグコピペと同じく編集の対象にしない（一覧には灰色で出し、選べない）。
+"""
+
+from functools import partial
+from typing import Callable, Dict, List, Optional, Sequence
+
+from PySide6.QtCore import QItemSelection, QItemSelectionModel, QSize, Qt, QTimer, Signal
+from PySide6.QtWidgets import (
+    QAbstractItemView, QButtonGroup, QComboBox, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QListView,
+    QPushButton, QRadioButton, QSpinBox, QSplitter, QTreeView, QVBoxLayout, QWidget,
+)
+
+from core.config_manager import ConfigManager
+from core.dataset import DatasetModel, ImageItem
+from core.i18n import tr
+from core.tag_dictionary import build_category_labels
+from core.tag_edit_service import (
+    POSITION_END, POSITION_START, _KeyMemo, add_tags_at, move_tag, remove_tag_from_item, remove_tags, replace_tag,
+)
+from core.tag_index import SelectionTag, TagIndex, TagKeyCache, summarize_selection
+from core.tag_parser import parse_tags
+from core.tag_sorter import TagSorter
+from core.undo_stack import UndoStack
+from ui.dataset_events import Change
+from ui.style import LABEL_MUTED, set_label_role
+from ui.thumbnails import ThumbnailIconCache
+from ui.views.tag_editor_models import (
+    ImageListModel, SelectionTagsModel, TagCountsModel, TagKeyRole, is_editable,
+)
+from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
+
+THUMBNAIL_SIZE = 64   # タグコピペ（タブ4）と同じ。サムネイルのキャッシュを共有する
+
+# 中央の一覧の、件数（2/3 など）とカテゴリの列の幅（利用者が変えられる）
+COUNT_COLUMN_WIDTH = 80
+CATEGORY_COLUMN_WIDTH = 140
+
+# 追加する位置の選択肢（コンボボックスの順）
+POSITION_CHOICES = (POSITION_START, POSITION_END, "index")
+
+
+class TagEditorView(QWidget):
+    data_changed = Signal()      # タグを変えた（MainWindow が Change.TAGS を通知する）
+    save_requested = Signal()
+    undo_requested = Signal()
+
+    def __init__(self, dataset: DatasetModel, undo_stack: UndoStack, config_mgr: Optional[ConfigManager] = None,
+                 icon_cache: Optional[ThumbnailIconCache] = None, parent=None):
+        super().__init__(parent)
+        self.dataset = dataset
+        self.undo_stack = undo_stack
+        self.config_mgr = config_mgr
+        # 「タグの並び → キー」を、全タグの件数と選んだ画像の集計で共有する（Undo で戻った並びも数え直さない）
+        self._key_cache = TagKeyCache()
+        self._index = TagIndex(self._key_cache)
+        self._all_entries: Optional[list] = None   # 右の「全タグ」の行（全タグの件数が変わるまで使い回す）
+        self._all_spellings: Dict[str, str] = {}
+        self._showing_all_entries = False           # 右の一覧に、今「全タグ」を出しているか
+        self._summary: List[SelectionTag] = []
+        self._spelling_of_key: Dict[str, str] = {}   # 右の一覧のキー → 追加するときの表記
+        self._selected: Optional[List[ImageItem]] = None   # 選んでいる画像（選択が変わったら None）
+        self._category_labels: Dict[str, str] = {}
+        cache = icon_cache or ThumbnailIconCache(box=THUMBNAIL_SIZE, limit=None, fit_to_box=True)
+        self.image_model = ImageListModel(cache, self)
+        self.tags_model = SelectionTagsModel(self)
+        self.counts_model = TagCountsModel(self)
+        # 選択の変化は、続けて届くこと（範囲選択・ドラッグ）が多いので、まとめて 1 回で集計する
+        self._selection_timer = QTimer(self)
+        self._selection_timer.setSingleShot(True)
+        self._selection_timer.setInterval(0)
+        self._selection_timer.timeout.connect(self._refresh_selection)
+        self._reload_categories()
+        self._init_ui()
+        self.refresh_items()
+
+    # ================================================================ 画面
+    def _init_ui(self) -> None:
+        layout = QVBoxLayout(self)
+        splitter = QSplitter(Qt.Horizontal)
+        splitter.addWidget(self._build_image_panel())
+        splitter.addWidget(self._build_tags_panel())
+        splitter.addWidget(self._build_counts_panel())
+        splitter.setStretchFactor(0, 2)
+        splitter.setStretchFactor(1, 3)
+        splitter.setStretchFactor(2, 2)
+        layout.addWidget(splitter, stretch=1)
+
+        bottom = QHBoxLayout()
+        self.lbl_status = QLabel()
+        set_label_role(self.lbl_status, LABEL_MUTED)
+        bottom.addWidget(self.lbl_status, stretch=1)
+        self.btn_undo = QPushButton(tr("↩️ 元に戻す (Undo)"))
+        self.btn_undo.clicked.connect(self.undo_requested.emit)
+        bottom.addWidget(self.btn_undo)
+        self.btn_save = QPushButton(tr("💾 txtに保存"))
+        self.btn_save.clicked.connect(self.save_requested.emit)
+        bottom.addWidget(self.btn_save)
+        layout.addLayout(bottom)
+
+    def _build_image_panel(self) -> QWidget:
+        box = QGroupBox(tr("画像"))
+        layout = QVBoxLayout(box)
+        self.list_images = QListView()
+        self.list_images.setModel(self.image_model)
+        self.list_images.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.list_images.setIconSize(QSize(THUMBNAIL_SIZE, THUMBNAIL_SIZE))
+        self.list_images.setUniformItemSizes(True)   # 行の高さを測り直さない（1 万枚でも速い）
+        self.list_images.selectionModel().selectionChanged.connect(self._on_image_selection_changed)
+        layout.addWidget(self.list_images)
+        buttons = QHBoxLayout()
+        self.btn_select_all = QPushButton(tr("全選択"))
+        self.btn_select_all.clicked.connect(self.list_images.selectAll)
+        self.btn_invert = QPushButton(tr("選択の反転"))
+        self.btn_invert.clicked.connect(self.invert_selection)
+        self.btn_clear_selection = QPushButton(tr("選択を解除"))
+        self.btn_clear_selection.clicked.connect(self.list_images.clearSelection)
+        for button in (self.btn_select_all, self.btn_invert, self.btn_clear_selection):
+            buttons.addWidget(button)
+        layout.addLayout(buttons)
+        return box
+
+    def _build_tags_panel(self) -> QWidget:
+        box = QGroupBox(tr("選んだ画像のタグ"))
+        layout = QVBoxLayout(box)
+        self.tree_tags = QTreeView()
+        self.tree_tags.setModel(self.tags_model)
+        self.tree_tags.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.tree_tags.setUniformRowHeights(True)
+        header = self.tree_tags.header()
+        # 件数とカテゴリの列は、幅を決めておく（「内容に合わせる」だと、作り直すたびに全行を測り直して、
+        # タグが数千あると 1 秒近くかかる）
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(SelectionTagsModel.COLUMN_TAG, QHeaderView.Stretch)
+        for column, width in ((SelectionTagsModel.COLUMN_COUNT, COUNT_COLUMN_WIDTH),
+                              (SelectionTagsModel.COLUMN_CATEGORY, CATEGORY_COLUMN_WIDTH)):
+            header.setSectionResizeMode(column, QHeaderView.Interactive)
+            header.resizeSection(column, width)
+        self.tree_tags.selectionModel().selectionChanged.connect(self._update_buttons)
+        layout.addWidget(self.tree_tags, stretch=1)
+
+        add_row = QHBoxLayout()
+        self.edit_tag = TagAutocompleteLineEdit()
+        self.edit_tag.setPlaceholderText(tr("追加するタグ（カンマ区切りで複数）、または書き換え後のタグ"))
+        self.edit_tag.textChanged.connect(self._update_buttons)
+        self.edit_tag.returnPressed.connect(self.add_from_input)
+        add_row.addWidget(self.edit_tag, stretch=1)
+        self.combo_position = QComboBox()
+        self.combo_position.addItems([tr("先頭に"), tr("末尾に"), tr("位置を指定")])
+        self.combo_position.setCurrentIndex(POSITION_CHOICES.index(POSITION_END))
+        self.combo_position.currentIndexChanged.connect(self._update_buttons)
+        add_row.addWidget(self.combo_position)
+        self.spin_position = QSpinBox()
+        self.spin_position.setRange(1, 999)
+        self.spin_position.setToolTip(tr("何番目に入れるか（1 が先頭）。タグの数より大きいときは末尾"))
+        add_row.addWidget(self.spin_position)
+        self.btn_add = QPushButton(tr("＋ 追加"))
+        self.btn_add.clicked.connect(self.add_from_input)
+        add_row.addWidget(self.btn_add)
+        layout.addLayout(add_row)
+
+        edit_row = QHBoxLayout()
+        self.btn_remove = QPushButton(tr("－ 削除"))
+        self.btn_remove.setToolTip(tr("選んだタグを、選んだ画像から削除します（画像の行を選ぶと、その画像だけから削除）"))
+        self.btn_remove.clicked.connect(self.remove_selected_tags)
+        self.btn_rename = QPushButton(tr("✎ 書き換え"))
+        self.btn_rename.setToolTip(tr("選んだタグ 1 つを、入力欄のタグに書き換えます（選んだ画像だけ）"))
+        self.btn_rename.clicked.connect(self.rename_selected_tag)
+        self.btn_up = QPushButton(tr("↑"))
+        self.btn_up.setToolTip(tr("1 枚を選んでいるとき、選んだタグを 1 つ前へ"))
+        self.btn_up.clicked.connect(self.move_selected_tag_up)
+        self.btn_down = QPushButton(tr("↓"))
+        self.btn_down.setToolTip(tr("1 枚を選んでいるとき、選んだタグを 1 つ後ろへ"))
+        self.btn_down.clicked.connect(self.move_selected_tag_down)
+        for button in (self.btn_remove, self.btn_rename, self.btn_up, self.btn_down):
+            edit_row.addWidget(button)
+        edit_row.addStretch()
+        layout.addLayout(edit_row)
+        return box
+
+    def _build_counts_panel(self) -> QWidget:
+        box = QGroupBox(tr("タグの一覧"))
+        layout = QVBoxLayout(box)
+        choice = QHBoxLayout()
+        self.radio_all = QRadioButton(tr("全タグ"))
+        self.radio_common = QRadioButton(tr("共通タグ"))
+        self.radio_common.setToolTip(tr("選んだ画像のすべてにあるタグ"))
+        self.radio_all.setChecked(True)
+        self._count_mode = QButtonGroup(self)
+        for button in (self.radio_all, self.radio_common):
+            self._count_mode.addButton(button)
+            choice.addWidget(button)
+        choice.addStretch()
+        self._count_mode.buttonToggled.connect(self._on_count_mode_toggled)
+        layout.addLayout(choice)
+        self.list_counts = QListView()
+        self.list_counts.setModel(self.counts_model)
+        self.list_counts.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.list_counts.setUniformItemSizes(True)
+        self.list_counts.selectionModel().selectionChanged.connect(self._update_buttons)
+        layout.addWidget(self.list_counts, stretch=1)
+        buttons = QHBoxLayout()
+        self.btn_add_listed = QPushButton(tr("選んだ画像に追加"))
+        self.btn_add_listed.clicked.connect(self.add_listed_tags)
+        self.btn_remove_listed = QPushButton(tr("選んだ画像から削除"))
+        self.btn_remove_listed.clicked.connect(self.remove_listed_tags)
+        buttons.addWidget(self.btn_add_listed)
+        buttons.addWidget(self.btn_remove_listed)
+        layout.addLayout(buttons)
+        return box
+
+    def set_suggester(self, suggester) -> None:
+        self.edit_tag.set_suggester(suggester)
+
+    # ================================================================ データセットの変更
+    def refresh_items(self) -> None:
+        """データセットを読み込み直した: 一覧を作り直し、選択を解除する。"""
+        self.image_model.set_items(self.dataset.items)
+        self._selected = None
+        self._refresh_selection()
+
+    def apply_dataset_change(self, change) -> None:
+        """データセットの変更を表示に反映する（ui.dataset_events から、入れ物の TagManagerView 経由で呼ばれる）。"""
+        if change.only_tags_from(self):
+            return     # 自分の変更は、その場で表示を更新済み
+        if change.has(Change.DICTIONARY):
+            self._reload_categories()
+        if change.has(Change.LOADED):
+            self.refresh_items()
+            return
+        self.image_model.refresh_rows()
+        self._refresh_selection()
+
+    def _reload_categories(self) -> None:
+        """カテゴリの分け方と名前を、設定の辞書から読み直す（壊れていれば組み込みの分け方）。"""
+        try:
+            custom_dict = self.config_mgr.get_tag_dictionary_custom_dict() if self.config_mgr else None
+            legacy_group_map = self.config_mgr.get_tag_dictionary_legacy_group_map() if self.config_mgr else None
+            strict_mode = self.config_mgr.sort_strict_mode if self.config_mgr else False
+        except Exception:
+            custom_dict, legacy_group_map, strict_mode = None, None, False
+        # 同じタグのカテゴリは 1 回だけ求める（選び直すたびに数千のタグを分け直さない）
+        self._category_of = _KeyMemo(TagSorter.build_group_classifier(custom_dict, legacy_group_map, strict_mode))
+        try:
+            self._category_labels = self.config_mgr.get_category_labels() if self.config_mgr else build_category_labels()
+        except Exception:
+            self._category_labels = build_category_labels()
+
+    # ================================================================ 選択
+    def selected_items(self) -> List[ImageItem]:
+        """選んでいる画像（一覧の順。txt のない画像は含まない）。選択が変わるまでは、求めた結果を使い回す。"""
+        if self._selected is None:
+            items = (self.image_model.item_at(row) for row in self._selected_rows())
+            self._selected = [item for item in items if item is not None and is_editable(item)]
+        return list(self._selected)
+
+    def _selected_rows(self) -> List[int]:
+        # selectedRows() は 1 万行で 1 回 0.4 秒かかるので、選択の範囲から行を数える
+        rows = set()
+        for selected_range in self.list_images.selectionModel().selection():
+            rows.update(range(selected_range.top(), selected_range.bottom() + 1))
+        return sorted(rows)
+
+    def select_items(self, items: Sequence[ImageItem]) -> None:
+        """items を選ぶ（ほかの選択は外す）。一覧にない画像・txt のない画像は飛ばす。"""
+        rows = sorted(row for row in (self.image_model.row_of(item) for item in items if is_editable(item))
+                      if row >= 0)
+        self._select_rows(rows)
+        self._refresh_selection()
+
+    def _select_rows(self, rows: Sequence[int]) -> None:
+        """rows（昇順）を選ぶ。続いた行は 1 つの範囲にまとめる（1 行ずつだと、1 万行で選択が遅い）。"""
+        selection = QItemSelection()
+        model = self.image_model
+        start = previous = None
+        for row in list(rows) + [None]:
+            if start is not None and (row is None or row != previous + 1):
+                selection.select(model.index(start), model.index(previous))
+                start = None
+            if row is not None and start is None:
+                start = row
+            previous = row
+        self.list_images.selectionModel().select(
+            selection, QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
+
+    def invert_selection(self) -> None:
+        selected = set(self._selected_rows())
+        self._select_rows([row for row in range(self.image_model.rowCount()) if row not in selected])
+        self._refresh_selection()
+
+    def _on_image_selection_changed(self, *_args) -> None:
+        self._selected = None
+        self._selection_timer.start()
+
+    def _refresh_selection(self) -> None:
+        """選んだ画像のタグと、右の一覧・状態の行を作り直す。"""
+        self._selection_timer.stop()
+        items = self.selected_items()
+        kept = _selected_keys(self.tree_tags)
+        self._summary = summarize_selection(items, self._key_cache, classify=self._category_of.__getitem__)
+        # モデル（子の部品）に画面のメソッドを持たせない（循環して画面が消えなくなる。#23）
+        self.tags_model.set_summary(self._summary, len(items), partial(_category_label, self._category_labels))
+        _select_keys(self.tree_tags, kept)
+        self._refresh_counts()
+
+    def _on_count_mode_toggled(self, _button, checked: bool) -> None:
+        if checked:
+            self._refresh_counts()
+
+    def _refresh_counts(self) -> None:
+        if self.radio_all.isChecked():
+            # 全タグの件数が変わっていなければ（選択を変えただけ）、一覧を作り直さない
+            if self._index.sync(self.dataset.items) or self._all_entries is None:
+                counts = self._index.tag_counts()
+                self._all_entries = [(entry.key, entry.label, entry.count) for entry in counts]
+                self._all_spellings = {entry.key: entry.variants[0] for entry in counts}
+            elif self._showing_all_entries:
+                self._update_buttons()
+                return
+            entries = self._all_entries
+            self._spelling_of_key = self._all_spellings
+        else:
+            selected = len(self.selected_items())
+            common = [usage for usage in self._summary if selected and usage.count == selected]
+            entries = [(usage.key, usage.label, usage.count) for usage in common]
+            self._spelling_of_key = {usage.key: usage.variants[0] for usage in common}
+        kept = _selected_keys(self.list_counts)
+        self.counts_model.set_entries(entries)
+        self._showing_all_entries = self.radio_all.isChecked()
+        _select_keys(self.list_counts, kept)
+        self._update_buttons()
+
+    def _update_buttons(self, *_args) -> None:
+        items = self.selected_items()
+        tag_rows = self.tree_tags.selectionModel().selectedRows()
+        has_text = bool(parse_tags(self.edit_tag.text()))
+        single_tag = len(tag_rows) == 1 and not tag_rows[0].internalId()
+        self.btn_add.setEnabled(bool(items) and has_text)
+        self.spin_position.setEnabled(self.combo_position.currentIndex() == POSITION_CHOICES.index("index"))
+        self.btn_remove.setEnabled(bool(items) and bool(tag_rows))
+        self.btn_rename.setEnabled(bool(items) and single_tag and len(parse_tags(self.edit_tag.text())) == 1)
+        can_move = len(items) == 1 and single_tag
+        self.btn_up.setEnabled(can_move)
+        self.btn_down.setEnabled(can_move)
+        listed = bool(self.list_counts.selectionModel().selectedRows())
+        self.btn_add_listed.setEnabled(bool(items) and listed)
+        self.btn_remove_listed.setEnabled(bool(items) and listed)
+        self.btn_undo.setEnabled(self.undo_stack.can_undo)
+        self.lbl_status.setText(tr("選択: {selected} 枚 / 全 {total} 枚　未保存の変更: {modified} 枚",
+                                   selected=len(items), total=self.dataset.total_images,
+                                   modified=self.dataset.total_modified))
+
+    # ================================================================ 編集
+    def _edit(self, operation: Callable[[], object]) -> bool:
+        """operation を Undo の記録で囲んで実行し、変わったら表示を更新して通知する。変わったら True。"""
+        with self.undo_stack.record(self.dataset) as record:
+            operation()
+        if record.changed:
+            self.image_model.refresh_rows()
+            self._refresh_selection()
+            self.data_changed.emit()
+        else:
+            self._update_buttons()
+        return record.changed
+
+    def _position(self):
+        choice = POSITION_CHOICES[self.combo_position.currentIndex()]
+        return self.spin_position.value() - 1 if choice == "index" else choice
+
+    def add_from_input(self) -> bool:
+        """入力欄のタグを、選んだ画像の指定した位置に追加する（付いているタグは飛ばす）。"""
+        items, tags = self.selected_items(), parse_tags(self.edit_tag.text())
+        if not items or not tags:
+            return False
+        position = self._position()
+        changed = self._edit(lambda: add_tags_at(items, tags, position))
+        if changed:
+            self.edit_tag.clear()
+        return changed
+
+    def remove_selected_tags(self) -> bool:
+        """選んだタグを削除する。タグの行は選んだ画像すべてから、画像の行はその画像だけから。"""
+        items = self.selected_items()
+        rows = self.tree_tags.selectionModel().selectedRows()
+        whole = [self.tags_model.usage_at(index) for index in rows if not index.internalId()]
+        single = [(self.tags_model.item_at(index), self.tags_model.usage_at(index))
+                  for index in rows if index.internalId()]
+
+        def remove():
+            remove_tags(items, [variant for usage in whole if usage for variant in usage.variants])
+            for item, usage in single:
+                if item is not None and usage is not None:
+                    remove_tag_from_item(item, usage.key)
+        return bool(items and rows) and self._edit(remove)
+
+    def rename_selected_tag(self) -> bool:
+        """選んだタグ 1 つを、入力欄のタグに書き換える（選んだ画像だけ）。"""
+        usage, new_tags = self._selected_usage(), parse_tags(self.edit_tag.text())
+        items = self.selected_items()
+        if usage is None or len(new_tags) != 1 or not items:
+            return False
+        changed = self._edit(lambda: replace_tag(items, usage.variants[0], new_tags[0]))
+        if changed:
+            self.edit_tag.clear()
+        return changed
+
+    def move_selected_tag_up(self) -> bool:
+        return self._move_selected_tag(-1)
+
+    def move_selected_tag_down(self) -> bool:
+        return self._move_selected_tag(+1)
+
+    def _move_selected_tag(self, offset: int) -> bool:
+        items, usage = self.selected_items(), self._selected_usage()
+        if len(items) != 1 or usage is None:
+            return False
+        changed = self._edit(lambda: move_tag(items[0], usage.key, offset))
+        if changed:   # 動かしたタグを選んだままにする（続けて動かせるように）
+            row = self.tags_model.row_of_key(usage.key)
+            if row >= 0:
+                self.tree_tags.setCurrentIndex(self.tags_model.index(row, 0))
+        return changed
+
+    def _selected_usage(self) -> Optional[SelectionTag]:
+        rows = self.tree_tags.selectionModel().selectedRows()
+        if len(rows) != 1 or rows[0].internalId():
+            return None
+        return self.tags_model.usage_at(rows[0])
+
+    def _listed_spellings(self) -> List[str]:
+        rows = sorted(index.row() for index in self.list_counts.selectionModel().selectedRows())
+        entries = (self.counts_model.entry_at(row) for row in rows)
+        return [self._spelling_of_key[entry[0]] for entry in entries if entry is not None]
+
+    def add_listed_tags(self) -> bool:
+        """右の一覧で選んだタグを、選んだ画像の指定した位置に追加する。"""
+        items, tags = self.selected_items(), self._listed_spellings()
+        if not items or not tags:
+            return False
+        position = self._position()
+        return self._edit(lambda: add_tags_at(items, tags, position))
+
+    def remove_listed_tags(self) -> bool:
+        """右の一覧で選んだタグを、選んだ画像から削除する。"""
+        items, tags = self.selected_items(), self._listed_spellings()
+        if not items or not tags:
+            return False
+        return self._edit(lambda: remove_tags(items, tags))
+
+
+def _category_label(labels: Dict[str, str], category_id: str) -> str:
+    """カテゴリ ID の表示名（辞書にない ID は、そのまま出す）。"""
+    return labels.get(category_id, category_id)
+
+
+def _selected_keys(view: QAbstractItemView) -> List[str]:
+    """一覧で選んでいるタグの行のキー（子の行は含めない）。一覧を作り直したあとに選び直すため。"""
+    return [index.data(TagKeyRole) for index in view.selectionModel().selectedRows()
+            if not index.parent().isValid()]
+
+
+def _select_keys(view: QAbstractItemView, keys: Sequence[str]) -> None:
+    """キーが keys のタグの行を選ぶ（なくなったタグは飛ばす）。"""
+    if not keys:
+        return
+    model, wanted = view.model(), set(keys)
+    selection = QItemSelection()
+    for row in range(model.rowCount()):
+        index = model.index(row, 0)
+        if index.data(TagKeyRole) in wanted:
+            selection.select(index, index)
+    view.selectionModel().select(selection, QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
+
+
+__all__ = ["TagEditorView"]

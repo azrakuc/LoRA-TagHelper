@@ -272,3 +272,54 @@ class RemoveTagsWithHistoryTest(unittest.TestCase):
         item = make_named_item("a", ["1girl"])
         self.assertEqual(remove_tags_with_history([item], ["zxzx", ""]), [])
         self.assertEqual(item.deleted_tags, [])
+
+
+class EditorOperationsTest(unittest.TestCase):
+    """タグエディタ（v0.15 段階 3）の操作: 位置を指定した追加・1 枚からの除去・移動・選んだ画像の集計。"""
+
+    def test_add_at_start_end_and_index_skips_present_tags(self):
+        from core.tag_edit_service import POSITION_END, POSITION_START, add_tags_at
+        first, second = make_item(["a", "b", "c"]), make_item(["b"], has_txt=False)
+        plan = add_tags_at([first, second], ["X", "y", "x"], POSITION_START)
+        self.assertEqual(first.current_tags, ["X", "y", "a", "b", "c"])
+        self.assertEqual(second.current_tags, ["X", "y", "b"])
+        self.assertTrue(second.has_txt)     # 書き込む対象になる（add_tags と同じ）
+        self.assertEqual([tags for _item, tags in plan], [["X", "y"], ["X", "y"]])
+        item = make_item(["a", "b", "c"])
+        add_tags_at([item], ["new", "A"], 1)        # 付いている a は飛ばす
+        self.assertEqual(item.current_tags, ["a", "new", "b", "c"])
+        add_tags_at([item], ["tail"], POSITION_END)
+        self.assertEqual(item.current_tags[-1], "tail")
+        for outside in (99, -1):                     # 範囲の外は末尾
+            add_tags_at([item], [f"o{outside}"], outside)
+            self.assertEqual(item.current_tags[-1], f"o{outside}")
+
+    def test_add_at_rejects_unknown_position_and_changes_nothing_when_all_present(self):
+        from core.tag_edit_service import add_tags_at
+        item = make_item(["a"])
+        for bad in ("middle", True, 1.5):
+            with self.assertRaises(ValueError):
+                add_tags_at([item], ["b"], bad)
+        self.assertEqual(add_tags_at([item], ["A", " "], 0), [])
+        self.assertEqual(item.current_tags, ["a"])
+
+    def test_remove_tag_from_one_item_removes_every_spelling(self):
+        from core.tag_edit_service import remove_tag_from_item
+        item, other = make_item(["long_hair", "smile", "Long Hair"]), make_item(["long_hair"])
+        self.assertTrue(remove_tag_from_item(item, "long hair"))
+        self.assertEqual(item.current_tags, ["smile"])
+        self.assertEqual(other.current_tags, ["long_hair"])
+        self.assertFalse(remove_tag_from_item(item, "missing"))
+
+    def test_move_tag_up_and_down_and_stops_at_the_ends(self):
+        from core.tag_edit_service import move_tag
+        item = make_item(["a", "b", "c"])
+        self.assertTrue(move_tag(item, "B", -1))
+        self.assertEqual(item.current_tags, ["b", "a", "c"])
+        self.assertTrue(move_tag(item, "a", +1))
+        self.assertEqual(item.current_tags, ["b", "c", "a"])
+        self.assertFalse(move_tag(item, "b", -1))   # 先頭より上はない
+        self.assertFalse(move_tag(item, "a", +1))   # 末尾より下はない
+        self.assertFalse(move_tag(item, "missing", 1))
+        self.assertFalse(move_tag(item, "c", 0))
+        self.assertEqual(item.current_tags, ["b", "c", "a"])

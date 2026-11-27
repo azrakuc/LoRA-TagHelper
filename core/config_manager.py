@@ -25,6 +25,8 @@ from core.i18n import tr
 logger = logging.getLogger(__name__)
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.json"
+# タブ4「タグマネージャー」の画面（最初のものが、初めて開いたときの画面。v0.15）
+TAG_MANAGER_PAGES = ("copy", "edit")
 
 DEFAULT_CONFIG = {
     "always_delete_tags": [
@@ -164,6 +166,8 @@ DEFAULT_CONFIG = {
         "external_editor_path": "",
         # 表示言語（auto / ja / en …）。次回の起動から反映（Issue #15）
         "language": "auto",
+        # タブ4「タグマネージャー」で最後に開いていた画面（copy: タグコピペ / edit: タグ編集。v0.15）
+        "tag_manager_page": "copy",
     },
     "fixed_tag_count": 1,
     "tag_group_order": list(DEFAULT_GROUP_ORDER),
@@ -351,6 +355,20 @@ class ConfigManager:
     def language(self, value: str) -> None:
         settings = dict(self.ui_settings)
         settings["language"] = str(value or "auto")
+        self.config["ui_settings"] = settings
+
+    @property
+    def tag_manager_page(self) -> str:
+        """タブ4で最後に開いていた画面（TAG_MANAGER_PAGES のどれか。知らない値なら最初のもの）。"""
+        page = self.ui_settings.get("tag_manager_page") if isinstance(self.ui_settings, dict) else None
+        return page if page in TAG_MANAGER_PAGES else TAG_MANAGER_PAGES[0]
+
+    @tag_manager_page.setter
+    def tag_manager_page(self, page: str) -> None:
+        if page not in TAG_MANAGER_PAGES:
+            raise ValueError(tr("不明な画面です: {page!r}", page=page))
+        settings = dict(self.ui_settings) if isinstance(self.ui_settings, dict) else {}
+        settings["tag_manager_page"] = page
         self.config["ui_settings"] = settings
 
     @property
