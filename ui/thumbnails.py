@@ -299,12 +299,18 @@ class ThumbnailLoader(QObject):
         self._forget_finished_threads()
 
     def stop_all(self, timeout_ms: int = 10000) -> None:
-        """読み込み中のものをやめさせ、スレッドが終わるのを待つ（アプリの終了前に呼ぶ）。"""
+        """読み込み中のものをやめさせ、スレッドが終わるのを待つ（アプリの終了前に呼ぶ）。
+
+        スレッドを止める合図（``quit``）は、ここで直接送る。``start_worker`` では、worker の終わりから
+        ``quit`` が GUI スレッドのイベントループ経由で届くが、終了時（atexit）はイベントループが回らないので
+        届かず、スレッドが動いたまま壊されて、プロセスが異常終了していた（v0.14.4）。
+        """
         running = list(self._running.items())
         for _thread, worker in running:
             worker.token.cancel()
         for thread, _worker in running:
             if shiboken6.isValid(thread):   # 後片付けで消えたスレッドは、もう終わっている
+                thread.quit()               # 読み終える（やめる）と、スレッドのイベントループを抜ける
                 thread.wait(timeout_ms)
 
 

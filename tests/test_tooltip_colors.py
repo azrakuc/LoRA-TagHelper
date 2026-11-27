@@ -68,6 +68,12 @@ class TooltipColorTest(TempDirTestCase):
     def tearDownClass(cls):
         cls.app.setStyleSheet(cls._previous_style)
 
+    def tearDown(self):
+        # 一覧のサムネイルは別のスレッドで読む。読み終える前に、仮のフォルダを消したり、プロセスを終えたりしない
+        from ui.thumbnails import get_thumbnail_loader
+        get_thumbnail_loader().stop_all()
+        super().tearDown()
+
     def tooltip_colors(self, widget):
         from PySide6.QtCore import QPoint
         from PySide6.QtGui import QPalette
