@@ -53,11 +53,16 @@ class _GcPause(QObject):
     def __init__(self) -> None:
         super().__init__()
         self._threads: List[QThread] = []
-        self._gc_was_enabled = False   # 最初の処理を始める前に、自動の GC が有効だったか
+        self._paused = False           # GC を止めているか（すべて終わって戻すまで True）
+        self._gc_was_enabled = False   # 止める前に、自動の GC が有効だったか
 
     def add(self, thread: QThread) -> None:
+        # 「止めているか」は、スレッドの一覧の空き具合では決めない。前の処理が終わってから、戻す処理
+        # （_on_thread_finished。GUI スレッドに届く）が動くまでの間に次の処理を始めると、一覧は空でも GC は
+        # 止まったまま。そこで「止める前も止まっていた」と覚えると、GC が戻らなくなっていた（v0.14.4）
         self._forget_finished_threads()
-        if not self._threads:
+        if not self._paused:
+            self._paused = True
             self._gc_was_enabled = gc.isenabled()
             gc.disable()
         self._threads.append(thread)
@@ -77,10 +82,12 @@ class _GcPause(QObject):
     @Slot()
     def _on_thread_finished(self) -> None:
         self._forget_finished_threads()
-        if not self._threads and self._gc_was_enabled:
+        if self._threads or not self._paused:
+            return
+        self._paused = False
+        if self._gc_was_enabled:
             # 止めていた間のごみは、ここ（GUI スレッド）ですぐ集める。戻すだけにすると、あとでほかの
             # スレッドの処理の途中にまとめて集めて、落ちることがあった（v0.14.2 のサムネイル）
-            self._gc_was_enabled = False
             gc.enable()
             gc.collect()
 

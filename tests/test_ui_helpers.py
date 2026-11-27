@@ -184,6 +184,7 @@ class WorkerGcPauseTest(unittest.TestCase):
         self.addCleanup(gc.enable)
         self.workers = []
         self.releases = []
+        self.threads = []
         self.addCleanup(self.finish_workers)
 
     def finish_workers(self):
@@ -191,14 +192,15 @@ class WorkerGcPauseTest(unittest.TestCase):
         for release in self.releases:
             release.set()
         wait_until(lambda: running_worker_count() == 0)
-        self.workers = self.releases = None
+        self.workers = self.releases = self.threads = None
 
     def start_blocked(self):
         """release.set() するまで終わらない処理を始める。"""
         release = threading.Event()
         receiver = _Receiver()
         worker = FunctionWorker(_wait_for, release)
-        start_worker(receiver, worker, receiver.on_finished, on_thread_finished=receiver.on_thread_finished)
+        self.threads.append(start_worker(receiver, worker, receiver.on_finished,
+                                         on_thread_finished=receiver.on_thread_finished))
         # スレッドが終わるまで worker と、スレッドの持ち主を持つ（start_worker の決まり。持ち主が先に消えると、
         # 動いているスレッドごと消えて落ちる）
         self.workers.append((worker, receiver))
@@ -224,6 +226,25 @@ class WorkerGcPauseTest(unittest.TestCase):
         self.assertFalse(gc.isenabled())
         second.set()
         self.assertTrue(wait_until(lambda: second_receiver.thread_done and running_worker_count() == 0))
+        self.assertTrue(wait_until(gc.isenabled))
+
+    def test_gc_is_restored_when_the_next_worker_starts_before_the_finished_slot_runs(self):
+        # 前の処理が終わってから、GC を戻す処理（GUI スレッドに届く）が動くまでの間に、次の処理を始めると、
+        # 「最初の処理」とみなして「止める前も止まっていた」と覚え、GC が戻らなくなっていた（v0.14.4）
+        gc.enable()
+        release, receiver = self.start_blocked()
+        thread = self.threads[-1]
+        release.set()
+        thread.quit()     # 終わりの合図はイベントループ経由で届くので、ここでは直接送る
+        deadline = time.time() + 5
+        while not thread.isFinished() and time.time() < deadline:   # イベントを処理しないで待つ
+            time.sleep(0.005)
+        self.assertTrue(thread.isFinished())
+        self.assertFalse(gc.isenabled())
+        second, second_receiver = self.start_blocked()          # 戻す処理が動く前に、次の処理を始める
+        second.set()
+        self.assertTrue(wait_until(lambda: receiver.thread_done and second_receiver.thread_done
+                                   and running_worker_count() == 0))
         self.assertTrue(wait_until(gc.isenabled))
 
     def test_gc_stays_disabled_when_it_was_disabled_before(self):
