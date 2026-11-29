@@ -18,14 +18,17 @@ Current version: **v0.15.dev0**. All versions are listed under [Tags](https://gi
 - **Japanese or English UI:** Choose the display language on the settings tab (it follows the OS language by default).
 - **Safe saving:** Files do not change until you press Save. A backup is made automatically before saving, so you can always restore the originals. `Ctrl+Z` undoes changes.
 
-Information is sent outside your computer only when you use AI tag completion, or automatic tag translation if you set it up.
+Information is sent outside your computer only when you use AI tag completion, or automatic tag translation if you set it up. To check for a new version, the app sends only its name and version to GitHub (at startup; you can turn this off).
 
 ## Getting started (Windows)
 
 Python 3.10 or later is required.
 
-1. Run `setup.bat` (the first time, and after each update).
-2. Start the tool with `start.bat`.
+1. Download "Source code (zip)" of the latest version from [Releases](https://github.com/azrakuc/LoRA-TagHelper/releases) and extract it.
+2. Run `setup.bat` (the first time only).
+3. Start the tool with `start.bat`.
+
+New versions can be installed from inside the app (Help → Check for updates...). Your settings, dictionaries and history are kept.
 
 For other operating systems and the dictionary files to prepare first, see the user manual.
 
@@ -62,14 +65,17 @@ LoRA 学習用画像のキャプション（`.txt`）に書かれたタグを、
 - **日本語・英語の表示:** 設定画面で表示言語を選べます（初期設定は OS の言語に合わせます）。
 - **安全な保存:** 保存ボタンを押すまでファイルは変わりません。保存の前に自動でバックアップを作り、いつでも元に戻せます。`Ctrl+Z` で取り消しもできます。
 
-外部に情報を送るのは、AIタグ補完と、設定した場合のタグの自動翻訳を使ったときだけです。
+外部に情報を送るのは、AIタグ補完と、設定した場合のタグの自動翻訳を使ったときだけです。新しい版の確認では、アプリの名前と版だけを GitHub に送ります（起動時。設定でオフにできます）。
 
 ### はじめ方（Windows）
 
 Python 3.10 以降が必要です。
 
-1. `setup.bat` を実行します（最初の1回と、アップデートの後）。
-2. `start.bat` で起動します。
+1. [Releases](https://github.com/azrakuc/LoRA-TagHelper/releases) から、最新の版の「Source code (zip)」をダウンロードして展開します。
+2. `setup.bat` を実行します（最初の1回だけ）。
+3. `start.bat` で起動します。
+
+新しい版は、アプリの中から入れられます（［ヘルプ］→［更新を確認...］）。設定・辞書・履歴は残ります。
 
 ほかの OS での起動方法や、最初に用意しておく辞書ファイルについては、利用マニュアルを参照してください。
 

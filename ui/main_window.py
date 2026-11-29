@@ -23,6 +23,7 @@ from ui.widgets.translation_ui import request_cancel, set_ai_service, set_transl
 from ui.dialogs import confirm_with_unsaved_changes, inform_dataset_not_loaded
 from ui.restore_controller import RestoreController
 from ui.save_controller import SaveController
+from ui.update_controller import UpdateController
 from ui.widgets.about_dialog import AboutDialog, APP_NAME
 from core.i18n import tr
 from core.version import IS_DEV_BUILD, __version__
@@ -175,6 +176,8 @@ class MainWindow(QMainWindow):
             show_status=self.status_bar.showMessage,
         )
         self.restore_controller.rebuild_requested.connect(self._rebuild_check_summaries)
+        # アプリからの更新（v0.14.5）。起動時の確認は、起動ファイル（lora-taghelper.py）から呼ぶ
+        self.update_controller = UpdateController(self, self.config_mgr, self.dataset)
         self.tabs.currentChanged.connect(self._on_tab_changed)
 
         main_layout.addWidget(self.tabs)
@@ -231,10 +234,19 @@ class MainWindow(QMainWindow):
         self.act_about.triggered.connect(self._show_about)
         help_menu.addAction(self.act_about)
 
+        # 新しい版の確認と更新（v0.14.5）
+        self.act_check_update = QAction(tr("更新を確認..."), self)
+        self.act_check_update.triggered.connect(self._check_for_update)
+        help_menu.addAction(self.act_check_update)
+        help_menu.addSeparator()
+
         # PySide6（Qt）は LGPL のため、Qt の情報とライセンスも見られるようにする
         self.act_about_qt = QAction(tr("Qt について..."), self)
         self.act_about_qt.triggered.connect(self._show_about_qt)
         help_menu.addAction(self.act_about_qt)
+
+    def _check_for_update(self):
+        self.update_controller.check_now()
 
     def _show_about(self):
         AboutDialog(self).exec()
@@ -487,6 +499,7 @@ class MainWindow(QMainWindow):
             or self.dataset_view._load_thread is not None
             or (ai_view is not None and ai_view.has_running_work())
             or translation_running()
+            or self.update_controller.running
         )
 
     def closeEvent(self, event):
