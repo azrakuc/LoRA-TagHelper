@@ -57,6 +57,8 @@ def main():
             window.dataset_view.load_folder(target_dir)
 
     window.show()
+    # 新しい版があるかを裏で確かめる（設定でオフ・開発版なら何もしない。v0.14.5）
+    window.update_controller.check_on_startup()
     sys.exit(app.exec())
 
 

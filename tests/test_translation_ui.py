@@ -256,6 +256,9 @@ class BackgroundRunTest(TranslationUITestBase):
         window.tag_cleansing_view = mock.Mock(ai_view=None)
         window.save_controller = mock.Mock(running=False)
         window.dataset_view = mock.Mock(_load_thread=None)
+        window.update_controller = mock.Mock(running=True)          # 更新の確認・ダウンロード中も待つ（v0.14.5）
+        self.assertTrue(MainWindow._background_work_running(window))
+        window.update_controller = mock.Mock(running=False)
         self.assertFalse(MainWindow._background_work_running(window))
         dummy = object()
         translation_ui._active_runs.append(dummy)

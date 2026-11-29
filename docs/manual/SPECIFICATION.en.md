@@ -37,7 +37,7 @@ LoRA-TagHelper is a desktop tool for cleaning up the tags in a LoRA training dat
   - Copying tags between images
   - Comparing and auditing tags across the dataset
   - AI suggestions for missing tags (AI tag completion)
-- All normal editing runs locally. Data leaves the machine only when you use AI tag completion ([section 8](#8-data-sent-outside-the-app)).
+- All normal editing runs locally. Data leaves the machine only for AI tag completion, automatic tag translation (when set up) and the check for a new version ([section 8](#8-data-sent-outside-the-app)).
 
 ---
 
@@ -57,7 +57,7 @@ LoRA-TagHelper is a desktop tool for cleaning up the tags in a LoRA training dat
    - If `.venv` has the full PySide6 (with WebEngine and more) from an earlier version, it deletes `.venv` and creates it again. The full PySide6 shares files with PySide6-Essentials, so it cannot be uninstalled. `.venv` holds no settings or dictionaries.
 2. Launch the app with `start.bat`. If `.venv` is missing, the script tells you to run `setup.bat` and exits.
 
-> Run `setup.bat` again whenever the dependencies change. AI tag completion, for example, added new packages.
+> Run `setup.bat` again whenever the dependencies change. AI tag completion, for example, added new packages. When you update from the app, the update does this for you ([7.6](#76-updating-the-app)).
 >
 > To delete a pip cache left by earlier installs, run `py -m pip cache purge`. It clears the pip cache of the whole PC (other Python projects too), so `setup.bat` does not do it automatically.
 
@@ -91,7 +91,7 @@ The seven tabs along the top are meant to be worked through from left to right.
 | 4. Tag copy & save | Pick tags from a source image by category and add them to several images. Integrates with an external editor |
 | 5. Deletion history | Browse and search the deleted-tag history, and restore from a backup |
 | 6. Tag cleansing | Sub-tabs: "Image comparison", "Statistics & checks", "🤖 AI tag completion" |
-| 7. Settings | Sub-tabs: "Auto-delete / check tags", "Tag sorting & auto-delete", "Dictionaries" (the autocomplete dictionary, the JSON dictionary, strict mode, the category order and the user custom dictionary), "🤖 AI tag completion", "Tag translations". The external editor and display language are below the tabs |
+| 7. Settings | Sub-tabs: "Auto-delete / check tags", "Tag sorting & auto-delete", "Dictionaries" (the autocomplete dictionary, the JSON dictionary, strict mode, the category order and the user custom dictionary), "🤖 AI tag completion", "Tag translations". The external editor, display language and app updates are below the tabs |
 
 ### Menu and shortcuts
 
@@ -102,6 +102,7 @@ The seven tabs along the top are meant to be worked through from left to right.
 | Undo the last change | `Ctrl+Z` |
 | Exit | Menu only (Qt assigns no standard shortcut on Windows) |
 | Deduplicate tags in all images / Restore from a backup | Menu only |
+| Check for a new version (Help → Check for updates...) | Menu only |
 
 ---
 
@@ -403,6 +404,9 @@ Tab 2's tables (check tags and unwanted-tag removal) and the dictionary editor s
 | `.lora_taghelper_ai/state.json` | Each dataset folder | AI tag completion conversation state | No |
 | `output/` | App folder | Generated dictionaries and CSVs. Default CSV: `output/danbooru-machine-jp.csv`. Recommended dictionary: `output/tag_dictionary_refined.json` | No |
 | `config.example.json` | App folder | Example settings file | Yes |
+| `update_backups/v<version>/` | App folder | Files from before an update from the app (those overwritten or removed). The newest 3 are kept ([7.6](#76-updating-the-app)) | No |
+| `update.log` | App folder | Progress of updates from the app | No |
+| `.lora_taghelper_files.json` | App folder | The files installed by the last update (used to find files removed in the next update) | No |
 
 ### 6.2 Settings file (config.json)
 
@@ -421,6 +425,8 @@ At startup the file is merged over the defaults. `ui_settings` is merged one lev
 | `ui_settings.external_editor_path` | string | `""` | External editor executable |
 | `ui_settings.language` | string | `"auto"` | Display language (`auto` = match the OS, `ja`, `en`). Takes effect at the next start |
 | `ui_settings.dataset_scan_depth` | number | `0` | How many levels of subfolders tab 1 loads (0 to 5; 0 = the folder itself only). One setting for the whole app |
+| `ui_settings.check_updates_on_startup` | boolean | `true` | Whether to check for a new version at startup ("App updates" in the settings). Treated as on when missing |
+| `ui_settings.skipped_update_version` | string | `""` | The version for which "Skip this version" was chosen at a startup check |
 | `fixed_tag_count` | number | `1` | Number of fixed leading tags |
 | `tag_group_order` | array | Built-in group order | Category order for the built-in categories |
 | `custom_tag_groups` | object | `{}` | User custom dictionary (tag → group). Not used while a JSON dictionary is in use |
@@ -542,6 +548,22 @@ Every edit changes the tag lists in memory. The `.txt` files are written only wh
 
 If a save, a load or an AI response is still in progress, the app waits for it to finish before closing.
 
+### 7.6 Updating the app
+
+If you use the app from a GitHub release ZIP, you can update it to a new version from the app (v0.14.5).
+
+- **Check:** At startup (can be turned off in the settings; on by default) and with Help → Check for updates..., the app asks GitHub for the latest full release (drafts and pre-releases are ignored). At startup nothing is shown if the check fails. When a new version is available, the release notes are shown with "Update", "Open the release page" and "Later". At startup, "Skip this version" is offered too.
+- **Download:** After confirming unsaved changes, the app downloads the release source ZIP (with progress; you can cancel). It checks that the ZIP has `lora-taghelper.py`, `core/version.py` and `requirements.txt`, and that the version in `core/version.py` matches the release. It stops if the ZIP has a path that leads outside it.
+- **Replace:** After the app closes, `tools/apply_update.py` does the following in a separate window and writes the progress to `update.log`:
+  1. Waits for the app to exit.
+  2. Copies the files that will be overwritten or removed to `update_backups/v<current version>/` (the newest 3 are kept).
+  3. Overwrites them with the files of the new version. Files listed by the last update (`.lora_taghelper_files.json`) that the new version no longer has are removed (nothing is removed on the first update, which has no list; entries that point outside the app folder are ignored). If it fails part way, it restores the files and stops.
+  4. Runs `pip install --no-cache-dir -r requirements.txt`, as `setup.bat` does.
+  5. Starts the app again.
+- **Files left alone:** your own files such as `config.json`, `history.json`, `ai_*.json`, `tag_translation_cache.json`, `output/` and `.venv/` (they are not in the ZIP, so they are not overwritten; a list of paths that are never changed or removed is kept as well).
+- **Development builds** (versions like `0.15.dev0`) do not check at startup and do not update, because that would overwrite the code under development.
+- While the repository is not public, the check cannot succeed ("No release was found").
+
 ---
 
 ## 8. Data sent outside the app
@@ -550,6 +572,7 @@ If a save, a load or an AI response is still in progress, the app waits for it t
 |---|---|---|
 | AI tag completion | The configured provider (Gemini or an OpenAI-compatible API) | Existing tags, your input, rejected tags, answered questions and dictionary hints. A resized image only when "📷 Attach image" is on |
 | Automatic tag translation (only when turned on in the settings; off by default) | `ai`: the provider set for AI tag completion (Gemini or an OpenAI-compatible API). `google`: Google's Cloud Translation API | Only the names of tags that have no translation yet (normalized). To the AI, the instruction asking for the translation is sent along with them. Images, captions and text you typed are not sent |
+| Checking for and downloading a new version (at startup, can be turned off; Help → Check for updates...) | GitHub (`api.github.com` and the release ZIP) | Only the app name and version (User-Agent). No user information or data |
 | Everything else | Nothing is sent | — |
 
 - API keys are never stored in `config.json` (they go to the Credential Manager or an environment variable; the Google Translate key too).
@@ -572,6 +595,7 @@ core/                    Logic with no Qt dependency
   tag_sorter.py          Sorting and categorization
   tag_dictionary.py      JSON dictionary loading, normalization, sort keys
   version.py             The app version (same number as the Git tag vX.Y)
+  updater.py             Updating the app (latest release check, download, ZIP check, replacing files; 7.6)
   file_safety.py         Shared helper that moves a corrupt file aside to `.bak` (settings, history, translation cache)
   dictionary_io.py       Dictionary backups (newest 30 kept), saving through a temporary file, settings-tab dictionary operations (check, template, merge)
   dictionary_merger.py   Dictionary merging and conflict detection
@@ -596,6 +620,7 @@ ui/                      PySide6 screens
   main_window.py         Tab layout, menus, wiring between views, change notifications, waiting on exit
   save_controller.py     Saving txt files (confirmation, progress, result messages)
   restore_controller.py  Restoring from backups and reloading from disk
+  update_controller.py   The screen side of updating (check, notice, download, starting the replacement)
   dataset_events.py      Notifies each tab of dataset changes (DatasetEvents)
   views/                 One view per tab
     tag_check_remove.py        Tab 2 "Remove unwanted tags" (RemoveTagsTab)

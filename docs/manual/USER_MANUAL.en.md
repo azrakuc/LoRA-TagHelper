@@ -59,16 +59,29 @@ LoRA-TagHelper is a tool for cleaning up the tags in a LoRA training dataset. A 
 
 ### On Windows
 
-1. Double-click `setup.bat` in the folder (first time only).
+1. From the [GitHub releases](https://github.com/azrakuc/LoRA-TagHelper/releases), download "Source code (zip)" of the latest version and extract it anywhere you like.
+2. Double-click `setup.bat` in the folder (first time only).
    - It creates a Python environment for the app (`.venv`) and installs the required libraries.
    - Setup is done when "Setup completed." appears.
-2. Double-click `start.bat` to launch the app.
-
-> **After updating the app, run `setup.bat` again.** New features may need new libraries.
+3. Double-click `start.bat` to launch the app.
 
 **Disk space**
 - If your `.venv` was made by an earlier version, `setup.bat` creates it again, and it becomes smaller (the Qt parts the app does not use are no longer installed). Your settings and dictionaries are kept.
 - `setup.bat` does not keep the downloaded libraries in the pip cache. To delete a cache left by earlier installs, run `py -m pip cache purge` in the Command Prompt. It also clears the cache of other Python tools, so run it only when you need to.
+
+### Updating to a new version
+
+You can update to a new version from inside the app (from v0.14.5).
+
+1. When a new version is available, the app tells you at startup. You can also check with Help → Check for updates....
+2. Press "Update" to download the new version. If you have unsaved changes, the app asks first.
+3. The app closes, and a separate window replaces the files and installs the required libraries. When it is done, the app starts again.
+
+- Your settings, dictionaries, deletion history and the files in `output/` are kept.
+- The files from before the update are kept in `update_backups/` in the app folder (the last 3 updates). The progress is written to `update.log`.
+- To stop the check at startup, turn off "Check for a new version at startup" under "App updates" at the bottom of the settings. The check sends only the app name and version to GitHub.
+- "Skip this version" stops the startup notice for that version (Check for updates... still shows it).
+- To update by hand, extract the new ZIP over your current folder, then run `setup.bat` again. New features may need new libraries.
 
 ### Manual launch
 
@@ -121,6 +134,7 @@ As needed, copy tags in tab 4 or review the whole dataset in tab 6.
 | Edit | 🔄 Deduplicate tags in all images | — |
 | Tools (ツール) | ⏪ Restore from a backup... | — |
 | Help (ヘルプ) | About LoRA-TagHelper... (version, copyright, license, libraries used) | — |
+| Help | Check for updates... (update when a new version is available) | — |
 | Help | About Qt... | — |
 
 The status bar at the bottom shows the number of images, how many have a `.txt`, the number of unsaved changes, and whether undo is available.

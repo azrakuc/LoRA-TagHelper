@@ -72,3 +72,8 @@ docs/*
 !docs/manual/
 docs/manual/*
 !docs/manual/**
+
+# アプリからの更新（v0.14.5）: 更新前のバックアップ、経過のログ、入れたファイルの一覧
+update_backups/
+update.log
+.lora_taghelper_files.json

@@ -3,7 +3,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit, QFileDialog,
-    QMessageBox, QGroupBox, QSplitter, QFrame, QTabWidget, QScrollArea, QComboBox,
+    QMessageBox, QGroupBox, QSplitter, QFrame, QTabWidget, QScrollArea, QComboBox, QCheckBox,
 )
 
 from core.config_manager import ConfigManager
@@ -145,6 +145,17 @@ class SettingsView(QWidget):
         language_layout.addStretch(1)
         main_layout.addWidget(language_box)
 
+        # アプリの更新（v0.14.5）。確認では GitHub に問い合わせる（送るのはアプリの名前と版だけ）
+        update_box = QGroupBox(tr("アプリの更新"))
+        update_layout = QHBoxLayout(update_box)
+        self.chk_check_updates = QCheckBox(tr("起動時に新しい版を確かめる"))
+        self.chk_check_updates.setToolTip(tr(
+            "起動時に GitHub に問い合わせ、新しい版があれば知らせます。送るのはアプリの名前と版だけです。\n"
+            "オフにしても、［ヘルプ］→［更新を確認...］で確かめられます。"))
+        update_layout.addWidget(self.chk_check_updates)
+        update_layout.addStretch(1)
+        main_layout.addWidget(update_box)
+
         # 下部ボタングループ
         bottom_layout = QHBoxLayout()
         bottom_layout.addStretch()
@@ -162,6 +173,7 @@ class SettingsView(QWidget):
         self.external_editor_path_edit.setText(self.config_mgr.external_editor_path)
         index = self.language_combo.findData(self.config_mgr.language)
         self.language_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.chk_check_updates.setChecked(self.config_mgr.check_updates_on_startup)
         if self.ai_settings_tab:
             self.ai_settings_tab.load(self.ai_service.settings)
         self.dictionary_settings_tab.load_data()
@@ -269,6 +281,7 @@ class SettingsView(QWidget):
         self.config_mgr.external_editor_path = self.external_editor_path_edit.text()
         language_changed = self.language_combo.currentData() != self.config_mgr.language
         self.config_mgr.language = self.language_combo.currentData()
+        self.config_mgr.check_updates_on_startup = self.chk_check_updates.isChecked()
         key_error = ""
         if self.ai_settings_tab:
             self.ai_settings_tab.settings().to_config(self.config_mgr.config)

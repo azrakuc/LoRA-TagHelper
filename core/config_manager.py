@@ -164,6 +164,10 @@ DEFAULT_CONFIG = {
         "external_editor_path": "",
         # 表示言語（auto / ja / en …）。次回の起動から反映（Issue #15）
         "language": "auto",
+        # 起動時に、GitHub に新しい版があるかを確かめる（v0.14.5）。設定画面でオフにできる
+        "check_updates_on_startup": True,
+        # 起動時の確認で「この版は知らせない」を選んだ版（例: 0.14.6）
+        "skipped_update_version": "",
     },
     "fixed_tag_count": 1,
     "tag_group_order": list(DEFAULT_GROUP_ORDER),
@@ -351,6 +355,30 @@ class ConfigManager:
     def language(self, value: str) -> None:
         settings = dict(self.ui_settings)
         settings["language"] = str(value or "auto")
+        self.config["ui_settings"] = settings
+
+    @property
+    def check_updates_on_startup(self) -> bool:
+        """起動時に新しい版を確かめるか（初期値はオン。値がなければオンとみなす）。"""
+        settings = self.ui_settings
+        return bool(settings.get("check_updates_on_startup", True)) if isinstance(settings, dict) else True
+
+    @check_updates_on_startup.setter
+    def check_updates_on_startup(self, enabled: bool) -> None:
+        settings = dict(self.ui_settings) if isinstance(self.ui_settings, dict) else {}
+        settings["check_updates_on_startup"] = bool(enabled)
+        self.config["ui_settings"] = settings
+
+    @property
+    def skipped_update_version(self) -> str:
+        """起動時の確認で知らせない版（なければ空）。"""
+        settings = self.ui_settings
+        return str(settings.get("skipped_update_version") or "") if isinstance(settings, dict) else ""
+
+    @skipped_update_version.setter
+    def skipped_update_version(self, version: str) -> None:
+        settings = dict(self.ui_settings) if isinstance(self.ui_settings, dict) else {}
+        settings["skipped_update_version"] = str(version or "")
         self.config["ui_settings"] = settings
 
     @property

@@ -27,7 +27,7 @@ if str(_ROOT_DIR) not in sys.path:
 
 from core.i18n import LOCALES_DIR, SOURCE_LANGUAGE  # noqa: E402
 
-SCAN_TARGETS = ["core", "ui", "lora-taghelper.py"]
+SCAN_TARGETS = ["core", "ui", "lora-taghelper.py", "tools/apply_update.py"]
 LANGUAGE_NAMES = {"ja": "日本語", "en": "English"}
 
 
