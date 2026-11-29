@@ -4,8 +4,9 @@ import json
 import logging
 import re
 import shutil
+import zipfile
 from datetime import datetime, timedelta
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 from .backup_manager import BACKUP_DIR_NAME
@@ -134,7 +135,7 @@ def load_dictionaries_for_merge(
     if Path(incoming_path).resolve() == Path(target_path).resolve():
         raise ValueError(tr("マージ元に現在の辞書と同じファイルは選択できません"))
     existing = validate_merge_dictionary(load_tag_dictionary(target_path))
-    incoming = validate_merge_dictionary(load_tag_dictionary(incoming_path))
+    incoming = validate_merge_dictionary(load_dictionary_file(incoming_path))   # ZIP でもよい
     return existing, incoming
 
 
@@ -148,10 +149,95 @@ def save_merged_dictionary(
     return merged, backup_path
 
 
+# ---- ZIP に入った JSON 辞書（v0.14.5）。ZIP の中の JSON は 1 つだけにする ----
+
+def is_zip_path(path: Union[str, Path]) -> bool:
+    return Path(path).suffix.lower() == ".zip"
+
+
+def dictionary_name_in_zip(zip_path: Union[str, Path]) -> str:
+    """ZIP の中の JSON 辞書の名前（ZIP の中のパス）。ない・2 つ以上・ZIP でなければ ValueError。
+
+    フォルダ、macOS が足すファイル（``__MACOSX/``、``._`` で始まるもの）は数えない。
+    """
+    try:
+        with zipfile.ZipFile(zip_path) as archive:
+            names = [info.filename for info in archive.infolist() if not info.is_dir()]
+    except zipfile.BadZipFile:
+        raise ValueError(tr("ZIP ファイルとして読めませんでした: {path}", path=Path(zip_path).name)) from None
+    candidates = [name for name in names if name.lower().endswith(".json") and not _is_macos_extra(name)]
+    if not candidates:
+        raise ValueError(tr("ZIP の中に JSON ファイルがありません: {path}", path=Path(zip_path).name))
+    if len(candidates) > 1:
+        raise ValueError(tr("ZIP の中に JSON ファイルが {count} 個あります。1 つだけ入れてください: {names}",
+                            count=len(candidates), names=", ".join(candidates)))
+    return candidates[0]
+
+
+def _is_macos_extra(name: str) -> bool:
+    path = PurePosixPath(name)
+    return path.parts[0] == "__MACOSX" or path.name.startswith("._")
+
+
+def _read_dictionary_bytes(zip_path: Union[str, Path]) -> Tuple[str, bytes]:
+    name = dictionary_name_in_zip(zip_path)
+    with zipfile.ZipFile(zip_path) as archive:
+        return name, archive.read(name)
+
+
+def _parse_dictionary(data: bytes, name: str) -> Dict[str, Any]:
+    try:
+        return json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as error:
+        raise ValueError(tr("ZIP の中の {name} を JSON として読めませんでした: {error}", name=name, error=error)) from None
+
+
+def load_dictionary_file(path: Union[str, Path]) -> Dict[str, Any]:
+    """JSON 辞書を読む。ZIP なら、中の JSON（1 つだけ）を読む（ファイルは作らない）。"""
+    if is_zip_path(path):
+        name, data = _read_dictionary_bytes(path)
+        return _parse_dictionary(data, name)
+    return load_tag_dictionary(path)
+
+
+def dictionary_path_from_zip(zip_path: Union[str, Path]) -> Path:
+    """extract_dictionary_from_zip が書き出す先（ZIP と同じフォルダの、中の JSON と同じ名前）。"""
+    return Path(zip_path).parent / PurePosixPath(dictionary_name_in_zip(zip_path)).name
+
+
+def extract_dictionary_from_zip(zip_path: Union[str, Path], overwrite: bool = False) -> Path:
+    """ZIP の中の JSON 辞書を、ZIP と同じフォルダに取り出して、そのパスを返す（使う辞書として選ぶため）。
+
+    JSON として読めることを確かめてから書く。同じ名前のファイルがあれば、overwrite でなければ
+    FileExistsError。上書きするときは、元のファイルを辞書のバックアップ（``.lora_taghelper_backups/``）に残す。
+    書くときは一時ファイルを経由する（書きかけのファイルを残さない）。
+    """
+    name, data = _read_dictionary_bytes(zip_path)
+    _parse_dictionary(data, name)
+    target = Path(zip_path).parent / PurePosixPath(name).name
+    if target.exists():
+        if not overwrite:
+            raise FileExistsError(tr("同じ名前のファイルがあります: {path}", path=target))
+        backup_dictionary_file(target)
+    temporary_path = target.with_name(target.name + ".tmp")
+    try:
+        temporary_path.write_bytes(data)
+        temporary_path.replace(target)
+    except BaseException:
+        temporary_path.unlink(missing_ok=True)
+        raise
+    return target
+
+
 __all__ = [
     "DICTIONARY_BACKUP_TIMESTAMP_FORMAT",
     "backup_dictionary_file",
     "create_dictionary_template",
+    "dictionary_name_in_zip",
+    "dictionary_path_from_zip",
+    "extract_dictionary_from_zip",
+    "is_zip_path",
+    "load_dictionary_file",
     "load_dictionaries_for_merge",
     "save_dictionary_atomic",
     "save_merged_dictionary",

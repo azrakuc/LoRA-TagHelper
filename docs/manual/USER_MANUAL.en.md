@@ -557,8 +557,10 @@ This tab sets the CSV used for tag input suggestions, and the JSON dictionary us
 
 - The recommended file is `output/tag_dictionary_refined.json`. It is based on Danbooru Wiki categories and holds the registered tags with refined subcategories (clothes, head, outerwear, underwear, shoes and so on).
 - "Select JSON...": choose a dictionary file. When it loads, the number of categories and tags is shown in green.
+  - You can also choose a ZIP that holds exactly one JSON. The JSON is extracted next to the ZIP and used. If a file with the same name exists, you are asked whether to overwrite it (the old file is backed up to `.lora_taghelper_backups`).
 - "Create new dictionary...": creates a dictionary with only the frame of 8 categories (people & subject, appearance, attire, expression, pose & held items, NSFW, composition & background, other) and their subcategories, with no tags. The names of the categories and subcategories are written in the display language you create it in (create it with the English display and the names are in English). The dictionary does not change when you change the display language later. Add tags by sorting them in the dictionary editor or by merging another dictionary.
 - "Merge updates from another JSON...": brings the contents of another dictionary into the current one.
+  - You can also choose a ZIP that holds exactly one JSON (the JSON is read directly; nothing is extracted).
   - The current dictionary is backed up to `.lora_taghelper_backups` first (the newest 30 per dictionary are kept; older ones are deleted automatically).
   - New categories, tags and aliases are added. Existing category definitions and rules stay as they are in the current dictionary.
   - When the two dictionaries put the same tag in different categories, you choose from a list. The incoming side is selected at first, so switch only the rows you want to keep to "current dictionary". "Prefer incoming for all" and "Prefer current for all" also work.

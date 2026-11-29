@@ -472,6 +472,8 @@ At startup the file is merged over the defaults. `ui_settings` is merged one lev
 
 **Loading:** the loaded dictionary is cached. It is read again when the file's path, modification time or size changes.
 
+**Dictionaries in a ZIP** (v0.14.5): choosing the JSON dictionary in use and merging also accept a ZIP that holds exactly one JSON (folders and the `__MACOSX/` and `._` files added by macOS are not counted; with no JSON, two or more, or a JSON that cannot be read, the app explains why and stops). When choosing the dictionary, the JSON is extracted next to the ZIP under the same name and used. If a file with that name exists, the app asks before overwriting it and backs it up first (written through a temporary file). When merging, the JSON is read directly and no file is created.
+
 **Merging** ("Merge updates from another JSON..." in settings):
 - New categories, tags and aliases are added.
 - Existing category definitions and rules keep the current dictionary's values.
