@@ -21,7 +21,8 @@ from PySide6.QtWidgets import (
 from core.config_manager import ConfigManager
 from core.default_tag_dict import DEFAULT_GROUP_ORDER, DEFAULT_TAG_GROUPS
 from core.dictionary_io import (
-    create_dictionary_template, load_dictionaries_for_merge, save_merged_dictionary, summarize_dictionary_file,
+    create_dictionary_template, dictionary_path_from_zip, extract_dictionary_from_zip, is_zip_path,
+    load_dictionaries_for_merge, save_merged_dictionary, summarize_dictionary_file,
 )
 from core.dictionary_merger import collect_tag_locations
 from core.i18n import tr
@@ -30,6 +31,11 @@ from ui.style import LABEL_HINT, STATUS_ERROR, STATUS_INFO, STATUS_OK, STATUS_WA
 from ui.widgets.category_order_list import category_order, fill_category_order, move_category
 from ui.widgets.dictionary_merge_dialog import DictionaryMergeDialog
 from ui.widgets.tag_list_editor import TagListEditor
+
+
+def _dictionary_file_filter() -> str:
+    """JSON 辞書を選ぶダイアログの種類（ZIP も選べる。中の JSON は 1 つだけ。v0.14.5）。"""
+    return tr("辞書ファイル (*.json *.zip);;JSONファイル (*.json);;ZIPファイル (*.zip)")
 
 
 class DictionarySettingsWidget(QWidget):
@@ -240,8 +246,10 @@ class DictionarySettingsWidget(QWidget):
             self,
             tr("タグ辞書JSONを選択"),
             self.dictionary_path(),
-            tr("JSONファイル (*.json)"),
+            _dictionary_file_filter(),
         )
+        if path and is_zip_path(path):
+            path = self._extract_zip_dictionary(path)   # 中の JSON を取り出して、それを使う
         if not path:
             return
         self.dictionary_path_edit.setText(path)
@@ -253,6 +261,27 @@ class DictionarySettingsWidget(QWidget):
         else:
             order = build_group_order(load_tag_dictionary(path))
         self._select(path, order)
+
+    def _extract_zip_dictionary(self, zip_path: str) -> str:
+        """ZIP の中の JSON 辞書を、ZIP と同じフォルダに取り出す。取り出したパス（やめた・失敗したら空）を返す。"""
+        try:
+            target = dictionary_path_from_zip(zip_path)
+            overwrite = False
+            if target.exists():
+                answer = QMessageBox.question(
+                    self, tr("同じ名前の辞書があります"),
+                    tr("{path} があります。ZIP の中身で上書きしますか？\n（元のファイルは、辞書のバックアップに残します）",
+                       path=target),
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+                )
+                if answer != QMessageBox.Yes:
+                    return ""
+                overwrite = True
+            return str(extract_dictionary_from_zip(zip_path, overwrite=overwrite))
+        except (OSError, ValueError) as error:
+            QMessageBox.critical(self, tr("辞書を読み込めません"),
+                                 tr("ZIP から JSON 辞書を取り出せませんでした。\n\n{error}", error=error))
+            return ""
 
     def _create_dictionary_template(self):
         current = self.dictionary_path()
@@ -315,7 +344,7 @@ class DictionarySettingsWidget(QWidget):
             self,
             tr("取り込むJSON辞書を選択"),
             str(target_path.parent),
-            tr("JSONファイル (*.json)"),
+            _dictionary_file_filter(),   # ZIP なら、中の JSON（1 つだけ）を読む
         )
         if not incoming_text:
             return

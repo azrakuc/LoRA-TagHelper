@@ -243,3 +243,87 @@ class SettingsDictionaryOperationsTest(TempDirTestCase):
         self.assertEqual(json.loads(target.read_text(encoding="utf-8")), merged)
         self.assertEqual(json.loads(backup.read_text(encoding="utf-8")), existing)  # backup is the old file
         self.assertEqual(backup.parent.name, BACKUP_DIR_NAME)
+
+
+class ZipDictionaryTest(TempDirTestCase):
+    """ZIP に入った JSON 辞書（v0.14.5）。ZIP の中の JSON は 1 つだけ。"""
+
+    def make_zip(self, name, members):
+        import zipfile
+        path = self.tmp / name
+        with zipfile.ZipFile(path, "w") as archive:
+            for member, text in members.items():
+                archive.writestr(member, text)
+        return path
+
+    def dictionary_text(self, tags=("long hair",)):
+        from core.tag_dictionary import build_empty_dictionary_template
+        dictionary = build_empty_dictionary_template()
+        dictionary["categories"]["appearance"]["tags"] = list(tags)
+        return json.dumps(dictionary, ensure_ascii=False)
+
+    def test_the_single_json_is_found_and_read(self):
+        from core.dictionary_io import dictionary_name_in_zip, is_zip_path, load_dictionary_file
+        path = self.make_zip("dict.zip", {
+            "folder/my_dict.json": self.dictionary_text(),
+            "folder/readme.txt": "notes",
+            "__MACOSX/folder/._my_dict.json": "mac",      # macOS が足すファイルは数えない
+        })
+        self.assertTrue(is_zip_path(path))
+        self.assertTrue(is_zip_path(self.tmp / "A.ZIP"))
+        self.assertFalse(is_zip_path(self.tmp / "a.json"))
+        self.assertEqual(dictionary_name_in_zip(path), "folder/my_dict.json")
+        self.assertEqual(load_dictionary_file(path)["categories"]["appearance"]["tags"], ["long hair"])
+        self.assertFalse((self.tmp / "my_dict.json").exists())    # 読むだけでは、ファイルを作らない
+
+    def test_zero_or_several_jsons_and_broken_files_are_rejected(self):
+        from core.dictionary_io import dictionary_name_in_zip, load_dictionary_file
+        cases = {
+            "none.zip": ({"readme.txt": "x"}, "ありません"),
+            "two.zip": ({"a.json": "{}", "b/c.JSON": "{}"}, "2 個"),
+        }
+        for name, (members, expected) in cases.items():
+            with self.assertRaises(ValueError) as caught:
+                dictionary_name_in_zip(self.make_zip(name, members))
+            self.assertIn(expected, str(caught.exception))
+        broken = self.tmp / "broken.zip"
+        broken.write_bytes(b"not a zip")
+        with self.assertRaises(ValueError):
+            dictionary_name_in_zip(broken)
+        with self.assertRaises(ValueError) as caught:
+            load_dictionary_file(self.make_zip("bad.zip", {"d.json": "{not json"}))
+        self.assertIn("d.json", str(caught.exception))
+
+    def test_merge_reads_the_incoming_dictionary_from_a_zip(self):
+        from core.dictionary_io import load_dictionaries_for_merge
+        target = self.tmp / "current.json"
+        target.write_text(self.dictionary_text(("long hair",)), encoding="utf-8")
+        incoming = self.make_zip("incoming.zip", {"new.json": self.dictionary_text(("twintails",))})
+        existing, new = load_dictionaries_for_merge(target, incoming)
+        self.assertEqual(new["categories"]["appearance"]["tags"], ["twintails"])
+        self.assertEqual(existing["categories"]["appearance"]["tags"], ["long hair"])
+
+    def test_extract_writes_next_to_the_zip_and_backs_up_before_overwriting(self):
+        from core.dictionary_io import dictionary_path_from_zip, extract_dictionary_from_zip
+        path = self.make_zip("dict.zip", {"inner/my_dict.json": self.dictionary_text(("twintails",))})
+        target = self.tmp / "my_dict.json"
+        self.assertEqual(dictionary_path_from_zip(path), target)
+        self.assertEqual(extract_dictionary_from_zip(path), target)
+        self.assertIn("twintails", target.read_text(encoding="utf-8"))
+        target.write_text(self.dictionary_text(("edited",)), encoding="utf-8")
+        with self.assertRaises(FileExistsError):
+            extract_dictionary_from_zip(path)                       # 同じ名前があれば、聞いてから上書きする
+        self.assertIn("edited", target.read_text(encoding="utf-8"))
+        extract_dictionary_from_zip(path, overwrite=True)
+        self.assertIn("twintails", target.read_text(encoding="utf-8"))
+        backups = list((self.tmp / BACKUP_DIR_NAME).glob("my_dict.json.*.bak"))
+        self.assertEqual(len(backups), 1)
+        self.assertIn("edited", backups[0].read_text(encoding="utf-8"))
+        self.assertFalse((self.tmp / "my_dict.json.tmp").exists())
+
+    def test_extract_does_not_write_a_broken_json(self):
+        from core.dictionary_io import extract_dictionary_from_zip
+        path = self.make_zip("bad.zip", {"bad.json": "{not json"})
+        with self.assertRaises(ValueError):
+            extract_dictionary_from_zip(path)
+        self.assertFalse((self.tmp / "bad.json").exists())
