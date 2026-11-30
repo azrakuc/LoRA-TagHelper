@@ -37,7 +37,7 @@ THUMBNAIL_SIZE = 64   # タグコピペ（タブ4）と同じ。サムネイル�
 
 # 中央の一覧の、件数（2/3 など）とカテゴリの列の幅（利用者が変えられる）
 COUNT_COLUMN_WIDTH = 80
-CATEGORY_COLUMN_WIDTH = 140
+CATEGORY_COLUMN_WIDTH = 200   # 「衣装・装飾・アクセサリー」が切れない幅
 
 # 追加する位置の選択肢（コンボボックスの順）
 POSITION_CHOICES = (POSITION_START, POSITION_END, "index")

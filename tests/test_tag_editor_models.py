@@ -3,8 +3,9 @@
 import os
 import time
 import unittest
+from unittest import mock
 
-from tests.helpers import TempDirTestCase
+from tests.helpers import CallRecorder, TempDirTestCase
 
 try:
     import PySide6  # noqa: F401
@@ -96,6 +97,22 @@ class ImageListModelTest(TempDirTestCase):
         self.assertEqual(len(cache), 2)                                       # 求められた行だけ
         self.assertFalse(model.data(model.index(1), Qt.DecorationRole).isNull())
         self.assertEqual(model.loading_count(), 0)                            # 読んだものは頼まない
+
+    def test_rows_requested_close_together_are_loaded_in_one_batch(self):
+        # スクロールの描き直しは 2 回に分かれることがある。少し待ってまとめ、読み込みを 1 回にする
+        # （読み込みが終わるたびに、GUI スレッドでごみの回収が走るため）
+        items = [self.make_item(f"b{n}", ["t"]) for n in range(4)]
+        model = ImageListModel(ThumbnailIconCache(box=BOX))
+        model.set_items(items)
+        loader = get_thumbnail_loader()
+        start = CallRecorder(side_effect=loader.start)
+        with mock.patch.object(loader, "start", start):
+            model.data(model.index(0), Qt.DecorationRole)
+            QApplication.processEvents()          # すぐには頼まない
+            model.data(model.index(2), Qt.DecorationRole)
+            self.assertTrue(wait_until(lambda: model.loading_count() == 0))
+        self.assertEqual(len(start.calls), 1)
+        self.assertEqual(start.calls[0][0][0], [str(items[0].image_path), str(items[2].image_path)])
 
     def test_resetting_the_items_drops_results_of_the_previous_loading(self):
         items = [self.make_item(f"r{n}", ["t"]) for n in range(3)]

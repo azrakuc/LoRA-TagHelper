@@ -21,6 +21,11 @@ from ui.thumbnails import ThumbnailIconCache, ThumbnailLoadToken, get_thumbnail_
 # txt のない画像（編集の対象にしない）の文字の色
 DISABLED_TEXT_COLOR = QColor(128, 128, 128)
 
+# 描画で求められたサムネイルを、少し待ってからまとめて 1 回で頼む。0 だと、スクロール 1 回の描き直しが
+# 2 回に分かれ（1 行と残り）、読み込みも 2 回になる。読み込みが終わるたびに GUI スレッドでごみの回収が走る
+# （ui/workers.py）ので、回数が少ないほど引っかかりが減る（1 万枚で、スクロール 1 回 0.4 秒 → 0.2 秒台）
+THUMBNAIL_REQUEST_DELAY_MS = 30
+
 ItemRole = Qt.UserRole        # 行の ImageItem
 TagKeyRole = Qt.UserRole + 1  # 行のタグのキー（タグの一覧）
 
@@ -45,7 +50,7 @@ class ImageListModel(QAbstractListModel):
         self._batches: Dict[ThumbnailLoadToken, List[str]] = {}
         self._request_timer = QTimer(self)
         self._request_timer.setSingleShot(True)
-        self._request_timer.setInterval(0)
+        self._request_timer.setInterval(THUMBNAIL_REQUEST_DELAY_MS)
         self._request_timer.timeout.connect(self._start_loading)
 
     # ---------------------------------------------------------------- 中身
