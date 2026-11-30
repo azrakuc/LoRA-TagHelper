@@ -55,6 +55,7 @@ LoRA-TagHelper is a desktop tool for cleaning up the tags in a LoRA training dat
 1. Run `setup.bat` once. It creates a project-local `.venv` and installs `requirements.txt`. This step needs an internet connection.
    - It does not keep the downloaded packages in the pip cache (`--no-cache-dir`). Running it again downloads them again.
    - If `.venv` has the full PySide6 (with WebEngine and more) from an earlier version, it deletes `.venv` and creates it again. The full PySide6 shares files with PySide6-Essentials, so it cannot be uninstalled. `.venv` holds no settings or dictionaries.
+   - After installing the libraries, `tools/trim_qt.py` removes the Qt files this app does not use from PySide6 (v0.14.6, Issue #42; about 107 MB). Only the files in its list are removed (Qt Quick/QML and the Lottie and QML debugger plugins that need it, Designer, developer tools such as `uic`, `rcc` and `lupdate` and developer data such as `include/` and `metatypes/`, and translations other than `qtbase_*.qm`). The `.pyi` files for type hints are kept. The PySide6-Essentials version and the list version are recorded in `.venv/lora_taghelper_trim.json`; when they match, it finishes at once (it removes the files again only after PySide6 is reinstalled or the list changes). A failure does not stop the setup (the app works without removing them). If something goes wrong, delete `.venv` and run `setup.bat` again.
 2. Launch the app with `start.bat`. If `.venv` is missing, the script tells you to run `setup.bat` and exits.
 
 > Run `setup.bat` again whenever the dependencies change. AI tag completion, for example, added new packages. When you update from the app, the update does this for you ([7.6](#76-updating-the-app)).
@@ -560,7 +561,7 @@ If you use the app from a GitHub release ZIP, you can update it to a new version
   1. Waits for the app to exit.
   2. Copies the files that will be overwritten or removed to `update_backups/v<current version>/` (the newest 3 are kept).
   3. Overwrites them with the files of the new version. Files listed by the last update (`.lora_taghelper_files.json`) that the new version no longer has are removed (nothing is removed on the first update, which has no list; entries that point outside the app folder are ignored). If it fails part way, it restores the files and stops.
-  4. Runs `pip install --no-cache-dir -r requirements.txt`, as `setup.bat` does.
+  4. Runs `pip install --no-cache-dir -r requirements.txt` and removes the unused Qt files (with the new version's `tools/trim_qt.py`; from v0.14.6), as `setup.bat` does.
   5. Starts the app again.
 - **Files left alone:** your own files such as `config.json`, `history.json`, `ai_*.json`, `tag_translation_cache.json`, `output/` and `.venv/` (they are not in the ZIP, so they are not overwritten; a list of paths that are never changed or removed is kept as well).
 - **Development builds** (versions like `0.15.dev0`) do not check at startup and do not update, because that would overwrite the code under development.

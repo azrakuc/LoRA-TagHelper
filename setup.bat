@@ -36,6 +36,10 @@ rem --no-cache-dir: do not leave the downloaded packages in the pip cache (sever
 "%PYTHON_EXE%" -m pip install --no-cache-dir -r "%~dp0requirements.txt"
 if errorlevel 1 goto setup_failed
 
+rem Remove the Qt files this app does not use (Qt Quick/QML, Designer, developer tools; about 100 MB). #42
+rem It only takes a moment after the first time. A failure here does not stop the setup.
+"%PYTHON_EXE%" "%~dp0tools\trim_qt.py"
+
 echo.
 echo Setup completed. Run start.bat to launch LoRA-TagHelper.
 pause
