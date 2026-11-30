@@ -87,6 +87,25 @@ def install_requirements(app_dir: Path, log: _Log) -> bool:
     return result.returncode == 0
 
 
+def trim_unused_qt(app_dir: Path, log: _Log) -> None:
+    """setup.bat と同じく、使わない Qt のファイルを消す（#42）。入れ替えたあとの新しい版のスクリプトを使う。
+
+    消せなくてもアプリは動くので、失敗しても更新は止めない。
+    """
+    script = app_dir / "tools" / "trim_qt.py"
+    if not script.is_file():
+        return
+    try:
+        result = subprocess.run([sys.executable, str(script)], cwd=app_dir, capture_output=True,
+                                text=True, encoding="utf-8", errors="replace")
+    except OSError as error:
+        log(str(error))
+        return
+    for line in (result.stdout or "").splitlines():
+        if line.strip():
+            log(line.strip())
+
+
 def restart_app(app_dir: Path) -> None:
     if os.name == "nt":
         subprocess.Popen(["cmd", "/c", "start", "", str(app_dir / "start.bat")], cwd=app_dir)
@@ -127,6 +146,7 @@ def run(args: argparse.Namespace) -> int:
     if not install_requirements(app_dir, log):
         log(tr("ライブラリを入れられませんでした。インターネットの接続を確かめて、setup.bat を実行してください。"))
         return 1
+    trim_unused_qt(app_dir, log)
     log(tr("更新が終わりました。"))
     if not args.no_restart:
         restart_app(app_dir)

@@ -51,6 +51,7 @@ LoRA-TagHelper は、LoRA 学習用データセット（画像と同名のキャ
 1. 初回のみ `setup.bat` を実行します。プロジェクト専用の `.venv` を作り、`requirements.txt` の内容をインストールします。インターネット接続が必要です。
    - ダウンロードしたパッケージを pip のキャッシュに残しません（`--no-cache-dir`）。もう一度実行すると、ダウンロードし直します。
    - 以前の版で入れた PySide6 一式（WebEngine などを含む）が `.venv` にあるときは、`.venv` を消して作り直します。PySide6 一式は PySide6-Essentials と同じファイルを持っているので、アンインストールでは外せません。`.venv` には設定や辞書は入っていません。
+   - ライブラリを入れたあと、`tools/trim_qt.py` で、PySide6 からこのアプリが使わない Qt のファイルを消します（v0.14.6、Issue #42。約 107MB）。消すのは一覧に書いたものだけです（Qt Quick・QML と、それでしか使わない Lottie・QML のデバッガのプラグイン、Designer、開発用のツール（`uic`・`rcc`・`lupdate` など）とデータ（`include/`・`metatypes/` など）、`qtbase_*.qm` 以外の翻訳）。型補完の `.pyi` は残します。消したときの PySide6-Essentials の版と一覧の版を `.venv/lora_taghelper_trim.json` に記録し、同じならすぐ終わります（PySide6 を入れ直したり、一覧を変えたりしたときだけ、消し直す）。失敗しても、セットアップは止めません（消さなくてもアプリは動く）。おかしくなったときは、`.venv` を消して `setup.bat` を実行し直すと元に戻ります。
 2. `start.bat` で起動します。`.venv` がない場合は、`setup.bat` の実行を促して終了します。
 
 > 依存ライブラリが更新されたとき（例: AIタグ補完の追加時）は、`setup.bat` をもう一度実行してください。アプリから更新した場合は、更新の処理が自動で行います（[7.6](#76-アプリの更新)）。
@@ -556,7 +557,7 @@ GitHub のリリースの ZIP を展開して使っている場合に、アプ�
   1. アプリが終わるのを待つ。
   2. 上書き・削除するファイルを `update_backups/v<今の版>/` に写す（新しい 3 つを残す）。
   3. 新しい版のファイルで上書きする。前回の更新の一覧（`.lora_taghelper_files.json`）にあって新しい版にないファイルは消す（一覧がない最初の更新では消さない。アプリのフォルダの外を指すものは使わない）。途中で失敗したら、元に戻して止める。
-  4. `setup.bat` と同じく、`pip install --no-cache-dir -r requirements.txt` を実行する。
+  4. `setup.bat` と同じく、`pip install --no-cache-dir -r requirements.txt` を実行し、使わない Qt のファイルを消す（新しい版の `tools/trim_qt.py`。v0.14.6 から）。
   5. アプリを起動し直す。
 - **触らないファイル:** `config.json`・`history.json`・`ai_*.json`・`tag_translation_cache.json`・`output/`・`.venv/` など、利用者のファイル（ZIP に入っていないので上書きされない。念のため、書き換えも削除もしない一覧も持つ）。
 - **開発版**（`0.15.dev0` のような版）では、起動時の確認をせず、更新もしません（開発中のコードが上書きされるため）。

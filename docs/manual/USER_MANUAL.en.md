@@ -67,6 +67,7 @@ LoRA-TagHelper is a tool for cleaning up the tags in a LoRA training dataset. A 
 
 **Disk space**
 - If your `.venv` was made by an earlier version, `setup.bat` creates it again, and it becomes smaller (the Qt parts the app does not use are no longer installed). Your settings and dictionaries are kept.
+- After installing the libraries, `setup.bat` removes the Qt files this app does not use (Qt Quick/QML, Designer, developer tools and so on; about 100 MB) (from v0.14.6). From the second run on, it only checks and finishes at once. If something goes wrong, see Q9 in [Troubleshooting](#13-troubleshooting).
 - `setup.bat` does not keep the downloaded libraries in the pip cache. To delete a cache left by earlier installs, run `py -m pip cache purge` in the Command Prompt. It also clears the cache of other Python tools, so run it only when you need to.
 
 ### Updating to a new version
@@ -727,6 +728,11 @@ Wait the number of seconds shown, then send again. You can change the limits in 
 
 **A. Google's servers are temporarily overloaded (error 503 or similar). Wait a little and send again.**
 The app automatically resends up to twice, after 2 and 4 seconds. This message appears when the server is still busy. If it keeps happening, choose another model in tab 7, "🤖 AI tag completion". Resends count toward the per-minute and per-day limits.
+
+### Q9. The app does not start or the screens look wrong, as if `.venv` (the Python environment) were broken.
+
+**A. Delete the `.venv` folder, then run `setup.bat` again.**
+`setup.bat` removes the Qt files the app does not use (Qt Quick/QML, Designer and so on) to make `.venv` smaller (from v0.14.6). If anything goes wrong, making `.venv` again restores everything. Your settings, dictionaries and history are outside `.venv`, so they are kept.
 
 ---
 
