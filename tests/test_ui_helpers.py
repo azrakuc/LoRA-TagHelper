@@ -6,9 +6,10 @@ import threading
 import time
 import unittest
 import weakref
+from unittest import mock
 from pathlib import Path
 
-from tests.helpers import PNG_GRAY_ALPHA, PNG_RGB, TempDirTestCase, write_png16
+from tests.helpers import PNG_GRAY_ALPHA, PNG_RGB, CallRecorder, TempDirTestCase, write_png16
 
 try:
     import PySide6  # noqa: F401
@@ -217,6 +218,17 @@ class WorkerGcPauseTest(unittest.TestCase):
         self.assertTrue(wait_until(gc.isenabled))
         self.assertIsNone(garbage())   # 戻すときに、止めていた間のごみを集める
 
+    def test_only_young_generations_are_collected_when_resuming(self):
+        # 全部の世代を集めると、データが多いときに 1 回 0.2 秒ほど画面が止まる。若い世代だけを集める（v0.15）
+        gc.enable()
+        collect = CallRecorder(side_effect=_real_collect)
+        with mock.patch.object(gc, "collect", collect):
+            release, receiver = self.start_blocked()
+            release.set()
+            self.assertTrue(wait_until(lambda: receiver.thread_done and running_worker_count() == 0))
+            self.assertTrue(wait_until(gc.isenabled))
+        self.assertEqual([call[0] for call in collect.calls], [(1,)])
+
     def test_gc_stays_paused_until_the_last_worker_ends(self):
         gc.enable()
         first, first_receiver = self.start_blocked()
@@ -253,6 +265,9 @@ class WorkerGcPauseTest(unittest.TestCase):
         release.set()
         self.assertTrue(wait_until(lambda: receiver.thread_done and running_worker_count() == 0))
         self.assertFalse(gc.isenabled())
+
+
+_real_collect = gc.collect
 
 
 def _wait_for(report, event):
