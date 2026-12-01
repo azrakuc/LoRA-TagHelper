@@ -1,11 +1,12 @@
 """タグエディタ（タブ4「タグ編集」、v0.15 段階 5）の小さなダイアログ。
 
 - ``ReplaceTagDialog``: 全画像でタグを置き換える（置き換える前・後のタグを入れる）。
+- ``ask_set_to_all_mode``: 1 枚の画像のタグを、ほかの画像に設定する範囲を聞く（BDTM の「全画像に設定」）。
 """
 
 from typing import Callable, Optional, Tuple
 
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QLabel, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QLabel, QMessageBox, QVBoxLayout
 
 from core.i18n import tr
 from core.tag_parser import parse_tags
@@ -69,4 +70,35 @@ class ReplaceTagDialog(QDialog):
         self.buttons.button(QDialogButtonBox.Ok).setEnabled(tags is not None and count > 0 and tags[0] != tags[1])
 
 
-__all__ = ["ReplaceTagDialog"]
+# 「全画像に設定」の範囲
+SET_EMPTY_ONLY = "empty"   # タグが空の画像だけ
+SET_REPLACE_ALL = "all"    # 全画像（今のタグを置き換える）
+
+
+def ask_set_to_all_mode(parent, name: str, tag_count: int, empty_count: int, total: int) -> Optional[str]:
+    """name の画像のタグ（tag_count 個）を設定する範囲を聞く。SET_EMPTY_ONLY・SET_REPLACE_ALL か、やめたら None。"""
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Question)
+    box.setWindowTitle(tr("タグを全画像に設定"))
+    box.setText(tr("「{name}」のタグ（{tags} 個）を、ほかの画像に設定します。", name=name, tags=tag_count))
+    box.setInformativeText(tr(
+        "タグが空の画像だけ: {empty} 枚\n全画像を置き換え: {total} 枚（今のタグは消えます）\n\nどちらも、1 回の Undo で元に戻せます。",
+        empty=empty_count, total=total))
+    empty_button = box.addButton(tr("タグが空の画像だけ"), QMessageBox.AcceptRole)
+    all_button = box.addButton(tr("全画像を置き換え"), QMessageBox.DestructiveRole)
+    box.addButton(QMessageBox.Cancel)
+    box.setDefaultButton(QMessageBox.Cancel)
+    empty_button.setEnabled(empty_count > 0)
+    try:
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is empty_button:
+            return SET_EMPTY_ONLY
+        if clicked is all_button:
+            return SET_REPLACE_ALL
+        return None
+    finally:
+        box.deleteLater()
+
+
+__all__ = ["ReplaceTagDialog", "SET_EMPTY_ONLY", "SET_REPLACE_ALL", "ask_set_to_all_mode"]

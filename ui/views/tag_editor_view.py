@@ -10,6 +10,7 @@ from functools import partial
 from typing import Callable, Dict, List, Optional, Sequence
 
 from PySide6.QtCore import QItemSelection, QItemSelectionModel, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QComboBox, QDialog, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListView,
     QPushButton, QRadioButton, QSpinBox, QSplitter, QTreeView, QVBoxLayout, QWidget,
@@ -21,6 +22,7 @@ from core.i18n import tr
 from core.tag_dictionary import build_category_labels
 from core.tag_edit_service import (
     POSITION_END, POSITION_START, _KeyMemo, add_tags_at, move_tag, remove_tag_from_item, remove_tags, replace_tag,
+    set_tags, unique_tags,
 )
 from core.tag_index import (
     FILTER_ALL, FILTER_ANY, SelectionTag, TagIndex, TagKeyCache, filter_items, summarize_selection,
@@ -31,7 +33,7 @@ from core.undo_stack import UndoStack
 from ui.dataset_events import Change
 from ui.style import LABEL_MUTED, set_label_role
 from ui.thumbnails import ThumbnailIconCache
-from ui.views.tag_editor_dialogs import ReplaceTagDialog
+from ui.views.tag_editor_dialogs import SET_EMPTY_ONLY, ReplaceTagDialog, ask_set_to_all_mode
 from ui.views.tag_editor_models import (
     COUNT_ORDERS, ImageListModel, SelectionTagsModel, TagCountsModel, TagKeyRole, arrange_entries, is_editable,
 )
@@ -222,6 +224,25 @@ class TagEditorView(QWidget):
         self.btn_replace_all.clicked.connect(self.open_replace_dialog)
         edit_row.addWidget(self.btn_replace_all)
         layout.addLayout(edit_row)
+
+        clipboard_row = QHBoxLayout()
+        self.btn_copy = QPushButton(tr("📋 コピー"))
+        self.btn_copy.setToolTip(tr("1 枚を選んでいるとき、その画像のタグをクリップボードへ（a, b, c の形）"))
+        self.btn_copy.clicked.connect(self.copy_tags)
+        self.btn_paste = QPushButton(tr("📥 貼り付け"))
+        self.btn_paste.setToolTip(tr("クリップボードのタグで、選んだ画像のタグを置き換えます"))
+        self.btn_paste.clicked.connect(self.paste_tags)
+        self.btn_paste_add = QPushButton(tr("➕ 足して貼り付け"))
+        self.btn_paste_add.setToolTip(tr("クリップボードのタグのうち、ないタグだけを選んだ画像の末尾に足します"))
+        self.btn_paste_add.clicked.connect(self.paste_tags_adding)
+        self.btn_set_to_all = QPushButton(tr("全画像に設定…"))
+        self.btn_set_to_all.setToolTip(tr("1 枚を選んでいるとき、その画像のタグを、タグが空の画像か全画像に設定します"))
+        self.btn_set_to_all.clicked.connect(self.set_tags_to_all_images)
+        for button in (self.btn_copy, self.btn_paste, self.btn_paste_add):
+            clipboard_row.addWidget(button)
+        clipboard_row.addStretch()
+        clipboard_row.addWidget(self.btn_set_to_all)
+        layout.addLayout(clipboard_row)
         return box
 
     def _build_counts_panel(self) -> QWidget:
@@ -459,6 +480,10 @@ class TagEditorView(QWidget):
         self.spin_position.setEnabled(self.combo_position.currentIndex() == POSITION_CHOICES.index("index"))
         self.btn_remove.setEnabled(bool(items) and bool(tag_rows))
         self.btn_rename.setEnabled(bool(items) and single_tag and len(parse_tags(self.edit_tag.text())) == 1)
+        self.btn_copy.setEnabled(len(items) == 1)
+        self.btn_paste.setEnabled(bool(items))
+        self.btn_paste_add.setEnabled(bool(items))
+        self.btn_set_to_all.setEnabled(len(items) == 1)
         can_move = len(items) == 1 and single_tag
         self.btn_up.setEnabled(can_move)
         self.btn_down.setEnabled(can_move)
@@ -578,6 +603,49 @@ class TagEditorView(QWidget):
         finally:
             dialog.deleteLater()
         return self.replace_in_all_images(old, new)
+
+    # ---------------------------------------------------------------- コピー・貼り付け（決定 f-1〜f-4）
+    def copy_tags(self, *_args) -> bool:
+        """1 枚だけ選んでいるとき、その画像のタグを OS のクリップボードへ（a, b, c の形）。"""
+        items = self.selected_items()
+        if len(items) != 1:
+            return False
+        QGuiApplication.clipboard().setText(", ".join(items[0].current_tags))
+        return True
+
+    def _clipboard_tags(self) -> List[str]:
+        return unique_tags(parse_tags(QGuiApplication.clipboard().text()))
+
+    def paste_tags(self, *_args) -> bool:
+        """クリップボードのタグで、選んだ画像（複数可）のタグを置き換える。タグがなければ何もしない。"""
+        items, tags = self.selected_items(), self._clipboard_tags()
+        if not items or not tags:
+            return False
+        return self._edit(items, lambda: [set_tags(item, tags) for item in items])
+
+    def paste_tags_adding(self, *_args) -> bool:
+        """クリップボードのタグのうち、ないタグだけを、選んだ画像の末尾に足す（タグコピペと同じ）。"""
+        items, tags = self.selected_items(), self._clipboard_tags()
+        if not items or not tags:
+            return False
+        return self._edit(items, lambda: add_tags_at(items, tags, POSITION_END))
+
+    def set_tags_to_all_images(self, *_args) -> bool:
+        """1 枚の画像のタグを、タグが空の画像だけか、全画像（置き換え）に設定する（確認してから。1 回の Undo）。
+
+        「全画像」は、絞り込んでいるときもデータセットの全画像（T6）。
+        """
+        items = self.selected_items()
+        if len(items) != 1 or not items[0].current_tags:
+            return False
+        source, tags = items[0], list(items[0].current_tags)
+        targets = [item for item in self.target_items(TARGET_ALL) if item is not source]
+        empty = [item for item in targets if not item.current_tags]
+        mode = ask_set_to_all_mode(self, source.filename, len(tags), len(empty), len(targets))
+        if mode is None:
+            return False
+        chosen = empty if mode == SET_EMPTY_ONLY else targets
+        return bool(chosen) and self._edit(chosen, lambda: [set_tags(item, tags) for item in chosen])
 
     def _selected_usage(self) -> Optional[SelectionTag]:
         rows = self.tree_tags.selectionModel().selectedRows()

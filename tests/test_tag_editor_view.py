@@ -24,7 +24,7 @@ if HAS_QT:
     from core.undo_stack import UndoStack
     from ui.dataset_events import Change, DatasetChange
     from ui.thumbnails import get_thumbnail_loader
-    from ui.views.tag_editor_dialogs import ReplaceTagDialog
+    from ui.views.tag_editor_dialogs import SET_EMPTY_ONLY, SET_REPLACE_ALL, ReplaceTagDialog
     from ui.views.tag_editor_view import (
         POSITION_CHOICES, TARGET_ALL, TARGET_FILTERED, TARGETS, TagEditorView,
     )
@@ -44,6 +44,18 @@ def _accept_with_new_tag(dialog):
 
 def _cancel(_dialog):
     return QDialog.Rejected
+
+
+class _Answer:
+    """ask_set_to_all_mode の代わり: 決めた答えを返し、聞かれた内容を覚える（部品を持たない）。"""
+
+    def __init__(self, mode):
+        self.mode = mode
+        self.asked = None
+
+    def __call__(self, _parent, name, tag_count, empty_count, total):
+        self.asked = (name, tag_count, empty_count, total)
+        return self.mode
 
 
 class _Log:
@@ -368,6 +380,76 @@ class TagEditorViewTest(TempDirTestCase):
             self.view.open_replace_dialog()              # ダイアログが件数を合わせても
         self.view.radio_all.setChecked(True)
         self.assertIn("blush", self.counts_keys())       # 全タグの一覧は作り直される
+
+    def clipboard(self):
+        return QApplication.clipboard()
+
+    def test_copy_one_image_to_the_clipboard(self):
+        self.select("a")
+        self.assertTrue(self.view.btn_copy.isEnabled())
+        self.assertTrue(self.view.copy_tags())
+        self.assertEqual(self.clipboard().text(), "1girl, solo, smile")
+        self.select("a", "b")
+        self.assertFalse(self.view.btn_copy.isEnabled())     # 2 枚以上ではコピーしない（T3）
+        self.clipboard().setText("unchanged")
+        self.assertFalse(self.view.copy_tags())
+        self.assertEqual(self.clipboard().text(), "unchanged")
+
+    def test_paste_replaces_the_tags_of_the_selected_images(self):
+        self.select("a")
+        self.view.copy_tags()
+        self.select("b", "c")
+        self.assertTrue(self.view.paste_tags())
+        self.assertEqual(self.tags("b"), ["1girl", "solo", "smile"])
+        self.assertEqual(self.tags("c"), ["1girl", "solo", "smile"])
+        self.assertEqual(self.undo.depth, 1)
+        self.undo_and_refresh()
+        self.assertEqual(self.tags("b"), ["1girl", "long_hair"])
+        self.assertEqual(self.tags("c"), ["1boy", "smile"])
+
+    def test_paste_text_from_other_apps_and_add_only_missing_tags(self):
+        self.clipboard().setText(" blush ,, Smile, blush, red_eyes\n")
+        self.select("c")
+        self.assertTrue(self.view.paste_tags_adding())
+        self.assertEqual(self.tags("c"), ["1boy", "smile", "blush", "red_eyes"])   # smile はある
+        self.assertTrue(self.view.paste_tags())
+        self.assertEqual(self.tags("c"), ["blush", "Smile", "red_eyes"])           # 重複は 1 つに
+        self.assertEqual(self.undo.depth, 2)
+
+    def test_empty_clipboard_changes_nothing(self):
+        self.clipboard().setText(" , ")
+        self.select("a")
+        self.assertFalse(self.view.paste_tags())
+        self.assertFalse(self.view.paste_tags_adding())
+        self.assertEqual(self.tags("a"), ["1girl", "solo", "smile"])
+        self.assertEqual(self.undo.depth, 0)
+
+    def test_set_tags_to_empty_images_only(self):
+        self.item("b").current_tags = []
+        self.view.filter_by_tags(["smile"])                  # 絞り込んでいても全画像が対象（T6）
+        self.select("a")
+        answer = _Answer(SET_EMPTY_ONLY)
+        with mock.patch("ui.views.tag_editor_view.ask_set_to_all_mode", answer):
+            self.assertTrue(self.view.set_tags_to_all_images())
+        self.assertEqual(answer.asked, ("a.png", 3, 1, 2))
+        self.assertEqual(self.tags("b"), ["1girl", "solo", "smile"])
+        self.assertEqual(self.tags("c"), ["1boy", "smile"])
+        self.assertEqual(self.undo.depth, 1)
+
+    def test_set_tags_to_all_images_replaces_and_one_undo_restores(self):
+        self.select("c")
+        with mock.patch("ui.views.tag_editor_view.ask_set_to_all_mode", _Answer(SET_REPLACE_ALL)):
+            self.assertTrue(self.view.set_tags_to_all_images())
+        self.assertEqual(self.tags("a"), ["1boy", "smile"])
+        self.assertEqual(self.tags("b"), ["1boy", "smile"])
+        self.undo_and_refresh()
+        self.assertEqual(self.tags("a"), ["1girl", "solo", "smile"])
+        self.assertEqual(self.tags("b"), ["1girl", "long_hair"])
+        with mock.patch("ui.views.tag_editor_view.ask_set_to_all_mode", _Answer(None)):
+            self.assertFalse(self.view.set_tags_to_all_images())             # やめた
+        self.assertEqual(self.tags("a"), ["1girl", "solo", "smile"])
+        self.select("a", "b")
+        self.assertFalse(self.view.btn_set_to_all.isEnabled())
 
     def test_images_without_txt_are_not_edited(self):
         self.item("c").has_txt = False
