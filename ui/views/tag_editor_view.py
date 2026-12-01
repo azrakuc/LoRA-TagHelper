@@ -11,7 +11,7 @@ from typing import Callable, Dict, List, Optional, Sequence
 
 from PySide6.QtCore import QItemSelection, QItemSelectionModel, QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
-    QAbstractItemView, QButtonGroup, QComboBox, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListView,
+    QAbstractItemView, QButtonGroup, QComboBox, QDialog, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListView,
     QPushButton, QRadioButton, QSpinBox, QSplitter, QTreeView, QVBoxLayout, QWidget,
 )
 
@@ -31,6 +31,7 @@ from core.undo_stack import UndoStack
 from ui.dataset_events import Change
 from ui.style import LABEL_MUTED, set_label_role
 from ui.thumbnails import ThumbnailIconCache
+from ui.views.tag_editor_dialogs import ReplaceTagDialog
 from ui.views.tag_editor_models import (
     COUNT_ORDERS, ImageListModel, SelectionTagsModel, TagCountsModel, TagKeyRole, arrange_entries, is_editable,
 )
@@ -77,6 +78,7 @@ class TagEditorView(QWidget):
         self._spelling_of_key: Dict[str, str] = {}   # 右の一覧のキー → 追加するときの表記
         self._selected: Optional[List[ImageItem]] = None   # 選んでいる画像（選択が変わったら None）
         self._category_labels: Dict[str, str] = {}
+        self._suggester = None
         cache = icon_cache or ThumbnailIconCache(box=THUMBNAIL_SIZE, limit=None, fit_to_box=True)
         self.image_model = ImageListModel(cache, self)
         self.tags_model = SelectionTagsModel(self)
@@ -215,6 +217,10 @@ class TagEditorView(QWidget):
         for button in (self.btn_remove, self.btn_rename, self.btn_up, self.btn_down):
             edit_row.addWidget(button)
         edit_row.addStretch()
+        self.btn_replace_all = QPushButton(tr("⇄ 全画像で置き換え"))
+        self.btn_replace_all.setToolTip(tr("タグ 1 つを、データセットの全画像で別のタグに置き換えます"))
+        self.btn_replace_all.clicked.connect(self.open_replace_dialog)
+        edit_row.addWidget(self.btn_replace_all)
         layout.addLayout(edit_row)
         return box
 
@@ -267,6 +273,7 @@ class TagEditorView(QWidget):
         return box
 
     def set_suggester(self, suggester) -> None:
+        self._suggester = suggester
         self.edit_tag.set_suggester(suggester)
         self.edit_image_filter.set_suggester(suggester)
 
@@ -416,7 +423,8 @@ class TagEditorView(QWidget):
         arrangement = (self.edit_count_filter.text(), COUNT_ORDERS[self.combo_count_order.currentIndex()])
         if self.radio_all.isChecked():
             # 全タグの件数も並べ方も変わっていなければ（選択を変えただけ）、一覧を作り直さない
-            if self._index.sync(self.dataset.items) or self._all_entries is None:
+            self._sync_index()
+            if self._all_entries is None:
                 counts = self._index.tag_counts()
                 self._all_entries = [(entry.key, entry.label, entry.count) for entry in counts]
                 self._all_spellings = {entry.key: entry.variants[0] for entry in counts}
@@ -436,6 +444,11 @@ class TagEditorView(QWidget):
         self._shown_arrangement = arrangement
         _select_keys(self.list_counts, kept)
         self._update_buttons()
+
+    def _sync_index(self) -> None:
+        """全タグの件数を今のタグに合わせる。件数が変わったら、右の「全タグ」の行を作り直す印をつける。"""
+        if self._index.sync(self.dataset.items):
+            self._all_entries = None
 
     def _update_buttons(self, *_args) -> None:
         items = self.selected_items()
@@ -539,6 +552,32 @@ class TagEditorView(QWidget):
             if row >= 0:
                 self.tree_tags.setCurrentIndex(self.tags_model.index(row, 0))
         return changed
+
+    def replace_in_all_images(self, old: str, new: str) -> int:
+        """データセットの全画像で、old と同じタグ（すべての表記）を new に置き換える（1 回の Undo で戻せる）。
+
+        処理はタブ6と同じ ``replace_tag``（new がすでにある画像では old を消すだけ）。変わった画像の数を返す。
+        """
+        items = self.target_items(TARGET_ALL)
+        changed: List[ImageItem] = []
+        if items and old.strip() and new.strip():
+            self._edit(items, lambda: changed.extend(replace_tag(items, old, new)))
+        return len(changed)
+
+    def open_replace_dialog(self, *_args) -> int:
+        """置き換えのダイアログを開く（選んでいるタグを、置き換える前のタグに入れておく）。変わった画像の数を返す。"""
+        usage = self._selected_usage()
+        listed = self._listed_spellings()
+        old_tag = usage.variants[0] if usage is not None else (listed[0] if len(listed) == 1 else "")
+        self._sync_index()
+        dialog = ReplaceTagDialog(self._index.count, old_tag, self._suggester, self)
+        try:
+            if dialog.exec() != QDialog.Accepted or dialog.tags() is None:
+                return 0
+            old, new = dialog.tags()
+        finally:
+            dialog.deleteLater()
+        return self.replace_in_all_images(old, new)
 
     def _selected_usage(self) -> Optional[SelectionTag]:
         rows = self.tree_tags.selectionModel().selectedRows()

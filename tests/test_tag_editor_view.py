@@ -2,6 +2,7 @@
 
 import os
 import unittest
+from unittest import mock
 
 from tests.helpers import TempDirTestCase
 
@@ -14,7 +15,7 @@ except ImportError:
 if HAS_QT:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtGui import QColor, QImage
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox
 
     APP = QApplication.instance() or QApplication([])
 
@@ -23,6 +24,7 @@ if HAS_QT:
     from core.undo_stack import UndoStack
     from ui.dataset_events import Change, DatasetChange
     from ui.thumbnails import get_thumbnail_loader
+    from ui.views.tag_editor_dialogs import ReplaceTagDialog
     from ui.views.tag_editor_view import (
         POSITION_CHOICES, TARGET_ALL, TARGET_FILTERED, TARGETS, TagEditorView,
     )
@@ -32,6 +34,16 @@ CAPTIONS = {
     "b": "1girl, long_hair",
     "c": "1boy, smile",
 }
+
+
+def _accept_with_new_tag(dialog):
+    """ReplaceTagDialog.exec の代わり: 置き換えた後のタグを入れて OK にする（部品を持たない）。"""
+    dialog.edit_new.setText("grin")
+    return QDialog.Accepted
+
+
+def _cancel(_dialog):
+    return QDialog.Rejected
 
 
 class _Log:
@@ -302,6 +314,60 @@ class TagEditorViewTest(TempDirTestCase):
         self.assertEqual(self.view.add_tags_to(TARGET_ALL, ["blush"]), True)
         self.assertEqual(self.tags("c"), ["1boy", "smile"])
         self.assertEqual(self.tags("b")[-1], "blush")
+
+    def test_replace_in_all_images_with_one_undo(self):
+        self.select("a")
+        self.assertEqual(self.view.replace_in_all_images("smile", "grin"), 2)   # 選んでいない c も
+        self.assertEqual(self.tags("a"), ["1girl", "solo", "grin"])
+        self.assertEqual(self.tags("c"), ["1boy", "grin"])
+        self.assertEqual(self.undo.depth, 1)
+        self.assertEqual(len(self.undo._undo_steps[-1]), 2)
+        self.assertEqual(self.view.replace_in_all_images("red_eyes", "blue_eyes"), 0)
+        self.assertEqual(self.undo.depth, 1)
+        self.undo_and_refresh()
+        self.assertEqual(self.tags("c"), ["1boy", "smile"])
+
+    def test_replace_dialog_counts_and_enables_ok(self):
+        self.view._sync_index()
+        dialog = ReplaceTagDialog(self.view._index.count, "smile")
+        ok = dialog.buttons.button(QDialogButtonBox.Ok)
+        self.assertIn("2", dialog.lbl_count.text())
+        self.assertFalse(ok.isEnabled())                 # 後のタグがない
+        dialog.edit_new.setText("smile")
+        self.assertFalse(ok.isEnabled())                 # 同じタグ
+        dialog.edit_new.setText("grin")
+        self.assertTrue(ok.isEnabled())
+        self.assertEqual(dialog.tags(), ("smile", "grin"))
+        dialog.edit_new.setText("grin, blush")
+        self.assertFalse(ok.isEnabled())                 # 1 つずつ
+        self.assertIsNone(dialog.tags())
+        dialog.edit_new.setText("grin")
+        dialog.edit_old.setText("red_eyes")
+        self.assertIn("0", dialog.lbl_count.text())
+        self.assertFalse(ok.isEnabled())                 # ある画像がない
+        dialog.edit_old.setText("Long Hair")             # 表記ゆれも数える
+        self.assertIn("1", dialog.lbl_count.text())
+        self.assertTrue(ok.isEnabled())
+
+    def test_replace_dialog_starts_with_the_selected_tag(self):
+        self.select("a")
+        self.select_tag("smile")
+        with mock.patch.object(ReplaceTagDialog, "exec", _accept_with_new_tag):
+            self.assertEqual(self.view.open_replace_dialog(), 2)
+        self.assertEqual(self.tags("c"), ["1boy", "grin"])
+        with mock.patch.object(ReplaceTagDialog, "exec", _cancel):
+            self.assertEqual(self.view.open_replace_dialog(), 0)
+        self.assertEqual(self.undo.depth, 1)
+
+    def test_all_tags_are_recounted_after_the_replace_dialog(self):
+        self.select("a")
+        self.view.radio_common.setChecked(True)
+        self.view.edit_tag.setText("blush")
+        self.view.add_from_input()                       # 共通タグを出している間の変更
+        with mock.patch.object(ReplaceTagDialog, "exec", _cancel):
+            self.view.open_replace_dialog()              # ダイアログが件数を合わせても
+        self.view.radio_all.setChecked(True)
+        self.assertIn("blush", self.counts_keys())       # 全タグの一覧は作り直される
 
     def test_images_without_txt_are_not_edited(self):
         self.item("c").has_txt = False
