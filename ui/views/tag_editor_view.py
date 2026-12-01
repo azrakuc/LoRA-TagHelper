@@ -33,6 +33,7 @@ from core.undo_stack import UndoStack
 from ui.dataset_events import Change
 from ui.style import LABEL_MUTED, set_label_role
 from ui.thumbnails import ThumbnailIconCache
+from ui.views.image_detail_view import ImageDetailDialog
 from ui.views.tag_editor_dialogs import SET_EMPTY_ONLY, ReplaceTagDialog, ask_set_to_all_mode
 from ui.views.tag_editor_models import (
     COUNT_ORDERS, ImageListModel, SelectionTagsModel, TagCountsModel, TagKeyRole, arrange_entries, is_editable,
@@ -151,6 +152,7 @@ class TagEditorView(QWidget):
         self.list_images.setIconSize(QSize(THUMBNAIL_SIZE, THUMBNAIL_SIZE))
         self.list_images.setUniformItemSizes(True)   # 行の高さを測り直さない（1 万枚でも速い）
         self.list_images.selectionModel().selectionChanged.connect(self._on_image_selection_changed)
+        self.list_images.doubleClicked.connect(self.open_preview)
         layout.addWidget(self.list_images)
         buttons = QHBoxLayout()
         self.btn_select_all = QPushButton(tr("全選択"))
@@ -627,6 +629,25 @@ class TagEditorView(QWidget):
             for item in items:
                 set_tags(item, TagSorter.sort_caption_tags(item.current_tags, **options))
         return self._edit(items, sort)
+
+    def open_preview(self, index=None) -> bool:
+        """画像の一覧の index（渡さなければ今の行）の画像を、タブ2の拡大画面で大きく見る（T7）。
+
+        前後の画像への移動は、一覧に出している画像（絞り込み中は絞り込んだ画像）の中で行う。開いている間の
+        変更（キャプション・確認チェック）は、まとめて 1 回の Undo で戻せる（タブ2と同じ）。
+        """
+        if index is None or not index.isValid():
+            index = self.list_images.currentIndex()
+        item = self.image_model.item_at(index.row()) if index.isValid() else None
+        if item is None:
+            return False
+        shown = self.image_model.items()
+        dialog = ImageDetailDialog(item, all_items=shown, parent=self)
+        try:
+            self._edit(shown, dialog.exec)
+        finally:
+            dialog.deleteLater()
+        return True
 
     # ---------------------------------------------------------------- コピー・貼り付け（決定 f-1〜f-4）
     def copy_tags(self, *_args) -> bool:

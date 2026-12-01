@@ -96,8 +96,9 @@ class ImageListModel(QAbstractListModel):
             return item.filename if is_editable(item) else tr("{name} (txtなし)", name=item.filename)
         if role == Qt.ToolTipRole:
             if not is_editable(item):
-                return tr("{name}\ntxt がないので、編集の対象にしません", name=item.filename)
-            return tr("{name}\nタグ {count} 個", name=item.filename, count=len(item.current_tags))
+                return tr("{name}\ntxt がないので、編集の対象にしません\nダブルクリックで大きく表示", name=item.filename)
+            return tr("{name}\nタグ {count} 個\nダブルクリックで大きく表示", name=item.filename,
+                      count=len(item.current_tags))
         if role == Qt.DecorationRole:
             return self._icon(str(item.image_path))
         if role == Qt.ForegroundRole and not is_editable(item):

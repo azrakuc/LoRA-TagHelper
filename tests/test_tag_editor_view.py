@@ -25,6 +25,7 @@ if HAS_QT:
     from core.undo_stack import UndoStack
     from ui.dataset_events import Change, DatasetChange
     from ui.thumbnails import get_thumbnail_loader
+    from ui.views.image_detail_view import ImageDetailDialog
     from ui.views.tag_editor_dialogs import SET_EMPTY_ONLY, SET_REPLACE_ALL, ReplaceTagDialog
     from ui.views.tag_editor_view import (
         POSITION_CHOICES, TARGET_ALL, TARGET_FILTERED, TARGETS, TagEditorView,
@@ -44,6 +45,18 @@ def _accept_with_new_tag(dialog):
 
 
 def _cancel(_dialog):
+    return QDialog.Rejected
+
+
+def _edit_two_images_in_preview(dialog):
+    """ImageDetailDialog.exec の代わり: 開いた画像のキャプションを変え、次の画像の確認チェックを入れる。"""
+    dialog.txt_caption.setPlainText("1girl, edited")
+    dialog._go_next()
+    dialog.chk_confirm.setChecked(True)
+    return QDialog.Accepted
+
+
+def _close_preview(dialog):
     return QDialog.Rejected
 
 
@@ -475,6 +488,36 @@ class TagEditorViewTest(TempDirTestCase):
         self.select("a")
         self.assertFalse(self.view.sort_selected_images())   # 5 個とも固定
         self.assertEqual(self.tags("a"), tags)
+
+    def test_preview_changes_are_one_undo_step(self):
+        model = self.view.image_model
+        index = model.index(model.row_of(self.item("a")))
+        with mock.patch.object(ImageDetailDialog, "exec", _edit_two_images_in_preview):
+            self.assertTrue(self.view.open_preview(index))
+        self.assertEqual(self.tags("a"), ["1girl", "edited"])
+        self.assertTrue(self.item("b").is_checked)                 # 次の画像
+        self.assertEqual(self.undo.depth, 1)
+        self.assertEqual(self.log.count, 1)
+        self.undo_and_refresh()
+        self.assertEqual(self.tags("a"), ["1girl", "solo", "smile"])
+        self.assertFalse(self.item("b").is_checked)
+
+    def test_preview_moves_within_the_filtered_images(self):
+        self.view.filter_by_tags(["smile"])
+        model = self.view.image_model
+        self.view.list_images.setCurrentIndex(model.index(model.row_of(self.item("a"))))
+        with mock.patch.object(ImageDetailDialog, "exec", _edit_two_images_in_preview):
+            self.assertTrue(self.view.open_preview())              # 今の行
+        self.assertTrue(self.item("c").is_checked)                 # 絞り込んだ中の次は c
+        self.assertFalse(self.item("b").is_checked)
+
+    def test_preview_without_changes_or_rows(self):
+        self.view.list_images.setCurrentIndex(self.view.image_model.index(0))
+        with mock.patch.object(ImageDetailDialog, "exec", _close_preview):
+            self.assertTrue(self.view.open_preview())
+        self.assertEqual(self.undo.depth, 0)
+        self.view.filter_by_tags(["red_eyes"])
+        self.assertFalse(self.view.open_preview())
 
     def test_images_without_txt_are_not_edited(self):
         self.item("c").has_txt = False
