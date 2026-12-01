@@ -179,6 +179,40 @@ class TagEditorViewTest(TempDirTestCase):
         solo = next(counts.entry_at(r) for r in range(counts.rowCount()) if counts.entry_at(r)[0] == "solo")
         self.assertEqual(solo[2], 1)                         # 全タグの件数も変わる
 
+    def counts_keys(self):
+        counts = self.view.counts_model
+        return [counts.entry_at(row)[0] for row in range(counts.rowCount())]
+
+    def test_counts_list_can_be_filtered_and_sorted(self):
+        self.assertEqual(self.counts_keys(), ["1girl", "smile", "1boy", "long hair", "solo"])
+        self.view.combo_count_order.setCurrentIndex(2)                  # 名前順
+        self.assertEqual(self.counts_keys(), ["1boy", "1girl", "long hair", "smile", "solo"])
+        self.view.combo_count_order.setCurrentIndex(1)                  # 件数の少ない順
+        self.assertEqual(self.counts_keys(), ["1boy", "long hair", "solo", "1girl", "smile"])
+        self.view.edit_count_filter.setText("S")                        # 大文字・小文字を区別しない
+        self.assertEqual(self.counts_keys(), ["solo", "smile"])
+        self.view.edit_count_filter.setText("long_")                    # 表記（下線あり）でも絞り込める
+        self.assertEqual(self.counts_keys(), ["long hair"])
+        self.view.edit_count_filter.clear()
+        self.assertEqual(len(self.counts_keys()), 5)
+
+    def test_counts_filter_works_on_common_tags_and_keeps_the_selection(self):
+        self.select("a", "b")
+        self.view.radio_common.setChecked(True)
+        self.assertEqual(self.counts_keys(), ["1girl"])
+        self.view.radio_all.setChecked(True)
+        counts = self.view.counts_model
+        self.view.list_counts.setCurrentIndex(counts.index(self.counts_keys().index("smile")))
+        self.view.edit_count_filter.setText("i")                        # smile は残る
+        selected = [index.row() for index in self.view.list_counts.selectionModel().selectedRows()]
+        self.assertEqual([self.counts_keys()[row] for row in selected], ["smile"])
+        self.view.edit_count_filter.setText("girl")
+        self.view.radio_common.setChecked(True)
+        self.assertEqual(self.counts_keys(), ["1girl"])
+        self.view.edit_count_filter.setText("solo")
+        self.assertEqual(self.counts_keys(), [])
+        self.assertFalse(self.view.btn_add_listed.isEnabled())
+
     def test_images_without_txt_are_not_edited(self):
         self.item("c").has_txt = False
         self.view.refresh_items()

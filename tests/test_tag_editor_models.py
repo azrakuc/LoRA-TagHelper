@@ -25,7 +25,8 @@ if HAS_QT:
     from core.tag_index import summarize_selection
     from ui.thumbnails import ThumbnailIconCache, get_thumbnail_loader
     from ui.views.tag_editor_models import (
-        ImageListModel, ItemRole, SelectionTagsModel, TagCountsModel, TagKeyRole,
+        COUNT_ORDER_ASC, COUNT_ORDER_DESC, COUNT_ORDER_NAME, ImageListModel, ItemRole, SelectionTagsModel,
+        TagCountsModel, TagKeyRole, arrange_entries,
     )
 
 BOX = 32
@@ -184,6 +185,31 @@ class TagCountsModelTest(unittest.TestCase):
         self.assertEqual(model.data(model.index(1), TagKeyRole), "smile")
         self.assertIsNone(model.entry_at(5))
 
+
+
+@unittest.skipUnless(HAS_QT, "PySide6 is not installed")
+class ArrangeEntriesTest(unittest.TestCase):
+    ENTRIES = [("smile", "smile", 3), ("long hair", "long_hair", 2), ("Blush", "Blush", 2), ("solo", "solo", 1)]
+
+    def keys(self, *args):
+        return [entry[0] for entry in arrange_entries(self.ENTRIES, *args)]
+
+    def test_orders(self):
+        self.assertEqual(self.keys("", COUNT_ORDER_DESC), ["smile", "long hair", "Blush", "solo"])
+        self.assertEqual(self.keys("", COUNT_ORDER_ASC), ["solo", "long hair", "Blush", "smile"])   # 同数は元の順
+        self.assertEqual(self.keys("", COUNT_ORDER_NAME), ["Blush", "long hair", "smile", "solo"])
+
+    def test_filter_by_label_or_key_ignoring_case(self):
+        self.assertEqual(self.keys("  BL ", COUNT_ORDER_DESC), ["Blush"])
+        self.assertEqual(self.keys("g_h"), ["long hair"])      # 表記
+        self.assertEqual(self.keys("g h"), ["long hair"])      # キー
+        self.assertEqual(self.keys("zzz"), [])
+        self.assertEqual(len(self.keys("   ")), 4)
+
+    def test_does_not_change_the_given_list(self):
+        entries = list(self.ENTRIES)
+        arrange_entries(entries, "s", COUNT_ORDER_NAME)
+        self.assertEqual(entries, self.ENTRIES)
 
 if __name__ == "__main__":
     unittest.main()

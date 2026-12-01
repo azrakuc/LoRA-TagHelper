@@ -257,8 +257,30 @@ class SelectionTagsModel(QAbstractItemModel):
         return None
 
 
+# 右の一覧（全タグ／共通タグ）の並べ方（コンボボックスの順）
+COUNT_ORDER_DESC, COUNT_ORDER_ASC, COUNT_ORDER_NAME = "count_desc", "count_asc", "name"
+COUNT_ORDERS = (COUNT_ORDER_DESC, COUNT_ORDER_ASC, COUNT_ORDER_NAME)
+
+
+def arrange_entries(entries: Sequence[tuple], text: str = "", order: str = COUNT_ORDER_DESC) -> List[tuple]:
+    """右の一覧の行（キー, 表記, 件数）を、文字で絞り込んで並べる。
+
+    絞り込みは、表記かキーに text を含む行（大文字・小文字を区別しない）。並べ方は件数の多い順・少ない順・
+    名前順。件数が同じ行は、渡された順のまま（安定な並べ替え）。
+    """
+    needle = text.strip().casefold()
+    if needle:
+        entries = [entry for entry in entries
+                   if needle in entry[1].casefold() or needle in entry[0].casefold()]
+    if order == COUNT_ORDER_ASC:
+        return sorted(entries, key=lambda entry: entry[2])
+    if order == COUNT_ORDER_NAME:
+        return sorted(entries, key=lambda entry: (entry[1].casefold(), entry[0]))
+    return sorted(entries, key=lambda entry: -entry[2])
+
+
 class TagCountsModel(QAbstractListModel):
-    """全タグ／共通タグの一覧（「タグ（件数）」の 1 列）。行の並びは渡された順（件数の多い順を渡す）。"""
+    """全タグ／共通タグの一覧（「タグ（件数）」の 1 列）。行の並びは渡された順（``arrange_entries`` で並べて渡す）。"""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -288,11 +310,16 @@ class TagCountsModel(QAbstractListModel):
 
 
 __all__ = [
+    "COUNT_ORDERS",
+    "COUNT_ORDER_ASC",
+    "COUNT_ORDER_DESC",
+    "COUNT_ORDER_NAME",
     "DISABLED_TEXT_COLOR",
     "ImageListModel",
     "ItemRole",
     "SelectionTagsModel",
     "TagCountsModel",
     "TagKeyRole",
+    "arrange_entries",
     "is_editable",
 ]

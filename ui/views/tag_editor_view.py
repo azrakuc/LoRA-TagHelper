@@ -10,7 +10,7 @@ from typing import Callable, Dict, List, Optional, Sequence
 
 from PySide6.QtCore import QItemSelection, QItemSelectionModel, QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
-    QAbstractItemView, QButtonGroup, QComboBox, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QListView,
+    QAbstractItemView, QButtonGroup, QComboBox, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListView,
     QPushButton, QRadioButton, QSpinBox, QSplitter, QTreeView, QVBoxLayout, QWidget,
 )
 
@@ -29,7 +29,7 @@ from ui.dataset_events import Change
 from ui.style import LABEL_MUTED, set_label_role
 from ui.thumbnails import ThumbnailIconCache
 from ui.views.tag_editor_models import (
-    ImageListModel, SelectionTagsModel, TagCountsModel, TagKeyRole, is_editable,
+    COUNT_ORDERS, ImageListModel, SelectionTagsModel, TagCountsModel, TagKeyRole, arrange_entries, is_editable,
 )
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 
@@ -61,6 +61,7 @@ class TagEditorView(QWidget):
         self._all_entries: Optional[list] = None   # 右の「全タグ」の行（全タグの件数が変わるまで使い回す）
         self._all_spellings: Dict[str, str] = {}
         self._showing_all_entries = False           # 右の一覧に、今「全タグ」を出しているか
+        self._shown_arrangement: tuple = ()          # 右の一覧の今の（絞り込みの文字, 並べ方）
         self._summary: List[SelectionTag] = []
         self._spelling_of_key: Dict[str, str] = {}   # 右の一覧のキー → 追加するときの表記
         self._selected: Optional[List[ImageItem]] = None   # 選んでいる画像（選択が変わったら None）
@@ -200,6 +201,17 @@ class TagEditorView(QWidget):
         choice.addStretch()
         self._count_mode.buttonToggled.connect(self._on_count_mode_toggled)
         layout.addLayout(choice)
+        arrange = QHBoxLayout()
+        self.edit_count_filter = QLineEdit()
+        self.edit_count_filter.setPlaceholderText(tr("絞り込む（文字を含むタグ）"))
+        self.edit_count_filter.setClearButtonEnabled(True)
+        self.edit_count_filter.textChanged.connect(self._refresh_counts)
+        arrange.addWidget(self.edit_count_filter, stretch=1)
+        self.combo_count_order = QComboBox()
+        self.combo_count_order.addItems([tr("件数の多い順"), tr("件数の少ない順"), tr("名前順")])
+        self.combo_count_order.currentIndexChanged.connect(self._refresh_counts)
+        arrange.addWidget(self.combo_count_order)
+        layout.addLayout(arrange)
         self.list_counts = QListView()
         self.list_counts.setModel(self.counts_model)
         self.list_counts.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -314,14 +326,15 @@ class TagEditorView(QWidget):
         if checked:
             self._refresh_counts()
 
-    def _refresh_counts(self) -> None:
+    def _refresh_counts(self, *_args) -> None:
+        arrangement = (self.edit_count_filter.text(), COUNT_ORDERS[self.combo_count_order.currentIndex()])
         if self.radio_all.isChecked():
-            # 全タグの件数が変わっていなければ（選択を変えただけ）、一覧を作り直さない
+            # 全タグの件数も並べ方も変わっていなければ（選択を変えただけ）、一覧を作り直さない
             if self._index.sync(self.dataset.items) or self._all_entries is None:
                 counts = self._index.tag_counts()
                 self._all_entries = [(entry.key, entry.label, entry.count) for entry in counts]
                 self._all_spellings = {entry.key: entry.variants[0] for entry in counts}
-            elif self._showing_all_entries:
+            elif self._showing_all_entries and self._shown_arrangement == arrangement:
                 self._update_buttons()
                 return
             entries = self._all_entries
@@ -332,8 +345,9 @@ class TagEditorView(QWidget):
             entries = [(usage.key, usage.label, usage.count) for usage in common]
             self._spelling_of_key = {usage.key: usage.variants[0] for usage in common}
         kept = _selected_keys(self.list_counts)
-        self.counts_model.set_entries(entries)
+        self.counts_model.set_entries(arrange_entries(entries, *arrangement))
         self._showing_all_entries = self.radio_all.isChecked()
+        self._shown_arrangement = arrangement
         _select_keys(self.list_counts, kept)
         self._update_buttons()
 
