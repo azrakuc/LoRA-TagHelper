@@ -13,7 +13,7 @@ from PySide6.QtCore import QItemSelection, QItemSelectionModel, QSize, Qt, QTime
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QComboBox, QDialog, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListView,
-    QPushButton, QRadioButton, QSpinBox, QSplitter, QTreeView, QVBoxLayout, QWidget,
+    QMessageBox, QPushButton, QRadioButton, QSpinBox, QSplitter, QTreeView, QVBoxLayout, QWidget,
 )
 
 from core.config_manager import ConfigManager
@@ -28,7 +28,7 @@ from core.tag_index import (
     FILTER_ALL, FILTER_ANY, SelectionTag, TagIndex, TagKeyCache, filter_items, summarize_selection,
 )
 from core.tag_parser import parse_tags
-from core.tag_sorter import TagSorter
+from core.tag_sorter import TagSorter, sort_options
 from core.undo_stack import UndoStack
 from ui.dataset_events import Change
 from ui.style import LABEL_MUTED, set_label_role
@@ -216,7 +216,11 @@ class TagEditorView(QWidget):
         self.btn_down = QPushButton(tr("↓"))
         self.btn_down.setToolTip(tr("1 枚を選んでいるとき、選んだタグを 1 つ後ろへ"))
         self.btn_down.clicked.connect(self.move_selected_tag_down)
-        for button in (self.btn_remove, self.btn_rename, self.btn_up, self.btn_down):
+        self.btn_sort = QPushButton(tr("⇅ 並べ替え"))
+        self.btn_sort.setToolTip(tr(
+            "選んだ画像のタグを、タブ3「タグソート・保存」と同じ設定（先頭固定の数・カテゴリの順・辞書）で並べ替えます"))
+        self.btn_sort.clicked.connect(self.sort_selected_images)
+        for button in (self.btn_remove, self.btn_rename, self.btn_up, self.btn_down, self.btn_sort):
             edit_row.addWidget(button)
         edit_row.addStretch()
         self.btn_replace_all = QPushButton(tr("⇄ 全画像で置き換え"))
@@ -480,6 +484,7 @@ class TagEditorView(QWidget):
         self.spin_position.setEnabled(self.combo_position.currentIndex() == POSITION_CHOICES.index("index"))
         self.btn_remove.setEnabled(bool(items) and bool(tag_rows))
         self.btn_rename.setEnabled(bool(items) and single_tag and len(parse_tags(self.edit_tag.text())) == 1)
+        self.btn_sort.setEnabled(bool(items))
         self.btn_copy.setEnabled(len(items) == 1)
         self.btn_paste.setEnabled(bool(items))
         self.btn_paste_add.setEnabled(bool(items))
@@ -603,6 +608,25 @@ class TagEditorView(QWidget):
         finally:
             dialog.deleteLater()
         return self.replace_in_all_images(old, new)
+
+    def sort_selected_images(self, *_args) -> bool:
+        """選んだ画像のタグを、タブ3と同じ設定で並べ替える（1 回の Undo で戻せる。T5: 対象は選んだ画像）。
+
+        先頭固定の数は設定に保存された値（タブ3の入力欄の初期値）、カテゴリの順はタブ3で保存した順を使う。
+        """
+        items = self.selected_items()
+        if not items:
+            return False
+        try:
+            options = sort_options(self.config_mgr)
+        except Exception as error:
+            QMessageBox.critical(self, tr("辞書読み込みエラー"), tr("タグ辞書を読み込めませんでした:\n{error}", error=error))
+            return False
+
+        def sort():
+            for item in items:
+                set_tags(item, TagSorter.sort_caption_tags(item.current_tags, **options))
+        return self._edit(items, sort)
 
     # ---------------------------------------------------------------- コピー・貼り付け（決定 f-1〜f-4）
     def copy_tags(self, *_args) -> bool:

@@ -322,3 +322,33 @@ class TagSorter:
                 modified_count += 1
 
         return modified_count
+
+
+def sort_options(config_mgr=None, fixed_count: Optional[int] = None,
+                 group_order: Optional[List[str]] = None) -> Dict[str, object]:
+    """``TagSorter.sort_caption_tags`` / ``sort_dataset`` に渡す並べ替えの設定を、設定（ConfigManager）から組み立てる。
+
+    タブ3（タグソート・保存）とタグエディタ（v0.15）で共有する。fixed_count・group_order を渡さなければ、
+    設定に保存された値（先頭固定の数・カテゴリの順）を使う。config_mgr が None なら、辞書を使わない並べ方。
+    辞書の読み込みに失敗すると例外が出る（呼び出し側で知らせる）。
+    config_manager が tag_sorter を読み込むので、ここでは ConfigManager を import しない。
+    """
+    if config_mgr is None:
+        return {
+            "fixed_count": 1 if fixed_count is None else fixed_count,
+            "group_order": group_order,
+            "custom_dict": None,
+            "legacy_group_map": None,
+            "fixed_positions": None,
+            "tag_dict_index": None,
+            "strict_mode": False,
+        }
+    return {
+        "fixed_count": config_mgr.fixed_tag_count if fixed_count is None else fixed_count,
+        "group_order": config_mgr.get_tag_dictionary_group_order() if group_order is None else group_order,
+        "custom_dict": config_mgr.get_tag_dictionary_custom_dict(),
+        "legacy_group_map": config_mgr.get_tag_dictionary_legacy_group_map(),
+        "fixed_positions": config_mgr.get_fixed_tag_positions(),
+        "tag_dict_index": config_mgr.get_tag_dictionary_index(),
+        "strict_mode": config_mgr.sort_strict_mode,
+    }

@@ -5,7 +5,8 @@ import unittest
 from tests.helpers import TempDirTestCase
 from core.dataset import DatasetModel
 from core.tag_dictionary import normalize_tag as dictionary_normalize_tag
-from core.tag_sorter import TagSorter, normalize_tag, parse_fixed_tag_positions
+from core.config_manager import ConfigManager
+from core.tag_sorter import TagSorter, normalize_tag, parse_fixed_tag_positions, sort_options
 
 
 class SorterNormalizeTagTest(unittest.TestCase):
@@ -297,6 +298,31 @@ class SortDatasetTest(TempDirTestCase):
         self.assertEqual(modified, 1)
         self.assertEqual(item.current_tags, ["blonde hair", "smile"])
 
+
+
+class SortOptionsTest(TempDirTestCase):
+    def test_without_config(self):
+        options = sort_options()
+        self.assertEqual(options["fixed_count"], 1)
+        self.assertIsNone(options["custom_dict"])
+        self.assertFalse(options["strict_mode"])
+        self.assertEqual(sort_options(None, 3, ["general"])["group_order"], ["general"])
+
+    def test_saved_settings_are_used_unless_given(self):
+        config = ConfigManager(self.tmp / "config.json")
+        config.fixed_tag_count = 2
+        options = sort_options(config)
+        self.assertEqual(options["fixed_count"], 2)
+        self.assertEqual(options["group_order"], config.get_tag_dictionary_group_order())
+        self.assertEqual(options["fixed_positions"], config.get_fixed_tag_positions())
+        self.assertEqual(options["strict_mode"], config.sort_strict_mode)
+        given = sort_options(config, 0, ["other"])
+        self.assertEqual((given["fixed_count"], given["group_order"]), (0, ["other"]))
+
+    def test_options_can_be_passed_to_the_sorter(self):
+        config = ConfigManager(self.tmp / "config.json")
+        tags = ["smile", "1girl", "long_hair"]
+        self.assertEqual(sorted(TagSorter.sort_caption_tags(tags, **sort_options(config))), sorted(tags))
 
 if __name__ == "__main__":
     unittest.main()

@@ -16,7 +16,7 @@ from ui.dataset_events import Change
 from core.config_manager import ConfigManager
 from core.default_tag_dict import DEFAULT_GROUP_ORDER
 from core.tag_dictionary import build_category_labels, build_group_order, normalize_tag
-from core.tag_sorter import TagSorter
+from core.tag_sorter import TagSorter, sort_options
 from ui.widgets.category_order_list import category_order, fill_category_order, move_category
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
 from ui.style import LABEL_HINT, LABEL_SUBTITLE, set_label_role
@@ -520,19 +520,7 @@ class PreviewView(QWidget):
         fixed_count = self.spin_fixed.value()
         try:
             group_order = self.get_category_order() if self.config_mgr else None
-            custom_dict = self.config_mgr.get_tag_dictionary_custom_dict() if self.config_mgr else None
-            legacy_group_map = (
-                self.config_mgr.get_tag_dictionary_legacy_group_map() if self.config_mgr else None
-            )
-            fixed_positions = (
-                self.config_mgr.get_fixed_tag_positions() if self.config_mgr else None
-            )
-            tag_dict_index = (
-                self.config_mgr.get_tag_dictionary_index() if self.config_mgr else None
-            )
-            strict_mode = (
-                self.config_mgr.sort_strict_mode if self.config_mgr else False
-            )
+            options = sort_options(self.config_mgr, fixed_count, group_order)
         except Exception as error:
             QMessageBox.critical(self, tr("辞書読み込みエラー"), tr("タグ辞書を読み込めませんでした:\n{error}", error=error))
             return
@@ -548,16 +536,7 @@ class PreviewView(QWidget):
 
         with self.undo_stack.record(self.dataset):
             modified_count = TagSorter.sort_dataset(
-                self.dataset,
-                fixed_count=fixed_count,
-                group_order=group_order,
-                custom_dict=custom_dict,
-                legacy_group_map=legacy_group_map,
-                fixed_positions=fixed_positions,
-                source_tags_by_path=source_tags_by_path,
-                tag_dict_index=tag_dict_index,
-                strict_mode=strict_mode,
-            )
+                self.dataset, source_tags_by_path=source_tags_by_path, **options)
         for item in self.dataset.items:
             self._last_sorted_tags[str(item.image_path)] = list(item.current_tags)
 

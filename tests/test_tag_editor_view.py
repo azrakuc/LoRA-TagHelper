@@ -21,6 +21,7 @@ if HAS_QT:
 
     from core.config_manager import ConfigManager
     from core.dataset import DatasetModel
+    from core.tag_sorter import TagSorter, sort_options
     from core.undo_stack import UndoStack
     from ui.dataset_events import Change, DatasetChange
     from ui.thumbnails import get_thumbnail_loader
@@ -450,6 +451,30 @@ class TagEditorViewTest(TempDirTestCase):
         self.assertEqual(self.tags("a"), ["1girl", "solo", "smile"])
         self.select("a", "b")
         self.assertFalse(self.view.btn_set_to_all.isEnabled())
+
+    def test_sort_the_selected_images_like_tab_3(self):
+        unsorted = ["smile", "long_hair", "1girl", "solo", "blue_eyes"]
+        self.item("a").current_tags = list(unsorted)
+        self.item("b").current_tags = list(unsorted)
+        expected = TagSorter.sort_caption_tags(unsorted, **sort_options(self.view.config_mgr))
+        self.assertNotEqual(expected, unsorted)          # 並びが変わる例であること
+        self.select("a")
+        self.assertTrue(self.view.btn_sort.isEnabled())
+        self.assertTrue(self.view.sort_selected_images())
+        self.assertEqual(self.tags("a"), expected)
+        self.assertEqual(self.tags("b"), unsorted)       # 選んでいない画像は変えない（T5）
+        self.assertFalse(self.view.sort_selected_images())   # 並んでいれば変わらない
+        self.assertEqual(self.undo.depth, 1)
+        self.undo_and_refresh()
+        self.assertEqual(self.tags("a"), unsorted)
+
+    def test_sort_uses_the_saved_fixed_count(self):
+        self.view.config_mgr.fixed_tag_count = 5
+        tags = ["smile", "long_hair", "1girl", "solo", "blue_eyes"]
+        self.item("a").current_tags = list(tags)
+        self.select("a")
+        self.assertFalse(self.view.sort_selected_images())   # 5 個とも固定
+        self.assertEqual(self.tags("a"), tags)
 
     def test_images_without_txt_are_not_edited(self):
         self.item("c").has_txt = False

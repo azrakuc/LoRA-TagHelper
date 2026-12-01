@@ -768,6 +768,8 @@
     "1 枚を選んでいるとき、選んだタグを 1 つ前へ": "With one image selected, moves the chosen tag one place earlier",
     "↓": "↓",
     "1 枚を選んでいるとき、選んだタグを 1 つ後ろへ": "With one image selected, moves the chosen tag one place later",
+    "⇅ 並べ替え": "⇅ Sort",
+    "選んだ画像のタグを、タブ3「タグソート・保存」と同じ設定（先頭固定の数・カテゴリの順・辞書）で並べ替えます": "Sort the tags of the selected images with the same settings as tab 3 \"Sort & save\" (fixed tags at the start, category order, dictionary)",
     "⇄ 全画像で置き換え": "⇄ Replace in all images",
     "タグ 1 つを、データセットの全画像で別のタグに置き換えます": "Replace one tag with another in every image of the dataset",
     "📋 コピー": "📋 Copy",
