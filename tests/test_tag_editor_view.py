@@ -23,7 +23,9 @@ if HAS_QT:
     from core.undo_stack import UndoStack
     from ui.dataset_events import Change, DatasetChange
     from ui.thumbnails import get_thumbnail_loader
-    from ui.views.tag_editor_view import POSITION_CHOICES, TagEditorView
+    from ui.views.tag_editor_view import (
+        POSITION_CHOICES, TARGET_ALL, TARGET_FILTERED, TARGETS, TagEditorView,
+    )
 
 CAPTIONS = {
     "a": "1girl, solo, smile",
@@ -212,6 +214,94 @@ class TagEditorViewTest(TempDirTestCase):
         self.view.edit_count_filter.setText("solo")
         self.assertEqual(self.counts_keys(), [])
         self.assertFalse(self.view.btn_add_listed.isEnabled())
+
+    def shown(self):
+        return [item.image_path.stem for item in self.view.image_model.items()]
+
+    def selected_names(self):
+        return [item.image_path.stem for item in self.view.selected_items()]
+
+    def select_listed(self, key):
+        counts = self.view.counts_model
+        self.view.list_counts.setCurrentIndex(counts.index(self.counts_keys().index(key)))
+
+    def test_filter_images_by_tags_and_or(self):
+        self.view.edit_image_filter.setText("1girl, smile")
+        self.assertEqual(self.shown(), ["a", "b", "c"])          # 打ち終わるまでは絞り込まない
+        self.view.apply_image_filter()
+        self.assertEqual(self.shown(), ["a"])
+        self.assertTrue(self.view.is_filtered())
+        self.assertIn("1", self.view.lbl_status.text())
+        self.view.combo_filter_mode.setCurrentIndex(1)            # OR
+        self.assertEqual(self.shown(), ["a", "b", "c"])
+        self.view.edit_image_filter.setText("long hair, 1boy")    # 表記ゆれも同じタグ
+        self.view.apply_image_filter()
+        self.assertEqual(self.shown(), ["b", "c"])
+        self.view.edit_image_filter.setText("red_eyes")
+        self.view.apply_image_filter()
+        self.assertEqual(self.shown(), [])
+        self.view.clear_image_filter()
+        self.assertEqual(self.shown(), ["a", "b", "c"])
+        self.assertFalse(self.view.is_filtered())
+        self.assertFalse(self.view.btn_clear_filter.isEnabled())
+
+    def test_filter_keeps_the_selection_of_remaining_images(self):
+        self.select("a", "b", "c")
+        self.view.filter_by_tags(["1girl"])
+        self.assertEqual(self.shown(), ["a", "b"])
+        self.assertEqual(self.selected_names(), ["a", "b"])
+        self.assertEqual(self.undo.depth, 0)                      # 絞り込みは Undo に積まない
+
+    def test_filter_by_the_selected_tag(self):
+        self.select("a", "c")
+        self.select_tag("smile")
+        self.assertTrue(self.view.filter_by_selected_tags())
+        self.assertEqual(self.view.edit_image_filter.text(), "smile")
+        self.assertEqual(self.shown(), ["a", "c"])
+        self.view.tree_tags.selectionModel().clearSelection()
+        self.select_listed("long hair")                            # 中央で選んでいなければ右の一覧
+        self.assertTrue(self.view.filter_by_selected_tags())
+        self.assertEqual(self.shown(), ["b"])
+
+    def test_edited_images_stay_in_the_filtered_list(self):
+        self.view.filter_by_tags(["smile"])
+        self.select_listed("smile")
+        self.assertTrue(self.view.remove_listed_tags(TARGET_FILTERED))
+        self.assertEqual(self.tags("a"), ["1girl", "solo"])
+        self.assertEqual(self.tags("c"), ["1boy"])
+        self.assertEqual(self.shown(), ["a", "c"])                # 条件に合わなくなっても消えない
+        self.view.refresh_items()                                  # 読み込み直すと、絞り込み直す
+        self.assertEqual(self.shown(), [])
+
+    def test_add_and_remove_to_filtered_or_all_images_with_one_undo(self):
+        self.view.filter_by_tags(["1girl"])
+        self.select_listed("1boy")
+        self.view.combo_listed_target.setCurrentIndex(TARGETS.index(TARGET_FILTERED))
+        self.assertTrue(self.view.btn_add_listed.isEnabled())     # 画像を選んでいなくても
+        self.view.btn_add_listed.click()
+        self.assertEqual(self.tags("a")[-1], "1boy")
+        self.assertEqual(self.tags("b")[-1], "1boy")
+        self.assertEqual(self.tags("c"), ["1boy", "smile"])
+        self.assertEqual(self.undo.depth, 1)
+        self.select_listed("smile")
+        self.view.combo_listed_target.setCurrentIndex(TARGETS.index(TARGET_ALL))
+        self.view.btn_remove_listed.click()
+        self.assertEqual(self.tags("c"), ["1boy"])                # 絞り込んでいない画像からも
+        self.assertEqual(self.tags("a"), ["1girl", "solo", "1boy"])
+        self.assertEqual(self.undo.depth, 2)
+        self.assertEqual(len(self.undo._undo_steps[-1]), 2)       # 変わった画像だけを記録
+        self.undo_and_refresh()
+        self.assertEqual(self.tags("c"), ["1boy", "smile"])
+        self.undo_and_refresh()
+        self.assertEqual(self.tags("b"), ["1girl", "long_hair"])
+        self.assertEqual(self.log.count, 2)
+
+    def test_targets_skip_images_without_txt(self):
+        self.item("c").has_txt = False
+        self.view.refresh_items()
+        self.assertEqual(self.view.add_tags_to(TARGET_ALL, ["blush"]), True)
+        self.assertEqual(self.tags("c"), ["1boy", "smile"])
+        self.assertEqual(self.tags("b")[-1], "blush")
 
     def test_images_without_txt_are_not_edited(self):
         self.item("c").has_txt = False

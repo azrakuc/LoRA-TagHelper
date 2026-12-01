@@ -142,6 +142,27 @@ class TagIndex:
         return result
 
 
+# 複数のタグで画像を絞り込むときの条件
+FILTER_ALL = "all"   # すべてのタグを持つ画像（AND）
+FILTER_ANY = "any"   # どれかのタグを持つ画像（OR）
+
+
+def filter_items(items: Sequence[ImageItem], tags: Sequence[str], mode: str = FILTER_ALL,
+                 cache: Optional[TagKeyCache] = None) -> List[ImageItem]:
+    """tags のタグを持つ画像だけを、items の順で返す（tags が空なら items のまま）。
+
+    比べ方はタグの一覧と同じ（キーで比べるので、表記ゆれも同じタグ）。mode は FILTER_ALL か FILTER_ANY。
+    """
+    cache = cache or TagKeyCache()
+    wanted = frozenset(key for key in map(cache.key_of.__getitem__, tags) if key)
+    if not wanted:
+        return list(items)
+    keys_of = cache.keys
+    if mode == FILTER_ANY:
+        return [item for item in items if not wanted.isdisjoint(keys_of(item.current_tags).keys)]
+    return [item for item in items if wanted <= keys_of(item.current_tags).keys]
+
+
 def _subtract(counter: Counter, removed: Counter) -> None:
     """counter から removed の数を引き、0 になったものは消す。"""
     for entry, count in removed.items():
@@ -216,4 +237,7 @@ def summarize_selection(items: Sequence[ImageItem], cache: Optional[TagKeyCache]
             for k in order]
 
 
-__all__ = ["SelectionTag", "TAG_KEY_CACHE_LIMIT", "TagCount", "TagIndex", "TagKeyCache", "summarize_selection"]
+__all__ = [
+    "FILTER_ALL", "FILTER_ANY", "SelectionTag", "TAG_KEY_CACHE_LIMIT", "TagCount", "TagIndex", "TagKeyCache",
+    "filter_items", "summarize_selection",
+]

@@ -7,7 +7,7 @@ from core.tag_edit_service import (
     MATCH_EXACT, add_tags, add_tags_at, move_tag, remove_tags, replace_tag, tag_usage,
 )
 from core.dataset import DatasetModel
-from core.tag_index import TagIndex, TagKeyCache, summarize_selection
+from core.tag_index import FILTER_ALL, FILTER_ANY, TagIndex, TagKeyCache, filter_items, summarize_selection
 from core.undo_stack import UndoStack
 from tests.test_tag_edit_service import make_item, make_named_item
 
@@ -137,6 +137,35 @@ class SummarizeSelectionTest(unittest.TestCase):
         self.assertEqual(third.ordered, ("c",))
         self.assertEqual(len(cache._entries), 1)
 
+
+
+class FilterItemsTest(unittest.TestCase):
+    def setUp(self):
+        self.a = make_item(["1girl", "long_hair", "smile"])
+        self.b = make_item(["1girl", "short hair"])
+        self.c = make_item(["1boy", "Smile"])
+        self.items = [self.a, self.b, self.c]
+
+    def test_and_or(self):
+        self.assertEqual(filter_items(self.items, ["1girl", "smile"], FILTER_ALL), [self.a])
+        self.assertEqual(filter_items(self.items, ["1girl", "smile"], FILTER_ANY), [self.a, self.b, self.c])
+        self.assertEqual(filter_items(self.items, ["1boy", "short_hair"], FILTER_ANY), [self.b, self.c])
+
+    def test_spelling_variants_are_the_same_tag(self):
+        self.assertEqual(filter_items(self.items, ["long hair"]), [self.a])
+        self.assertEqual(filter_items(self.items, [" SMILE "]), [self.a, self.c])
+
+    def test_no_match_and_no_tags(self):
+        self.assertEqual(filter_items(self.items, ["red_eyes"]), [])
+        self.assertEqual(filter_items(self.items, ["red_eyes", "smile"], FILTER_ALL), [])
+        self.assertEqual(filter_items(self.items, []), self.items)
+        self.assertEqual(filter_items(self.items, ["", "  "]), self.items)
+        self.assertIsNot(filter_items(self.items, []), self.items)
+
+    def test_shares_the_cache(self):
+        cache = TagKeyCache()
+        filter_items(self.items, ["smile"], FILTER_ALL, cache)
+        self.assertEqual(len(cache._entries), 3)
 
 if __name__ == "__main__":
     unittest.main()

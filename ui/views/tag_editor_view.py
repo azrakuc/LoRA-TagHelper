@@ -1,6 +1,7 @@
 """タブ4「タグ編集」（v0.15 段階 3）: 選んだ画像のタグを、まとめて追加・削除・書き換え・並べ替えする。
 
-左: 画像の一覧（複数選択）、中央: 選んだ画像のタグ、右: 全タグ／共通タグの一覧。
+左: 画像の一覧（複数選択。タグで絞り込める）、中央: 選んだ画像のタグ、右: 全タグ／共通タグの一覧
+（絞り込み・並べ替えができ、選んだタグを選んだ画像・絞り込んだ画像・全画像に追加・削除できる。段階 5）。
 変更は ``undo_stack.record`` で囲み（選んだ画像だけを記録する）、1 回の Undo で戻せる（Redo でやり直せる）。保存は今のタブ3・4と同じ（``save_requested``）。
 txt のない画像は、タグコピペと同じく編集の対象にしない（一覧には灰色で出し、選べない）。
 """
@@ -21,7 +22,9 @@ from core.tag_dictionary import build_category_labels
 from core.tag_edit_service import (
     POSITION_END, POSITION_START, _KeyMemo, add_tags_at, move_tag, remove_tag_from_item, remove_tags, replace_tag,
 )
-from core.tag_index import SelectionTag, TagIndex, TagKeyCache, summarize_selection
+from core.tag_index import (
+    FILTER_ALL, FILTER_ANY, SelectionTag, TagIndex, TagKeyCache, filter_items, summarize_selection,
+)
 from core.tag_parser import parse_tags
 from core.tag_sorter import TagSorter
 from core.undo_stack import UndoStack
@@ -41,6 +44,14 @@ CATEGORY_COLUMN_WIDTH = 200   # 「衣装・装飾・アクセサリー」が切
 
 # 追加する位置の選択肢（コンボボックスの順）
 POSITION_CHOICES = (POSITION_START, POSITION_END, "index")
+
+# 画像の絞り込みの条件（コンボボックスの順）
+FILTER_MODES = (FILTER_ALL, FILTER_ANY)
+FILTER_DELAY_MS = 250
+
+# 右の一覧のタグを追加・削除する対象（コンボボックスの順）
+TARGET_SELECTED, TARGET_FILTERED, TARGET_ALL = "selected", "filtered", "all"
+TARGETS = (TARGET_SELECTED, TARGET_FILTERED, TARGET_ALL)
 
 
 class TagEditorView(QWidget):
@@ -75,6 +86,12 @@ class TagEditorView(QWidget):
         self._selection_timer.setSingleShot(True)
         self._selection_timer.setInterval(0)
         self._selection_timer.timeout.connect(self._refresh_selection)
+        # 絞り込みの入力は、打ち終わるのを少し待ってから 1 回で絞り込む（1 文字ごとに一覧を作り直さない）
+        self._filter_timer = QTimer(self)
+        self._filter_timer.setSingleShot(True)
+        self._filter_timer.setInterval(FILTER_DELAY_MS)
+        self._filter_timer.timeout.connect(self.apply_image_filter)
+        self._filter: tuple = ((), FILTER_ALL)   # 今の絞り込み（タグ, 条件）
         self._reload_categories()
         self._init_ui()
         self.refresh_items()
@@ -109,6 +126,21 @@ class TagEditorView(QWidget):
     def _build_image_panel(self) -> QWidget:
         box = QGroupBox(tr("画像"))
         layout = QVBoxLayout(box)
+        filter_row = QHBoxLayout()
+        self.edit_image_filter = TagAutocompleteLineEdit()
+        self.edit_image_filter.setPlaceholderText(tr("タグで絞り込む（カンマ区切りで複数）"))
+        self.edit_image_filter.textChanged.connect(self._on_filter_text_changed)
+        self.edit_image_filter.returnPressed.connect(self.apply_image_filter)
+        filter_row.addWidget(self.edit_image_filter, stretch=1)
+        self.combo_filter_mode = QComboBox()
+        self.combo_filter_mode.addItems([tr("すべて含む (AND)"), tr("どれかを含む (OR)")])
+        self.combo_filter_mode.setToolTip(tr("複数のタグで絞り込むときの条件"))
+        self.combo_filter_mode.currentIndexChanged.connect(self.apply_image_filter)
+        filter_row.addWidget(self.combo_filter_mode)
+        self.btn_clear_filter = QPushButton(tr("絞り込みを解除"))
+        self.btn_clear_filter.clicked.connect(self.clear_image_filter)
+        filter_row.addWidget(self.btn_clear_filter)
+        layout.addLayout(filter_row)
         self.list_images = QListView()
         self.list_images.setModel(self.image_model)
         self.list_images.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -219,10 +251,16 @@ class TagEditorView(QWidget):
         self.list_counts.selectionModel().selectionChanged.connect(self._update_buttons)
         layout.addWidget(self.list_counts, stretch=1)
         buttons = QHBoxLayout()
-        self.btn_add_listed = QPushButton(tr("選んだ画像に追加"))
-        self.btn_add_listed.clicked.connect(self.add_listed_tags)
-        self.btn_remove_listed = QPushButton(tr("選んだ画像から削除"))
-        self.btn_remove_listed.clicked.connect(self.remove_listed_tags)
+        buttons.addWidget(QLabel(tr("対象:")))
+        self.combo_listed_target = QComboBox()
+        self.combo_listed_target.addItems([tr("選んだ画像"), tr("絞り込んだ画像"), tr("全画像")])
+        self.combo_listed_target.setToolTip(tr("右の一覧で選んだタグを、どの画像に追加・削除するか"))
+        self.combo_listed_target.currentIndexChanged.connect(self._update_buttons)
+        buttons.addWidget(self.combo_listed_target)
+        self.btn_add_listed = QPushButton(tr("＋ 追加"))
+        self.btn_add_listed.clicked.connect(self._add_listed_tags_to_chosen_target)
+        self.btn_remove_listed = QPushButton(tr("－ 削除"))
+        self.btn_remove_listed.clicked.connect(self._remove_listed_tags_from_chosen_target)
         buttons.addWidget(self.btn_add_listed)
         buttons.addWidget(self.btn_remove_listed)
         layout.addLayout(buttons)
@@ -230,13 +268,61 @@ class TagEditorView(QWidget):
 
     def set_suggester(self, suggester) -> None:
         self.edit_tag.set_suggester(suggester)
+        self.edit_image_filter.set_suggester(suggester)
 
     # ================================================================ データセットの変更
     def refresh_items(self) -> None:
-        """データセットを読み込み直した: 一覧を作り直し、選択を解除する。"""
-        self.image_model.set_items(self.dataset.items)
+        """データセットを読み込み直した: 一覧を（今の絞り込みで）作り直し、選択を解除する。"""
+        self._filter_timer.stop()
+        self.image_model.set_items(self._filtered_items(*self._filter))
         self._selected = None
         self._refresh_selection()
+
+    # ================================================================ 画像の絞り込み
+    def _filtered_items(self, tags: Sequence[str], mode: str) -> List[ImageItem]:
+        return filter_items(self.dataset.items, tags, mode, self._key_cache) if tags else list(self.dataset.items)
+
+    def is_filtered(self) -> bool:
+        return bool(self._filter[0])
+
+    def apply_image_filter(self, *_args) -> None:
+        """入力欄のタグと条件で、画像の一覧を絞り込む。絞り込んだ中に残る画像は、選んだままにする。
+
+        一覧は、絞り込みを変えたとき（と読み込み直したとき）だけ作り直す。編集でタグが条件に合わなくなった
+        画像も、一覧に残す（作業中に行が消えないように）。
+        """
+        self._filter_timer.stop()
+        new_filter = (tuple(parse_tags(self.edit_image_filter.text())),
+                      FILTER_MODES[self.combo_filter_mode.currentIndex()])
+        if new_filter == self._filter:
+            return
+        kept = self.selected_items()
+        self._filter = new_filter
+        self.image_model.set_items(self._filtered_items(*new_filter))
+        self.select_items(kept)
+
+    def _on_filter_text_changed(self, _text: str) -> None:
+        self._filter_timer.start()
+        self.btn_clear_filter.setEnabled(True)
+
+    def clear_image_filter(self) -> None:
+        self.edit_image_filter.clear()
+        self.apply_image_filter()
+
+    def filter_by_tags(self, tags: Sequence[str]) -> None:
+        """tags で画像を絞り込む（入力欄に入れて、すぐに絞り込む）。"""
+        self.edit_image_filter.setText(", ".join(tags))
+        self.apply_image_filter()
+
+    def filter_by_selected_tags(self) -> bool:
+        """中央の一覧で選んだタグ（なければ右の一覧で選んだタグ）で、画像を絞り込む。"""
+        rows = self.tree_tags.selectionModel().selectedRows()
+        usages = (self.tags_model.usage_at(index) for index in rows if not index.internalId())
+        tags = [usage.variants[0] for usage in usages if usage is not None] or self._listed_spellings()
+        if not tags:
+            return False
+        self.filter_by_tags(tags)
+        return True
 
     def apply_dataset_change(self, change) -> None:
         """データセットの変更を表示に反映する（ui.dataset_events から、入れ物の TagManagerView 経由で呼ばれる）。"""
@@ -364,13 +450,21 @@ class TagEditorView(QWidget):
         self.btn_up.setEnabled(can_move)
         self.btn_down.setEnabled(can_move)
         listed = bool(self.list_counts.selectionModel().selectedRows())
-        self.btn_add_listed.setEnabled(bool(items) and listed)
-        self.btn_remove_listed.setEnabled(bool(items) and listed)
+        target = TARGETS[self.combo_listed_target.currentIndex()]
+        has_target = bool(items) if target == TARGET_SELECTED else self.image_model.rowCount() > 0
+        self.btn_add_listed.setEnabled(has_target and listed)
+        self.btn_remove_listed.setEnabled(has_target and listed)
+        self.btn_clear_filter.setEnabled(self.is_filtered() or bool(self.edit_image_filter.text()))
         self.btn_undo.setEnabled(self.undo_stack.can_undo)
         self.btn_redo.setEnabled(self.undo_stack.can_redo)
-        self.lbl_status.setText(tr("選択: {selected} 枚 / 全 {total} 枚　未保存の変更: {modified} 枚",
-                                   selected=len(items), total=self.dataset.total_images,
-                                   modified=self.dataset.total_modified))
+        if self.is_filtered():
+            status = tr("選択: {selected} 枚 / 絞り込み: {shown} 枚 / 全 {total} 枚　未保存の変更: {modified} 枚",
+                        selected=len(items), shown=self.image_model.rowCount(), total=self.dataset.total_images,
+                        modified=self.dataset.total_modified)
+        else:
+            status = tr("選択: {selected} 枚 / 全 {total} 枚　未保存の変更: {modified} 枚",
+                        selected=len(items), total=self.dataset.total_images, modified=self.dataset.total_modified)
+        self.lbl_status.setText(status)
 
     # ================================================================ 編集
     def _edit(self, items: Sequence[ImageItem], operation: Callable[[], object]) -> bool:
@@ -457,17 +551,39 @@ class TagEditorView(QWidget):
         entries = (self.counts_model.entry_at(row) for row in rows)
         return [self._spelling_of_key[entry[0]] for entry in entries if entry is not None]
 
-    def add_listed_tags(self) -> bool:
-        """右の一覧で選んだタグを、選んだ画像の指定した位置に追加する。"""
-        items, tags = self.selected_items(), self._listed_spellings()
+    def target_items(self, target: str) -> List[ImageItem]:
+        """target（選んだ画像・絞り込んだ画像・全画像）の画像。txt のない画像は含まない。
+
+        絞り込んでいないときの「絞り込んだ画像」は、一覧の全画像。
+        """
+        if target == TARGET_SELECTED:
+            return self.selected_items()
+        source = self.image_model.items() if target == TARGET_FILTERED else self.dataset.items
+        return [item for item in source if is_editable(item)]
+
+    def _add_listed_tags_to_chosen_target(self) -> bool:
+        return self.add_listed_tags(TARGETS[self.combo_listed_target.currentIndex()])
+
+    def _remove_listed_tags_from_chosen_target(self) -> bool:
+        return self.remove_listed_tags(TARGETS[self.combo_listed_target.currentIndex()])
+
+    def add_listed_tags(self, target: str = TARGET_SELECTED) -> bool:
+        """右の一覧で選んだタグを、target の画像の指定した位置に追加する（1 回の Undo で戻せる）。"""
+        return self.add_tags_to(target, self._listed_spellings())
+
+    def remove_listed_tags(self, target: str = TARGET_SELECTED) -> bool:
+        """右の一覧で選んだタグを、target の画像から削除する（1 回の Undo で戻せる）。"""
+        return self.remove_tags_from(target, self._listed_spellings())
+
+    def add_tags_to(self, target: str, tags: Sequence[str]) -> bool:
+        items, tags = self.target_items(target), list(tags)
         if not items or not tags:
             return False
         position = self._position()
         return self._edit(items, lambda: add_tags_at(items, tags, position))
 
-    def remove_listed_tags(self) -> bool:
-        """右の一覧で選んだタグを、選んだ画像から削除する。"""
-        items, tags = self.selected_items(), self._listed_spellings()
+    def remove_tags_from(self, target: str, tags: Sequence[str]) -> bool:
+        items, tags = self.target_items(target), list(tags)
         if not items or not tags:
             return False
         return self._edit(items, lambda: remove_tags(items, tags))
