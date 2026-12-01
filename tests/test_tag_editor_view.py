@@ -14,8 +14,10 @@ except ImportError:
 
 if HAS_QT:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import Qt
     from PySide6.QtGui import QColor, QImage
-    from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QHBoxLayout, QListView, QWidget
 
     APP = QApplication.instance() or QApplication([])
 
@@ -82,8 +84,9 @@ class _Log:
         self.count += 1
 
 
-@unittest.skipUnless(HAS_QT, "PySide6 is not installed")
-class TagEditorViewTest(TempDirTestCase):
+class _EditorTestBase(TempDirTestCase):
+    """タグエディタのテストの準備（3 枚のデータセットとエディタ）。"""
+
     def setUp(self):
         super().setUp()
         folder = self.tmp / "dataset"
@@ -130,6 +133,10 @@ class TagEditorViewTest(TempDirTestCase):
         self.assertTrue(self.undo.undo(self.dataset))
         self.view.apply_dataset_change(DatasetChange(Change.TAGS))
 
+
+
+@unittest.skipUnless(HAS_QT, "PySide6 is not installed")
+class TagEditorViewTest(_EditorTestBase):
     def test_selected_tags_are_listed_with_counts(self):
         self.select("a", "b")
         model = self.view.tags_model
@@ -546,6 +553,166 @@ class TagEditorViewTest(TempDirTestCase):
         self.assertEqual(self.view.tags_model.rowCount(), 0)
         self.view.apply_dataset_change(DatasetChange(Change.TAGS, source=self.view))   # 自分の変更は何もしない
 
+
+
+def _count_preview(dialog):
+    """ImageDetailDialog.exec の代わり: 開いた画像の名前を覚える（部品を持たない）。"""
+    _count_preview.opened.append(dialog.item.image_path.stem)
+    return QDialog.Rejected
+
+
+_count_preview.opened = []
+
+
+@unittest.skipUnless(HAS_QT, "PySide6 is not installed")
+class TagEditorHotkeyTest(_EditorTestBase):
+    """タグ編集のホットキー（段階 5-7）。画面を出して（offscreen）、本当にキーを押す。"""
+
+    counts_keys = TagEditorViewTest.counts_keys
+    select_listed = TagEditorViewTest.select_listed
+    shown = TagEditorViewTest.shown
+
+    def setUp(self):
+        super().setUp()
+        # エディタの外の部品（フォーカスが外にあるときは、キーが効かないことを確かめる）
+        self.window = QWidget()
+        layout = QHBoxLayout(self.window)
+        self.outside = QListView()
+        layout.addWidget(self.view)
+        layout.addWidget(self.outside)
+        self.addCleanup(setattr, self, "window", None)
+        self.addCleanup(setattr, self, "outside", None)
+        self.window.show()
+        self.window.activateWindow()
+        APP.processEvents()
+
+    def tearDown(self):
+        self.window.hide()
+        super().tearDown()
+
+    def press(self, widget, key, modifiers=Qt.NoModifier):
+        widget.setFocus()
+        APP.processEvents()
+        QTest.keyClick(widget, key, modifiers)
+        APP.processEvents()
+
+    def test_keys_do_not_take_the_application_keys(self):
+        keys = set(self.view.shortcuts)
+        self.assertFalse(keys & {"Ctrl+Z", "Ctrl+Y", "Ctrl+Shift+Z", "Ctrl+S", "Ctrl+O"})   # T1・T2
+        self.assertIn("Ctrl+Shift+F", keys)
+        for key, shortcut in self.view.shortcuts.items():
+            expected = Qt.WidgetShortcut if key == "Space" else Qt.WidgetWithChildrenShortcut
+            self.assertEqual(shortcut.context(), expected, key)
+
+    def test_add_and_remove_with_keys(self):
+        self.select("b")
+        self.select_listed("solo")
+        self.press(self.view.list_counts, Qt.Key_W, Qt.ShiftModifier)                 # 選んだ画像に追加
+        self.assertEqual(self.tags("b"), ["1girl", "long_hair", "solo"])
+        self.press(self.view.list_counts, Qt.Key_R, Qt.ControlModifier)               # 全画像から削除
+        self.assertEqual(self.tags("a"), ["1girl", "smile"])
+        self.assertEqual(self.tags("b"), ["1girl", "long_hair"])
+        self.view.filter_by_tags(["1girl"])
+        self.select_listed("1boy")
+        self.press(self.view.list_counts, Qt.Key_W, Qt.ControlModifier | Qt.ShiftModifier)   # 絞り込んだ画像に
+        self.assertEqual(self.tags("a")[-1], "1boy")
+        self.assertEqual(self.tags("c"), ["1boy", "smile"])
+        self.assertEqual(self.undo.depth, 3)
+
+    def test_tags_from_the_input_field_or_the_focused_middle_list(self):
+        self.select("a", "c")
+        self.view.edit_tag.setText("blush")
+        self.press(self.view.edit_tag, Qt.Key_W, Qt.ControlModifier)                  # 入力欄のタグを全画像に
+        self.assertEqual(self.tags("b")[-1], "blush")
+        self.select_tag("smile", image_name="c")
+        self.press(self.view.tree_tags, Qt.Key_R, Qt.ShiftModifier)                   # 中央: その画像だけから
+        self.assertEqual(self.tags("c"), ["1boy", "blush"])
+        self.assertIn("smile", self.tags("a"))
+
+    def test_typing_in_input_fields_wins(self):
+        self.select("b")
+        self.select_listed("solo")
+        self.press(self.view.edit_tag, Qt.Key_W, Qt.ShiftModifier)
+        self.assertEqual(self.view.edit_tag.text().lower(), "w")                      # 文字が入る
+        self.assertEqual(self.tags("b"), ["1girl", "long_hair"])
+        QApplication.clipboard().setText("red_eyes")
+        self.press(self.view.edit_tag, Qt.Key_V, Qt.ControlModifier | Qt.ShiftModifier)
+        self.press(self.view.edit_image_filter, Qt.Key_V, Qt.ControlModifier)        # 入力欄への貼り付け
+        self.assertEqual(self.tags("b"), ["1girl", "long_hair"])
+        self.assertEqual(self.view.edit_image_filter.text(), "red_eyes")
+        self.press(self.view.list_images, Qt.Key_V, Qt.ControlModifier | Qt.ShiftModifier)
+        self.assertEqual(self.tags("b"), ["1girl", "long_hair", "red_eyes"])
+
+    def test_keys_do_nothing_when_the_focus_is_outside(self):
+        self.select("b")
+        self.select_listed("solo")
+        self.press(self.outside, Qt.Key_W, Qt.ShiftModifier)
+        self.press(self.outside, Qt.Key_R, Qt.ControlModifier)
+        self.assertEqual(self.tags("b"), ["1girl", "long_hair"])
+        self.assertEqual(self.tags("a"), ["1girl", "solo", "smile"])
+        self.assertEqual(self.undo.depth, 0)
+
+    def test_copy_paste_keys(self):
+        self.select("a")
+        self.press(self.view.list_images, Qt.Key_C, Qt.ControlModifier)
+        self.assertEqual(QApplication.clipboard().text(), "1girl, solo, smile")
+        self.select("c")
+        self.press(self.view.list_images, Qt.Key_V, Qt.ControlModifier)
+        self.assertEqual(self.tags("c"), ["1girl", "solo", "smile"])
+
+    def test_filter_find_and_focus_keys(self):
+        self.select("a", "c")
+        self.select_tag("smile")
+        self.press(self.view.tree_tags, Qt.Key_F, Qt.ControlModifier | Qt.ShiftModifier)   # 画像を絞り込む
+        self.assertEqual(self.shown(), ["a", "c"])
+        self.press(self.view.list_images, Qt.Key_G, Qt.ControlModifier | Qt.ShiftModifier)  # 解除
+        self.assertEqual(self.shown(), ["a", "b", "c"])
+        self.select("a")
+        self.view.edit_count_filter.setText("girl")                                   # smile が隠れている
+        self.select_tag("smile")
+        self.press(self.view.tree_tags, Qt.Key_F, Qt.ControlModifier)                 # 全タグの一覧で探す
+        self.assertEqual(self.view.edit_count_filter.text(), "")
+        current = self.view.list_counts.currentIndex()
+        self.assertEqual(self.view.counts_model.entry_at(current.row())[0], "smile")
+        self.assertEqual(self.view._listed_spellings(), ["smile"])                    # 選ばれている
+        self.assertTrue(self.view.list_counts.hasFocus())
+        self.press(self.view.list_counts, Qt.Key_F, Qt.ShiftModifier)                 # 一覧の絞り込みへ
+        self.assertTrue(self.view.edit_count_filter.hasFocus())
+        self.view.edit_count_filter.setText("solo")
+        self.press(self.view.list_counts, Qt.Key_G, Qt.ShiftModifier)                 # 一覧の絞り込みを解除
+        self.assertEqual(self.view.edit_count_filter.text(), "")
+        self.press(self.view.list_counts, Qt.Key_1, Qt.ControlModifier)
+        self.assertTrue(self.view.list_images.hasFocus())
+        self.press(self.view.list_images, Qt.Key_2, Qt.ControlModifier)
+        self.assertTrue(self.view.tree_tags.hasFocus())
+        self.press(self.view.tree_tags, Qt.Key_E, Qt.ControlModifier)
+        self.assertTrue(self.view.edit_tag.hasFocus())
+
+    def test_move_and_remove_keys(self):
+        self.select("a")
+        self.select_tag("smile")
+        self.press(self.view.tree_tags, Qt.Key_PageUp, Qt.ControlModifier)
+        self.assertEqual(self.tags("a"), ["1girl", "smile", "solo"])
+        self.press(self.view.tree_tags, Qt.Key_PageDown, Qt.ControlModifier)
+        self.assertEqual(self.tags("a"), ["1girl", "solo", "smile"])
+        self.press(self.view.tree_tags, Qt.Key_D, Qt.ControlModifier)
+        self.assertEqual(self.tags("a"), ["1girl", "solo"])
+
+    def test_space_opens_the_preview_only_in_the_image_list(self):
+        _count_preview.opened.clear()
+        model = self.view.image_model
+        self.view.list_images.setCurrentIndex(model.index(model.row_of(self.item("b"))))
+        with mock.patch.object(ImageDetailDialog, "exec", _count_preview):
+            self.press(self.view.list_images, Qt.Key_Space)
+            self.press(self.view.list_counts, Qt.Key_Space)
+        self.assertEqual(_count_preview.opened, ["b"])
+
+    def test_replace_key_opens_the_dialog(self):
+        self.select("a")
+        self.select_tag("smile")
+        with mock.patch.object(ReplaceTagDialog, "exec", _accept_with_new_tag):
+            self.press(self.view.tree_tags, Qt.Key_G, Qt.ControlModifier)
+        self.assertEqual(self.tags("c"), ["1boy", "grin"])
 
 if __name__ == "__main__":
     unittest.main()

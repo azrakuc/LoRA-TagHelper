@@ -10,10 +10,11 @@ from functools import partial
 from typing import Callable, Dict, List, Optional, Sequence
 
 from PySide6.QtCore import QItemSelection, QItemSelectionModel, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QButtonGroup, QComboBox, QDialog, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListView,
-    QMessageBox, QPushButton, QRadioButton, QSpinBox, QSplitter, QTreeView, QVBoxLayout, QWidget,
+    QAbstractItemView, QApplication, QButtonGroup, QComboBox, QDialog, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
+    QLineEdit, QListView, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QSpinBox, QSplitter, QTextEdit,
+    QTreeView, QVBoxLayout, QWidget,
 )
 
 from core.config_manager import ConfigManager
@@ -99,6 +100,8 @@ class TagEditorView(QWidget):
         self._filter: tuple = ((), FILTER_ALL)   # 今の絞り込み（タグ, 条件）
         self._reload_categories()
         self._init_ui()
+        self.shortcuts: Dict[str, QShortcut] = {}
+        self._build_shortcuts()
         self.refresh_items()
 
     # ================================================================ 画面
@@ -582,7 +585,10 @@ class TagEditorView(QWidget):
         if changed:   # 動かしたタグを選んだままにする（続けて動かせるように）
             row = self.tags_model.row_of_key(usage.key)
             if row >= 0:
-                self.tree_tags.setCurrentIndex(self.tags_model.index(row, 0))
+                # setCurrentIndex は押しているキーを見る（Ctrl+PageUp だと Ctrl+クリックと同じく選択を外す）ので、
+                # 選び方を指定する
+                self.tree_tags.selectionModel().setCurrentIndex(
+                    self.tags_model.index(row, 0), QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
         return changed
 
     def replace_in_all_images(self, old: str, new: str) -> int:
@@ -739,6 +745,117 @@ class TagEditorView(QWidget):
         if not items or not tags:
             return False
         return self._edit(items, lambda: remove_tags(items, tags))
+
+    # ================================================================ ホットキー（段階 5、BDTM と同じ既定のキー）
+    def _build_shortcuts(self) -> None:
+        """タグ編集の画面にフォーカスがあるときだけ効くキー。アプリ全体のキー（Ctrl+Z・Ctrl+Y・Ctrl+S など）は
+        使わない（T1・T2）。入力欄では、文字の入力・コピー・貼り付けを優先する（入力欄がキーを使う）。"""
+        keys = (
+            ("Ctrl+E", self.focus_tag_input),
+            ("Ctrl+D", self.remove_selected_tags),
+            ("Ctrl+PgUp", self.move_selected_tag_up),
+            ("Ctrl+PgDown", self.move_selected_tag_down),
+            ("Ctrl+F", self.find_selected_tag_in_list),
+            ("Ctrl+W", self.add_hotkey_tags_to_all),
+            ("Shift+W", self.add_hotkey_tags_to_selected),
+            ("Ctrl+Shift+W", self.add_hotkey_tags_to_filtered),
+            ("Ctrl+R", self.remove_hotkey_tags_from_all),
+            ("Shift+R", self.remove_hotkey_tags_from_selected),
+            ("Ctrl+Shift+R", self.remove_hotkey_tags_from_filtered),
+            ("Ctrl+G", self.open_replace_dialog),
+            ("Ctrl+Shift+F", self.filter_by_selected_tags),
+            ("Ctrl+Shift+G", self.clear_image_filter),
+            ("Shift+F", self.focus_count_filter),
+            ("Shift+G", self.edit_count_filter.clear),
+            ("Ctrl+1", self.list_images.setFocus),
+            ("Ctrl+2", self.tree_tags.setFocus),
+            ("Ctrl+3", self.list_counts.setFocus),
+            ("Ctrl+C", self.copy_tags),
+            ("Ctrl+V", self.paste_tags),
+            ("Ctrl+Shift+V", self.paste_tags_adding_by_hotkey),
+        )
+        for key, slot in keys:
+            self._add_shortcut(key, slot, self, Qt.WidgetWithChildrenShortcut)
+        # Space は画像の一覧だけ（ほかの一覧・入力欄では Space のまま）
+        self._add_shortcut("Space", self.open_preview, self.list_images, Qt.WidgetShortcut)
+
+    def _add_shortcut(self, key: str, slot, widget: QWidget, context) -> None:
+        shortcut = QShortcut(QKeySequence(key), widget)
+        shortcut.setContext(context)
+        shortcut.activated.connect(slot)   # 部品のメソッドをそのままつなぐ（lambda・partial で持たない。#23）
+        self.shortcuts[key] = shortcut
+
+    def focus_tag_input(self) -> None:
+        self.edit_tag.setFocus()
+        self.edit_tag.selectAll()
+
+    def focus_count_filter(self) -> None:
+        self.edit_count_filter.setFocus()
+        self.edit_count_filter.selectAll()
+
+    def find_selected_tag_in_list(self) -> bool:
+        """中央の一覧で選んだタグを、右の「全タグ」の一覧で選び、見える位置に出す。"""
+        usage = self._selected_usage()
+        if usage is None:
+            return False
+        self.radio_all.setChecked(True)
+        if self.counts_model_row(usage.key) < 0:
+            self.edit_count_filter.clear()     # 絞り込みで隠れていたら、絞り込みを解く
+        row = self.counts_model_row(usage.key)
+        if row < 0:
+            return False
+        index = self.counts_model.index(row)
+        self.list_counts.selectionModel().setCurrentIndex(   # Ctrl+F の Ctrl で選択が外れないように
+            index, QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
+        self.list_counts.scrollTo(index)
+        self.list_counts.setFocus()
+        return True
+
+    def counts_model_row(self, key: str) -> int:
+        """右の一覧の key の行（なければ -1）。"""
+        model = self.counts_model
+        return next((row for row in range(model.rowCount()) if model.entry_at(row)[0] == key), -1)
+
+    def _hotkey_tags(self) -> List[str]:
+        """ホットキーで追加・削除するタグ: 中央の一覧にフォーカスがあればそこで選んだタグ、なければ右の一覧で
+        選んだタグ、それもなければ入力欄のタグ。"""
+        if self.tree_tags.hasFocus():
+            rows = self.tree_tags.selectionModel().selectedRows()
+            usages = (self.tags_model.usage_at(index) for index in rows if not index.internalId())
+            tags = [usage.variants[0] for usage in usages if usage is not None]
+            if tags:
+                return tags
+        return self._listed_spellings() or parse_tags(self.edit_tag.text())
+
+    def add_hotkey_tags_to_all(self) -> bool:
+        return self.add_tags_to(TARGET_ALL, self._hotkey_tags())
+
+    def add_hotkey_tags_to_selected(self) -> bool:
+        return self.add_tags_to(TARGET_SELECTED, self._hotkey_tags())
+
+    def add_hotkey_tags_to_filtered(self) -> bool:
+        return self.add_tags_to(TARGET_FILTERED, self._hotkey_tags())
+
+    def remove_hotkey_tags_from_all(self) -> bool:
+        return self.remove_tags_from(TARGET_ALL, self._hotkey_tags())
+
+    def remove_hotkey_tags_from_selected(self) -> bool:
+        if self.tree_tags.hasFocus():
+            return self.remove_selected_tags()     # 画像の行を選んでいれば、その画像だけから
+        return self.remove_tags_from(TARGET_SELECTED, self._hotkey_tags())
+
+    def remove_hotkey_tags_from_filtered(self) -> bool:
+        return self.remove_tags_from(TARGET_FILTERED, self._hotkey_tags())
+
+    def paste_tags_adding_by_hotkey(self) -> bool:
+        """Ctrl+Shift+V。入力欄で打っているときは何もしない（入力欄は Ctrl+Shift+V を使わないので、キーが届く）。"""
+        if _is_text_input(QApplication.focusWidget()):
+            return False
+        return self.paste_tags_adding()
+
+
+def _is_text_input(widget: Optional[QWidget]) -> bool:
+    return isinstance(widget, (QLineEdit, QTextEdit, QPlainTextEdit))
 
 
 def _category_label(labels: Dict[str, str], category_id: str) -> str:
