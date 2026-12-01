@@ -630,11 +630,7 @@ class TagEditorView(QWidget):
         except Exception as error:
             QMessageBox.critical(self, tr("辞書読み込みエラー"), tr("タグ辞書を読み込めませんでした:\n{error}", error=error))
             return False
-
-        def sort():
-            for item in items:
-                set_tags(item, TagSorter.sort_caption_tags(item.current_tags, **options))
-        return self._edit(items, sort)
+        return self._edit(items, lambda: TagSorter.sort_items(items, **options))
 
     def open_preview(self, index=None) -> bool:
         """画像の一覧の index（渡さなければ今の行）の画像を、タブ2の拡大画面で大きく見る（T7）。

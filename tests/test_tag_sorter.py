@@ -6,6 +6,7 @@ from tests.helpers import TempDirTestCase
 from core.dataset import DatasetModel
 from core.tag_dictionary import normalize_tag as dictionary_normalize_tag
 from core.config_manager import ConfigManager
+from tests.test_tag_edit_service import make_item
 from core.tag_sorter import TagSorter, normalize_tag, parse_fixed_tag_positions, sort_options
 
 
@@ -299,7 +300,6 @@ class SortDatasetTest(TempDirTestCase):
         self.assertEqual(item.current_tags, ["blonde hair", "smile"])
 
 
-
 class SortOptionsTest(TempDirTestCase):
     def test_without_config(self):
         options = sort_options()
@@ -323,6 +323,27 @@ class SortOptionsTest(TempDirTestCase):
         config = ConfigManager(self.tmp / "config.json")
         tags = ["smile", "1girl", "long_hair"]
         self.assertEqual(sorted(TagSorter.sort_caption_tags(tags, **sort_options(config))), sorted(tags))
+
+
+class SortItemsTest(unittest.TestCase):
+    OPTIONS = {
+        "fixed_count": 1,
+        "group_order": ["character", "hair", "expression", "other"],
+        "custom_dict": {"Long_Hair": "hair", "smile": "expression", "alice": "character"},
+    }
+
+    def test_same_result_as_sorting_one_by_one_and_only_the_given_items(self):
+        lists = [["1girl", "smile", "long_hair", "alice", "blush"], ["smile", "alice"], [],
+                 ["1girl", "alice", "long_hair", "smile"]]
+        items = [make_item(tags) for tags in lists]
+        untouched = make_item(["1girl", "smile", "alice"])
+        expected = [TagSorter.sort_caption_tags(tags, **self.OPTIONS) for tags in lists]
+        changed = TagSorter.sort_items(items, **self.OPTIONS)
+        self.assertEqual([item.current_tags for item in items], expected)
+        self.assertEqual(changed, sum(1 for tags, result in zip(lists, expected) if tags != result))
+        self.assertEqual(untouched.current_tags, ["1girl", "smile", "alice"])
+        self.assertEqual(TagSorter.sort_items(items, **self.OPTIONS), 0)       # 並んでいれば変えない
+
 
 if __name__ == "__main__":
     unittest.main()

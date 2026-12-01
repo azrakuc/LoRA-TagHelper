@@ -2,13 +2,13 @@
 """
 タグ自動整列（オートソート）エンジン
 """
-from typing import Callable, List, Dict, Optional, Tuple
+from typing import Callable, List, Dict, Optional, Sequence, Tuple
 from .default_tag_dict import (
     BUILTIN_TAG_DICT,
     DEFAULT_GROUP_ORDER,
     RULE_BASED_PATTERNS
 )
-from .dataset import DatasetModel
+from .dataset import DatasetModel, ImageItem
 # 正規化はアプリ全体で tag_dictionary.normalize_tag に統一する（従来の import 経路も維持）
 from .tag_dictionary import normalize_tag
 from core.i18n import tr
@@ -225,8 +225,12 @@ class TagSorter:
         fixed_positions: Optional[Dict[str, int]],
         tag_dict_index: Optional[Dict[str, int]],
         strict_mode: bool,
+        group_of: Optional[Dict[str, str]] = None,
     ) -> List[str]:
-        """sort_caption_tags の本体。カスタム辞書は正規化済みのものを受け取る。"""
+        """sort_caption_tags の本体。カスタム辞書は正規化済みのものを受け取る。
+
+        group_of: タグ → グループを覚えておく dict（多くの画像を並べるとき、同じタグを判定し直さない）。
+        """
         if not tags:
             return []
 
@@ -256,7 +260,11 @@ class TagSorter:
         buckets: Dict[str, List[str]] = {g: [] for g in effective_order}
 
         for tag in target_tags:
-            group = cls._lookup_group(tag, normalized_custom_dict, legacy_group_map, strict_mode)
+            group = group_of.get(tag) if group_of is not None else None
+            if group is None:
+                group = cls._lookup_group(tag, normalized_custom_dict, legacy_group_map, strict_mode)
+                if group_of is not None:
+                    group_of[tag] = group
             if group in buckets:
                 buckets[group].append(tag)
             else:
@@ -300,14 +308,39 @@ class TagSorter:
         データセット内の全画像のタグを一括ソート。
         変更があった画像数を返す。
         """
-        # カスタム辞書の正規化はデータセット全体で一度だけ行う
+        return cls.sort_items(
+            dataset.items, fixed_count, group_order, custom_dict, legacy_group_map, fixed_positions,
+            source_tags_by_path, tag_dict_index, strict_mode,
+        )
+
+    @classmethod
+    def sort_items(
+        cls,
+        items: Sequence[ImageItem],
+        fixed_count: int = 1,
+        group_order: Optional[List[str]] = None,
+        custom_dict: Optional[Dict[str, str]] = None,
+        legacy_group_map: Optional[Dict[str, str]] = None,
+        fixed_positions: Optional[Dict[str, int]] = None,
+        source_tags_by_path: Optional[Dict[str, List[str]]] = None,
+        tag_dict_index: Optional[Dict[str, int]] = None,
+        strict_mode: bool = False,
+    ) -> int:
+        """items のタグを一括ソート（タブ3は全画像、タグエディタは選んだ画像）。変更があった画像数を返す。
+
+        カスタム辞書の正規化は一度だけ行い、タグのグループの判定は同じタグを 1 回だけ行う（判定は組み込み辞書の
+        後方一致などで重く、1 枚ずつ判定し直すと 1 万枚で 8 秒ほどかかる）。
+        """
         normalized_custom_dict = _build_normalized_custom_dict(custom_dict) if custom_dict else None
+        group_of: Dict[str, str] = {}
         modified_count = 0
-        for item in dataset.items:
+        for item in items:
             if not item.current_tags:
                 continue
+            source = (source_tags_by_path.get(str(item.image_path), item.current_tags)
+                      if source_tags_by_path else item.current_tags)
             new_tags = cls._sort_tags(
-                (source_tags_by_path or {}).get(str(item.image_path), item.current_tags),
+                source,
                 fixed_count,
                 group_order,
                 normalized_custom_dict,
@@ -315,6 +348,7 @@ class TagSorter:
                 fixed_positions,
                 tag_dict_index,
                 strict_mode,
+                group_of,
             )
             if new_tags != item.current_tags:
                 item.current_tags = new_tags
