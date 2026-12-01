@@ -1,4 +1,4 @@
-from typing import Optional, List
+from typing import Callable, ContextManager, Optional, List
 from html import escape
 
 from PySide6.QtCore import Qt, Signal
@@ -27,7 +27,7 @@ def _card_cache(size: int) -> ThumbnailPixmapCache:
 class ThumbnailCard(QFrame):
     clicked = Signal(object)          # self
     double_clicked = Signal(object)   # self
-    checked_changed = Signal(object, bool)  # (self, is_checked) - 確認状態
+    checked_changed = Signal(object, bool)  # (self, is_checked) - 確認状態の切り替え（item には受け手が反映する）
     selection_changed = Signal(object, bool)  # (self, is_selected) - 操作対象選択
     zoom_requested = Signal(object)   # self
 
@@ -178,10 +178,10 @@ class ThumbnailCard(QFrame):
         self.selection_changed.emit(self, checked)
 
     def _on_check_toggled(self, checked: bool):
-        self.item.is_checked = checked
+        # 画像への反映は受け手（ThumbnailGrid）が行う（変わる前の状態を Undo に記録できるように）
+        self.checked_changed.emit(self, checked)
         self.update_style()
         self.update_tooltip()
-        self.checked_changed.emit(self, checked)
 
     @property
     def is_action_selected(self) -> bool:
@@ -262,6 +262,10 @@ class ThumbnailGrid(QScrollArea):
         # 別のスレッドで読み込み中のサムネイル。番号は、読み込みに渡した画像の順（_pending_cards の順）
         self._thumbnail_token: Optional[ThumbnailLoadToken] = None
         self._pending_cards: List[ThumbnailCard] = []
+        # 1 枚ずつの確認状態の切り替えを Undo に記録する関数（画像の一覧を受け取る context manager）。
+        # set_all_checked は、呼び出し側がまとめて記録するので使わない
+        self._check_recorder: Optional[Callable[[List[ImageItem]], ContextManager]] = None
+        self._setting_all_checked = False
 
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
@@ -368,16 +372,33 @@ class ThumbnailGrid(QScrollArea):
         self._select_card(card)
         self.item_double_clicked.emit(card.item)
 
+    def set_check_recorder(self, recorder: Optional[Callable[[List[ImageItem]], ContextManager]]) -> None:
+        """1 枚ずつの確認状態の切り替えを記録する関数を設定する（例: ``partial(undo_stack.record, dataset)``）。
+
+        部品のメソッドを渡さないこと（循環して部品が消えなくなる。#23）。
+        """
+        self._check_recorder = recorder
+
     def _on_card_checked(self, card: ThumbnailCard, checked: bool):
+        item = card.item
+        if self._check_recorder is None or self._setting_all_checked:
+            item.is_checked = checked
+        else:
+            with self._check_recorder([item]):
+                item.is_checked = checked
         self.item_checked_changed.emit()
 
     def _on_card_selection_changed(self, card: ThumbnailCard, checked: bool):
         self.action_selection_changed.emit()
 
     def set_all_checked(self, checked: bool):
-        """確認済状態の一括設定"""
-        for card in self.cards:
-            card.chk_confirm.setChecked(checked)
+        """確認済状態の一括設定（Undo の記録は呼び出し側がまとめて行う）"""
+        self._setting_all_checked = True
+        try:
+            for card in self.cards:
+                card.chk_confirm.setChecked(checked)
+        finally:
+            self._setting_all_checked = False
         self.item_checked_changed.emit()
 
     def set_all_action_selected(self, selected: bool):

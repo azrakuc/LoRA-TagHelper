@@ -1,7 +1,7 @@
 """タブ4「タグ編集」（v0.15 段階 3）: 選んだ画像のタグを、まとめて追加・削除・書き換え・並べ替えする。
 
 左: 画像の一覧（複数選択）、中央: 選んだ画像のタグ、右: 全タグ／共通タグの一覧。
-変更は ``undo_stack.record`` で囲み、1 回の Undo で戻せる。保存は今のタブ3・4と同じ（``save_requested``）。
+変更は ``undo_stack.record`` で囲み（選んだ画像だけを記録する）、1 回の Undo で戻せる（Redo でやり直せる）。保存は今のタブ3・4と同じ（``save_requested``）。
 txt のない画像は、タグコピペと同じく編集の対象にしない（一覧には灰色で出し、選べない）。
 """
 
@@ -47,6 +47,7 @@ class TagEditorView(QWidget):
     data_changed = Signal()      # タグを変えた（MainWindow が Change.TAGS を通知する）
     save_requested = Signal()
     undo_requested = Signal()
+    redo_requested = Signal()
 
     def __init__(self, dataset: DatasetModel, undo_stack: UndoStack, config_mgr: Optional[ConfigManager] = None,
                  icon_cache: Optional[ThumbnailIconCache] = None, parent=None):
@@ -96,6 +97,9 @@ class TagEditorView(QWidget):
         self.btn_undo = QPushButton(tr("↩️ 元に戻す (Undo)"))
         self.btn_undo.clicked.connect(self.undo_requested.emit)
         bottom.addWidget(self.btn_undo)
+        self.btn_redo = QPushButton(tr("↪️ やり直す (Redo)"))
+        self.btn_redo.clicked.connect(self.redo_requested.emit)
+        bottom.addWidget(self.btn_redo)
         self.btn_save = QPushButton(tr("💾 txtに保存"))
         self.btn_save.clicked.connect(self.save_requested.emit)
         bottom.addWidget(self.btn_save)
@@ -349,14 +353,18 @@ class TagEditorView(QWidget):
         self.btn_add_listed.setEnabled(bool(items) and listed)
         self.btn_remove_listed.setEnabled(bool(items) and listed)
         self.btn_undo.setEnabled(self.undo_stack.can_undo)
+        self.btn_redo.setEnabled(self.undo_stack.can_redo)
         self.lbl_status.setText(tr("選択: {selected} 枚 / 全 {total} 枚　未保存の変更: {modified} 枚",
                                    selected=len(items), total=self.dataset.total_images,
                                    modified=self.dataset.total_modified))
 
     # ================================================================ 編集
-    def _edit(self, operation: Callable[[], object]) -> bool:
-        """operation を Undo の記録で囲んで実行し、変わったら表示を更新して通知する。変わったら True。"""
-        with self.undo_stack.record(self.dataset) as record:
+    def _edit(self, items: Sequence[ImageItem], operation: Callable[[], object]) -> bool:
+        """operation を Undo の記録で囲んで実行し、変わったら表示を更新して通知する。変わったら True。
+
+        operation が変えるのは items（選んだ画像）だけなので、Undo にはその画像だけを写して比べる。
+        """
+        with self.undo_stack.record(self.dataset, items) as record:
             operation()
         if record.changed:
             self.image_model.refresh_rows()
@@ -376,7 +384,7 @@ class TagEditorView(QWidget):
         if not items or not tags:
             return False
         position = self._position()
-        changed = self._edit(lambda: add_tags_at(items, tags, position))
+        changed = self._edit(items, lambda: add_tags_at(items, tags, position))
         if changed:
             self.edit_tag.clear()
         return changed
@@ -394,7 +402,7 @@ class TagEditorView(QWidget):
             for item, usage in single:
                 if item is not None and usage is not None:
                     remove_tag_from_item(item, usage.key)
-        return bool(items and rows) and self._edit(remove)
+        return bool(items and rows) and self._edit(items, remove)
 
     def rename_selected_tag(self) -> bool:
         """選んだタグ 1 つを、入力欄のタグに書き換える（選んだ画像だけ）。"""
@@ -402,7 +410,7 @@ class TagEditorView(QWidget):
         items = self.selected_items()
         if usage is None or len(new_tags) != 1 or not items:
             return False
-        changed = self._edit(lambda: replace_tag(items, usage.variants[0], new_tags[0]))
+        changed = self._edit(items, lambda: replace_tag(items, usage.variants[0], new_tags[0]))
         if changed:
             self.edit_tag.clear()
         return changed
@@ -417,7 +425,7 @@ class TagEditorView(QWidget):
         items, usage = self.selected_items(), self._selected_usage()
         if len(items) != 1 or usage is None:
             return False
-        changed = self._edit(lambda: move_tag(items[0], usage.key, offset))
+        changed = self._edit(items, lambda: move_tag(items[0], usage.key, offset))
         if changed:   # 動かしたタグを選んだままにする（続けて動かせるように）
             row = self.tags_model.row_of_key(usage.key)
             if row >= 0:
@@ -441,14 +449,14 @@ class TagEditorView(QWidget):
         if not items or not tags:
             return False
         position = self._position()
-        return self._edit(lambda: add_tags_at(items, tags, position))
+        return self._edit(items, lambda: add_tags_at(items, tags, position))
 
     def remove_listed_tags(self) -> bool:
         """右の一覧で選んだタグを、選んだ画像から削除する。"""
         items, tags = self.selected_items(), self._listed_spellings()
         if not items or not tags:
             return False
-        return self._edit(lambda: remove_tags(items, tags))
+        return self._edit(items, lambda: remove_tags(items, tags))
 
 
 def _category_label(labels: Dict[str, str], category_id: str) -> str:

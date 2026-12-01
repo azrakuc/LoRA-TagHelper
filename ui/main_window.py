@@ -118,6 +118,7 @@ class MainWindow(QMainWindow):
         self.tag_editor_view.data_changed.connect(self._on_tag_editor_data_changed)
         self.tag_editor_view.save_requested.connect(self._request_save)
         self.tag_editor_view.undo_requested.connect(self._undo)
+        self.tag_editor_view.redo_requested.connect(self._redo)
         self.tag_set_equalizer_view.set_suggester(self.tag_suggester)
         self.tag_set_equalizer_view.data_changed.connect(self._on_equalizer_data_changed)
         self.tag_set_equalizer_view.save_requested.connect(self._request_save)
@@ -206,13 +207,19 @@ class MainWindow(QMainWindow):
         act_exit.triggered.connect(self.close)
         file_menu.addAction(act_exit)
 
-        # 編集メニュー (Undo, 重複排除)
+        # 編集メニュー (Undo, Redo, 重複排除)
         edit_menu = menubar.addMenu(tr("編集 (&E)"))
 
         self.act_undo = QAction(tr("↩️ 直前の変更を元に戻す (Undo)"), self)
         self.act_undo.setShortcut(QKeySequence.Undo)
         self.act_undo.triggered.connect(self._undo)
         edit_menu.addAction(self.act_undo)
+
+        self.act_redo = QAction(tr("↪️ 元に戻した変更をやり直す (Redo)"), self)
+        # Windows の標準の Ctrl+Y と、ほかのアプリでよく使う Ctrl+Shift+Z の両方（v0.15 段階 4 の S1）
+        self.act_redo.setShortcuts([QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")])
+        self.act_redo.triggered.connect(self._redo)
+        edit_menu.addAction(self.act_redo)
 
         edit_menu.addSeparator()
 
@@ -459,11 +466,23 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, tr("Undo"), tr("元に戻せる変更履歴がありません。"))
             return
 
-        success = self.undo_stack.undo(self.dataset)
-        if success:
-            self._rebuild_check_summaries()
-            self.events.notify(Change.TAGS, clear_copy=True)
-            self.status_bar.showMessage(tr("直前の変更を元に戻しました (Undo)。"), 4000)
+        if self.undo_stack.undo(self.dataset):
+            self._after_undo_or_redo(tr("直前の変更を元に戻しました (Undo)。"))
+
+    def _redo(self):
+        """Undo で戻した変更をやり直す（v0.15 段階 4）。"""
+        if not self.undo_stack.can_redo:
+            QMessageBox.information(self, tr("Redo"), tr("やり直せる変更履歴がありません。"))
+            return
+
+        if self.undo_stack.redo(self.dataset):
+            self._after_undo_or_redo(tr("元に戻した変更をやり直しました (Redo)。"))
+
+    def _after_undo_or_redo(self, message: str):
+        """Undo・Redo で状態が変わったあと: 要チェックタグの集計を作り直し、全タブに通知する。"""
+        self._rebuild_check_summaries()
+        self.events.notify(Change.TAGS, clear_copy=True)
+        self.status_bar.showMessage(message, 4000)
 
     def _deduplicate_all(self):
         """全画像の重複タグを整理"""
@@ -483,10 +502,11 @@ class MainWindow(QMainWindow):
         with_txt = self.dataset.total_with_txt
         modified = self.dataset.total_modified
         undo_available = tr("可") if self.undo_stack.can_undo else tr("なし")
+        redo_available = tr("可") if self.undo_stack.can_redo else tr("なし")
 
         status = tr(
-            "画像数: {total} | txtあり: {with_txt} | 未保存変更: {modified} 件 | Undo履歴: {undo}",
-            total=total, with_txt=with_txt, modified=modified, undo=undo_available,
+            "画像数: {total} | txtあり: {with_txt} | 未保存変更: {modified} 件 | Undo: {undo} / Redo: {redo}",
+            total=total, with_txt=with_txt, modified=modified, undo=undo_available, redo=redo_available,
         )
         if self.dataset.folder_path:
             status = f"[{self.dataset.folder_path.name}] " + status

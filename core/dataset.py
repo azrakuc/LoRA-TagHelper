@@ -299,6 +299,24 @@ class ImageItem:
         self.deleted_tags = list(snapshot.get("deleted_tags", []))
         self.removed_always_tags = list(snapshot.get("removed_always_tags", []))
 
+    def exchange_snapshot(self, snapshot: Dict[str, Any]) -> Dict[str, Any]:
+        """snapshot（to_snapshot() の結果）の状態にして、それまでの状態を同じ形で返す。
+
+        リストを写さずに入れ替える（Undo・Redo で 1 万枚を戻すときの速さのため）。snapshot のリストは
+        この画像が引き取るので、呼び出し側は渡した snapshot をもう使わないこと。
+        """
+        previous = {
+            "current_tags": self.current_tags,
+            "is_checked": self.is_checked,
+            "deleted_tags": self.deleted_tags,
+            "removed_always_tags": self.removed_always_tags,
+        }
+        self.current_tags = snapshot["current_tags"]
+        self.is_checked = snapshot["is_checked"]
+        self.deleted_tags = snapshot["deleted_tags"]
+        self.removed_always_tags = snapshot["removed_always_tags"]
+        return previous
+
 
 class DatasetModel:
     def __init__(self, folder_path: Optional[str] = None, depth: int = 0):

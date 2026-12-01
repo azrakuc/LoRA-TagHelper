@@ -124,6 +124,23 @@ class ImageItemTest(TempDirTestCase):
         self.assertTrue(item.is_checked)
         self.assertEqual(item.deleted_tags, ["x"])
 
+    def test_exchange_snapshot_swaps_without_copying(self):
+        folder = self.make_dataset_folder({"a.png": "a, b"})
+        item = ImageItem(folder / "a.png")
+        before = item.to_snapshot()
+        item.current_tags.append("c")
+        item.is_checked = True
+        current_list = item.current_tags
+        previous = item.exchange_snapshot(before)
+        self.assertEqual(previous, {
+            "current_tags": ["a", "b", "c"], "is_checked": True,
+            "deleted_tags": [], "removed_always_tags": [],
+        })
+        self.assertIs(previous["current_tags"], current_list)        # handed over, not copied
+        self.assertIs(item.current_tags, before["current_tags"])
+        self.assertEqual(item.current_tags, ["a", "b"])
+        self.assertFalse(item.is_checked)
+
     def test_restore_empty_snapshot_uses_defaults(self):
         folder = self.make_dataset_folder({"a.png": "a"})
         item = ImageItem(folder / "a.png")

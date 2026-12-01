@@ -1,4 +1,5 @@
 from collections import Counter
+from functools import partial
 from typing import List, Optional
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -192,6 +193,8 @@ class TagCheckView(QWidget):
         self.thumb_grid.item_selected.connect(self._on_image_selected)
         self.thumb_grid.item_double_clicked.connect(self._on_image_double_clicked)
         self.thumb_grid.item_checked_changed.connect(self._on_image_checked_changed)
+        # 1 枚ずつの確認状態の切り替えも、1 回の Undo で戻せるようにする（v0.15 段階 4）
+        self.thumb_grid.set_check_recorder(partial(self.undo_stack.record, self.dataset))
         self.thumb_grid.action_selection_changed.connect(self._update_selection_count)
         right_layout.addWidget(self.thumb_grid, stretch=3)
 
@@ -467,7 +470,7 @@ class TagCheckView(QWidget):
         new_tags = parse_tags(self.txt_item_caption.toPlainText())
         if new_tags != self.current_item.current_tags:
             # 画像を選んでから最初の変更のときだけ Undo に積む（1文字ごとには積まない）
-            self.undo_stack.push_once(self.dataset, self._caption_edit_session)
+            self.undo_stack.push_once(self.dataset, self._caption_edit_session, [self.current_item])
             set_tags(self.current_item, new_tags)
         self.data_changed.emit()
 
