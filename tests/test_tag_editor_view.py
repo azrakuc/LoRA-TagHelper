@@ -27,7 +27,6 @@ if HAS_QT:
     from core.undo_stack import UndoStack
     from ui.dataset_events import Change, DatasetChange
     from ui.thumbnails import get_thumbnail_loader
-    from ui.views.image_detail_view import ImageDetailDialog
     from ui.views.tag_editor_dialogs import SET_EMPTY_ONLY, SET_REPLACE_ALL, ReplaceTagDialog
     from ui.views.tag_editor_view import (
         FILTER_MODES, POSITION_CHOICES, TARGET_ALL, TARGET_FILTERED, TARGETS, TagEditorView,
@@ -47,18 +46,6 @@ def _accept_with_new_tag(dialog):
 
 
 def _cancel(_dialog):
-    return QDialog.Rejected
-
-
-def _edit_two_images_in_preview(dialog):
-    """ImageDetailDialog.exec の代わり: 開いた画像のキャプションを変え、次の画像の確認チェックを入れる。"""
-    dialog.txt_caption.setPlainText("1girl, edited")
-    dialog._go_next()
-    dialog.chk_confirm.setChecked(True)
-    return QDialog.Accepted
-
-
-def _close_preview(dialog):
     return QDialog.Rejected
 
 
@@ -277,7 +264,7 @@ class TagEditorViewTest(_EditorTestBase):
         self.assertEqual(self.shown(), ["a"])
         self.assertTrue(self.view.is_filtered())
         self.assertIn("1", self.view.lbl_status.text())
-        self.view.combo_filter_mode.setCurrentIndex(1)            # OR
+        self.view.filter_mode_buttons["any"].click()              # OR（右の一覧で選んでいなければ、入力欄のタグで）
         self.assertEqual(self.shown(), ["a", "b", "c"])
         self.view.edit_image_filter.setText("long hair, 1boy")    # 表記ゆれも同じタグ
         self.view.apply_image_filter()
@@ -291,27 +278,33 @@ class TagEditorViewTest(_EditorTestBase):
         self.assertFalse(self.view.btn_clear_filter.isEnabled())
 
     def test_filter_modes_xor_and_not(self):
-        self.assertEqual(FILTER_MODES, ("all", "any", "xor", "not"))      # コンボボックスの並びと同じ
-        self.assertEqual(self.view.combo_filter_mode.count(), len(FILTER_MODES))
+        self.assertEqual(FILTER_MODES, ("all", "any", "xor", "not"))      # ボタンの並びと同じ
+        self.assertEqual(list(self.view.filter_mode_buttons), list(FILTER_MODES))
+        self.assertEqual(self.view.filter_mode(), "all")                  # 初めは AND
+        self.assertTrue(self.view.filter_mode_buttons["all"].isChecked())
         self.view.edit_image_filter.setText("1girl, smile")
-        self.view.combo_filter_mode.setCurrentIndex(FILTER_MODES.index("xor"))
+        self.view.filter_mode_buttons["xor"].click()
+        self.assertEqual(self.view.filter_mode(), "xor")
+        self.assertIn("XOR", self.view.lbl_filter_mode.text())
         self.assertEqual(self.shown(), ["b", "c"])               # a は両方持つので外れる
-        self.view.combo_filter_mode.setCurrentIndex(FILTER_MODES.index("not"))
+        self.view.filter_mode_buttons["not"].click()
         self.assertEqual(self.shown(), [])
         self.view.edit_image_filter.setText("1boy, smile")
         self.view.apply_image_filter()
         self.assertEqual(self.shown(), ["b"])
 
     def test_filter_by_the_tags_chosen_in_the_right_list(self):
-        self.assertFalse(self.view.btn_filter_listed.isEnabled())
-        self.assertFalse(self.view.filter_by_listed_tags())
+        self.assertFalse(self.view.filter_by_listed_tags())          # 選んでいなければ何もしない
+        self.view.filter_mode_buttons["not"].click()                 # タグも入力もなければ、条件が変わるだけ
+        self.assertEqual(self.shown(), ["a", "b", "c"])
         self.select_listed("smile")
-        self.assertTrue(self.view.btn_filter_listed.isEnabled())
-        self.view.btn_filter_listed.click()
+        self.view.filter_mode_buttons["all"].click()                 # 押した条件で、選んだタグを絞り込む
         self.assertEqual(self.view.edit_image_filter.text(), "smile")
         self.assertEqual(self.shown(), ["a", "c"])
-        self.view.combo_filter_mode.setCurrentIndex(FILTER_MODES.index("not"))   # 同じタグで、条件だけ変える
+        self.view.filter_mode_buttons["not"].click()                 # 同じタグで、条件だけ変える
         self.assertEqual(self.shown(), ["b"])
+        self.view.filter_mode_buttons["xor"].click()
+        self.assertEqual(self.shown(), ["a", "c"])
 
     def test_tag_rows_are_open_by_default_and_can_be_folded_all_at_once(self):
         self.select("a", "b")
@@ -533,35 +526,81 @@ class TagEditorViewTest(_EditorTestBase):
         self.assertFalse(self.view.sort_selected_images())   # 5 個とも固定
         self.assertEqual(self.tags("a"), tags)
 
-    def test_preview_changes_are_one_undo_step(self):
+    def open_preview_of(self, name):
         model = self.view.image_model
-        index = model.index(model.row_of(self.item("a")))
-        with mock.patch.object(ImageDetailDialog, "exec", _edit_two_images_in_preview):
-            self.assertTrue(self.view.open_preview(index))
-        self.assertEqual(self.tags("a"), ["1girl", "edited"])
-        self.assertTrue(self.item("b").is_checked)                 # 次の画像
-        self.assertEqual(self.undo.depth, 1)
-        self.assertEqual(self.log.count, 1)
+        index = model.index(model.row_of(self.item(name)))
+        self.view.list_images.setCurrentIndex(index)
+        self.assertTrue(self.view.open_preview(index))
+        self.addCleanup(self.view._preview_window.hide)
+        return self.view._preview_window
+
+    def test_preview_is_a_separate_window_that_leaves_the_editor_usable(self):
+        window = self.open_preview_of("a")
+        self.assertTrue(window.isVisible())
+        self.assertTrue(window.isWindow())
+        self.assertFalse(window.isModal())                          # 開いたまま、エディタを操作できる
+        self.assertEqual(window.current_item(), self.item("a"))
+        self.assertIn("a.png", window.lbl_title.text())
+        self.assertIn("1 / 3", window.lbl_title.text())
+        self.select("a")
+        self.edit_and_check_preview(window)
+
+    def edit_and_check_preview(self, window):
+        self.view.edit_tag.setText("blush")
+        self.assertTrue(self.view.add_from_input())                 # 開いたまま編集できる
+        self.assertEqual(self.tags("a"), ["1girl", "solo", "smile", "blush"])
+        self.assertIn("blush", window.lbl_tags.text())              # プレビューのタグも更新される
+        self.assertEqual(self.undo.depth, 1)                        # 1 回の編集ごとに Undo できる
         self.undo_and_refresh()
         self.assertEqual(self.tags("a"), ["1girl", "solo", "smile"])
-        self.assertFalse(self.item("b").is_checked)
+        self.assertNotIn("blush", window.lbl_tags.text())
 
-    def test_preview_moves_within_the_filtered_images(self):
-        self.view.filter_by_tags(["smile"])
+    def test_preview_follows_the_current_row_within_the_filtered_images(self):
+        window = self.open_preview_of("a")
+        self.view.filter_by_tags(["smile"])                         # a, c だけを出す
         model = self.view.image_model
-        self.view.list_images.setCurrentIndex(model.index(model.row_of(self.item("a"))))
-        with mock.patch.object(ImageDetailDialog, "exec", _edit_two_images_in_preview):
-            self.assertTrue(self.view.open_preview())              # 今の行
-        self.assertTrue(self.item("c").is_checked)                 # 絞り込んだ中の次は c
-        self.assertFalse(self.item("b").is_checked)
+        self.view.list_images.setCurrentIndex(model.index(model.row_of(self.item("c"))))
+        self.assertEqual(window.current_item(), self.item("c"))
+        self.assertIn("2 / 2", window.lbl_title.text())
 
-    def test_preview_without_changes_or_rows(self):
-        self.view.list_images.setCurrentIndex(self.view.image_model.index(0))
-        with mock.patch.object(ImageDetailDialog, "exec", _close_preview):
-            self.assertTrue(self.view.open_preview())
-        self.assertEqual(self.undo.depth, 0)
+    def test_preview_scales_the_image_to_the_window_keeping_the_aspect_ratio(self):
+        window = self.open_preview_of("a")
+        window.resize(500, 500)
+        canvas = window.canvas
+        canvas.resize(400, 200)
+        self.assertEqual(canvas._target_rect().size().width(), 200)      # 16 x 16 の画像は、縦に合わせて 200 四方
+        self.assertEqual(canvas._target_rect().size().height(), 200)
+        canvas.resize(100, 300)
+        self.assertEqual(canvas._target_rect().size().width(), 100)
+        canvas.grab()                                                    # 描いても落ちない
+
+    def test_preview_reloads_the_image_only_when_the_image_changes(self):
+        window = self.open_preview_of("a")
+        first = window._loaded_path
+        self.select("a")
+        self.view.edit_tag.setText("blush")
+        self.view.add_from_input()
+        self.assertEqual(window._loaded_path, first)
+        self.view.list_images.setCurrentIndex(self.view.image_model.index(
+            self.view.image_model.row_of(self.item("b"))))
+        self.assertNotEqual(window._loaded_path, first)
+
+    def test_preview_is_empty_after_a_reload_and_reused_when_opened_again(self):
+        window = self.open_preview_of("a")
+        self.view.apply_dataset_change(DatasetChange(Change.LOADED))
+        self.assertIsNone(window.current_item())
+        self.assertIs(self.open_preview_of("b"), window)                 # 作り直さず、同じウィンドウを使う
+        self.assertEqual(window.current_item(), self.item("b"))
+
+    def test_preview_without_rows_does_not_open(self):
         self.view.filter_by_tags(["red_eyes"])
         self.assertFalse(self.view.open_preview())
+        self.assertIsNone(self.view._preview_window)
+
+    def test_escape_closes_the_preview(self):
+        window = self.open_preview_of("a")
+        QTest.keyClick(window, Qt.Key_Escape)
+        self.assertFalse(window.isVisible())
 
     def test_images_without_txt_are_not_edited(self):
         self.item("c").has_txt = False
@@ -590,15 +629,6 @@ class TagEditorViewTest(_EditorTestBase):
         self.assertEqual(self.view.tags_model.rowCount(), 0)
         self.view.apply_dataset_change(DatasetChange(Change.TAGS, source=self.view))   # 自分の変更は何もしない
 
-
-
-def _count_preview(dialog):
-    """ImageDetailDialog.exec の代わり: 開いた画像の名前を覚える（部品を持たない）。"""
-    _count_preview.opened.append(dialog.item.image_path.stem)
-    return QDialog.Rejected
-
-
-_count_preview.opened = []
 
 
 @unittest.skipUnless(HAS_QT, "PySide6 is not installed")
@@ -736,13 +766,13 @@ class TagEditorHotkeyTest(_EditorTestBase):
         self.assertEqual(self.tags("a"), ["1girl", "solo"])
 
     def test_space_opens_the_preview_only_in_the_image_list(self):
-        _count_preview.opened.clear()
         model = self.view.image_model
         self.view.list_images.setCurrentIndex(model.index(model.row_of(self.item("b"))))
-        with mock.patch.object(ImageDetailDialog, "exec", _count_preview):
-            self.press(self.view.list_images, Qt.Key_Space)
-            self.press(self.view.list_counts, Qt.Key_Space)
-        self.assertEqual(_count_preview.opened, ["b"])
+        self.press(self.view.list_counts, Qt.Key_Space)
+        self.assertIsNone(self.view._preview_window)                # 右の一覧の Space では開かない
+        self.press(self.view.list_images, Qt.Key_Space)
+        self.addCleanup(self.view._preview_window.hide)
+        self.assertEqual(self.view._preview_window.current_item(), self.item("b"))
 
     def test_replace_key_opens_the_dialog(self):
         self.select("a")

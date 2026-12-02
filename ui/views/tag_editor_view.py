@@ -35,7 +35,7 @@ from core.undo_stack import UndoStack
 from ui.dataset_events import Change
 from ui.style import LABEL_MUTED, set_label_role
 from ui.thumbnails import ThumbnailIconCache
-from ui.views.image_detail_view import ImageDetailDialog
+from ui.views.image_preview_window import ImagePreviewWindow
 from ui.views.tag_editor_dialogs import SET_EMPTY_ONLY, ReplaceTagDialog, ask_set_to_all_mode
 from ui.views.tag_editor_models import (
     COUNT_ORDERS, ImageListModel, SelectionTagsModel, TagCountsModel, TagKeyRole, arrange_entries, is_editable,
@@ -84,6 +84,7 @@ class TagEditorView(QWidget):
         self._selected: Optional[List[ImageItem]] = None   # 選んでいる画像（選択が変わったら None）
         self._category_labels: Dict[str, str] = {}
         self._suggester = None
+        self._preview_window: Optional[ImagePreviewWindow] = None   # 初めて開くときに作る
         cache = icon_cache or ThumbnailIconCache(box=THUMBNAIL_SIZE, limit=None, fit_to_box=True)
         self.image_model = ImageListModel(cache, self)
         self.tags_model = SelectionTagsModel(self)
@@ -142,14 +143,9 @@ class TagEditorView(QWidget):
         self.edit_image_filter.returnPressed.connect(self.apply_image_filter)
         layout.addWidget(self.edit_image_filter)
         filter_row = QHBoxLayout()
-        self.combo_filter_mode = QComboBox()
-        self.combo_filter_mode.addItems([
-            tr("すべて含む (AND)"), tr("どれかを含む (OR)"), tr("一方だけ含む (XOR)"), tr("すべて含まない (NOT)")])
-        self.combo_filter_mode.setToolTip(tr(
-            "複数のタグで絞り込むときの条件。XOR は、指定したタグのうちちょうど 1 つだけを持つ画像、"
-            "NOT は、指定したタグを 1 つも持たない画像"))
-        self.combo_filter_mode.currentIndexChanged.connect(self.apply_image_filter)
-        filter_row.addWidget(self.combo_filter_mode)
+        self.lbl_filter_mode = QLabel()          # 今の条件（条件は右の一覧のボタンで選ぶ）
+        set_label_role(self.lbl_filter_mode, LABEL_MUTED)
+        filter_row.addWidget(self.lbl_filter_mode)
         filter_row.addStretch()
         self.btn_clear_filter = QPushButton(tr("絞り込みを解除"))
         self.btn_clear_filter.clicked.connect(self.clear_image_filter)
@@ -161,6 +157,7 @@ class TagEditorView(QWidget):
         self.list_images.setIconSize(QSize(THUMBNAIL_SIZE, THUMBNAIL_SIZE))
         self.list_images.setUniformItemSizes(True)   # 行の高さを測り直さない（1 万枚でも速い）
         self.list_images.selectionModel().selectionChanged.connect(self._on_image_selection_changed)
+        self.list_images.selectionModel().currentChanged.connect(self._update_preview)
         self.list_images.doubleClicked.connect(self.open_preview)
         layout.addWidget(self.list_images)
         buttons = QHBoxLayout()
@@ -317,10 +314,21 @@ class TagEditorView(QWidget):
         buttons.addWidget(self.btn_add_listed)
         buttons.addWidget(self.btn_remove_listed)
         layout.addLayout(buttons)
-        self.btn_filter_listed = QPushButton(tr("🔍 選んだタグで画像を絞り込む"))
-        self.btn_filter_listed.setToolTip(tr("右の一覧で選んだタグで、左の画像を絞り込みます（条件は左の AND / OR / XOR / NOT）"))
-        self.btn_filter_listed.clicked.connect(self.filter_by_listed_tags)
-        layout.addWidget(self.btn_filter_listed)
+        layout.addWidget(QLabel(tr("選んだタグで、左の画像を絞り込む:")))
+        filter_buttons = QHBoxLayout()
+        self._filter_mode_group = QButtonGroup(self)
+        self.filter_mode_buttons: Dict[str, QPushButton] = {}
+        for mode_id, (mode, label, tip) in enumerate(self._filter_mode_choices()):
+            button = QPushButton(label)
+            button.setCheckable(True)
+            button.setToolTip(tip)
+            self._filter_mode_group.addButton(button, mode_id)
+            self.filter_mode_buttons[mode] = button
+            filter_buttons.addWidget(button)
+        self.filter_mode_buttons[FILTER_ALL].setChecked(True)
+        self._show_filter_mode()
+        self._filter_mode_group.idClicked.connect(self._on_filter_mode_clicked)
+        layout.addLayout(filter_buttons)
         return box
 
     def set_suggester(self, suggester) -> None:
@@ -351,7 +359,7 @@ class TagEditorView(QWidget):
         """
         self._filter_timer.stop()
         new_filter = (tuple(parse_tags(self.edit_image_filter.text())),
-                      FILTER_MODES[self.combo_filter_mode.currentIndex()])
+                      self.filter_mode())
         if new_filter == self._filter:
             return
         kept = self.selected_items()
@@ -372,8 +380,31 @@ class TagEditorView(QWidget):
         self.edit_image_filter.setText(", ".join(tags))
         self.apply_image_filter()
 
+    @staticmethod
+    def _filter_mode_choices() -> tuple:
+        """（条件, ボタンの文字, 説明）。ボタンの並びは FILTER_MODES と同じ。"""
+        return (
+            (FILTER_ALL, tr("AND"), tr("選んだタグを、すべて持つ画像")),
+            (FILTER_ANY, tr("OR"), tr("選んだタグのうち、どれかを持つ画像")),
+            (FILTER_XOR, tr("XOR"), tr("選んだタグのうち、ちょうど 1 つだけを持つ画像")),
+            (FILTER_NOT, tr("NOT"), tr("選んだタグを、1 つも持たない画像")),
+        )
+
+    def filter_mode(self) -> str:
+        """今の絞り込みの条件（FILTER_ALL・FILTER_ANY・FILTER_XOR・FILTER_NOT）。"""
+        return FILTER_MODES[self._filter_mode_group.checkedId()]
+
+    def _show_filter_mode(self) -> None:
+        self.lbl_filter_mode.setText(tr("条件: {mode}", mode=self._filter_mode_group.checkedButton().text()))
+
+    def _on_filter_mode_clicked(self, mode_id: int) -> None:
+        """条件のボタンを押した: 右の一覧でタグを選んでいればそのタグで、なければ入力欄のタグで絞り込む。"""
+        self._show_filter_mode()
+        if not self.filter_by_listed_tags():
+            self.apply_image_filter()
+
     def filter_by_listed_tags(self) -> bool:
-        """右の一覧で選んだタグで、画像を絞り込む（条件は、左のコンボボックスのまま）。選んでいなければ何もしない。"""
+        """右の一覧で選んだタグで、今の条件で画像を絞り込む。選んでいなければ何もしない。"""
         tags = self._listed_spellings()
         if not tags:
             return False
@@ -474,6 +505,7 @@ class TagEditorView(QWidget):
         self.tree_tags.expandAll()      # 画像ごとにタグを調整する作業なので、開いておくのが基本（上限は設けない）
         _select_keys(self.tree_tags, kept)
         self._refresh_counts()
+        self._update_preview()          # タグを編集したあとの、プレビューのタグの表示
 
     def _on_count_mode_toggled(self, _button, checked: bool) -> None:
         if checked:
@@ -532,7 +564,6 @@ class TagEditorView(QWidget):
         has_target = bool(items) if target == TARGET_SELECTED else self.image_model.rowCount() > 0
         self.btn_add_listed.setEnabled(has_target and listed)
         self.btn_remove_listed.setEnabled(has_target and listed)
-        self.btn_filter_listed.setEnabled(listed)
         self.btn_clear_filter.setEnabled(self.is_filtered() or bool(self.edit_image_filter.text()))
         self.btn_undo.setEnabled(self.undo_stack.can_undo)
         self.btn_redo.setEnabled(self.undo_stack.can_redo)
@@ -666,23 +697,33 @@ class TagEditorView(QWidget):
         return self._edit(items, lambda: TagSorter.sort_items(items, **options))
 
     def open_preview(self, index=None) -> bool:
-        """画像の一覧の index（渡さなければ今の行）の画像を、タブ2の拡大画面で大きく見る（T7）。
+        """画像の一覧の index（渡さなければ今の行）の画像を、別ウィンドウで大きく見る。
 
-        前後の画像への移動は、一覧に出している画像（絞り込み中は絞り込んだ画像）の中で行う。開いている間の
-        変更（キャプション・確認チェック）は、まとめて 1 回の Undo で戻せる（タブ2と同じ）。
+        ウィンドウは開いたままタグを編集でき（モーダルではない）、大きさと位置を自由に変えられる。開いている間は、
+        一覧で今の行を変えるたびに、その画像を表示する。タグの編集は普通のタグ編集と同じで、1 回ごとに Undo できる。
         """
         if index is None or not index.isValid():
             index = self.list_images.currentIndex()
-        item = self.image_model.item_at(index.row()) if index.isValid() else None
-        if item is None:
+        if not index.isValid() or self.image_model.item_at(index.row()) is None:
             return False
-        shown = self.image_model.items()
-        dialog = ImageDetailDialog(item, all_items=shown, parent=self)
-        try:
-            self._edit(shown, dialog.exec)
-        finally:
-            dialog.deleteLater()
+        if self._preview_window is None:
+            self._preview_window = ImagePreviewWindow(self)
+        self._show_in_preview(index)
+        self._preview_window.show()
+        self._preview_window.raise_()
+        self._preview_window.activateWindow()
         return True
+
+    def _show_in_preview(self, index) -> None:
+        """プレビューのウィンドウに、一覧の index の画像（なければ空）を出す。"""
+        row = index.row() if index.isValid() else -1
+        item = self.image_model.item_at(row) if row >= 0 else None
+        self._preview_window.set_item(item, row + 1, self.image_model.rowCount())
+
+    def _update_preview(self, *_args) -> None:
+        """プレビューを開いているときだけ、今の行の画像とタグの表示に合わせる。"""
+        if self._preview_window is not None and self._preview_window.isVisible():
+            self._show_in_preview(self.list_images.currentIndex())
 
     # ---------------------------------------------------------------- コピー・貼り付け（決定 f-1〜f-4）
     def copy_tags(self, *_args) -> bool:
