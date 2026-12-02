@@ -542,7 +542,7 @@ class TagEditorView(QWidget):
         if not items or not tags:
             return False
         position = self._position()
-        changed = self._edit(items, lambda: add_tags_at(items, tags, position))
+        changed = self._edit(items, partial(add_tags_at, items, tags, position, cache=self._key_cache))
         if changed:
             self.edit_tag.clear()
         return changed
@@ -555,8 +555,10 @@ class TagEditorView(QWidget):
         single = [(self.tags_model.item_at(index), self.tags_model.usage_at(index))
                   for index in rows if index.internalId()]
 
+        cache = self._key_cache
+
         def remove():
-            remove_tags(items, [variant for usage in whole if usage for variant in usage.variants])
+            remove_tags(items, [variant for usage in whole if usage for variant in usage.variants], cache=cache)
             for item, usage in single:
                 if item is not None and usage is not None:
                     remove_tag_from_item(item, usage.key)
@@ -568,7 +570,7 @@ class TagEditorView(QWidget):
         items = self.selected_items()
         if usage is None or len(new_tags) != 1 or not items:
             return False
-        changed = self._edit(items, lambda: replace_tag(items, usage.variants[0], new_tags[0]))
+        changed = self._edit(items, partial(replace_tag, items, usage.variants[0], new_tags[0], cache=self._key_cache))
         if changed:
             self.edit_tag.clear()
         return changed
@@ -601,7 +603,7 @@ class TagEditorView(QWidget):
         items = self.target_items(TARGET_ALL)
         changed: List[ImageItem] = []
         if items and old.strip() and new.strip():
-            self._edit(items, lambda: changed.extend(replace_tag(items, old, new)))
+            self._edit(items, partial(replace_all_collecting, changed, items, old, new, self._key_cache))
         return len(changed)
 
     def open_replace_dialog(self, *_args) -> int:
@@ -677,7 +679,7 @@ class TagEditorView(QWidget):
         items, tags = self.selected_items(), self._clipboard_tags()
         if not items or not tags:
             return False
-        return self._edit(items, lambda: add_tags_at(items, tags, POSITION_END))
+        return self._edit(items, partial(add_tags_at, items, tags, POSITION_END, cache=self._key_cache))
 
     def set_tags_to_all_images(self, *_args) -> bool:
         """1 枚の画像のタグを、タグが空の画像だけか、全画像（置き換え）に設定する（確認してから。1 回の Undo）。
@@ -736,13 +738,13 @@ class TagEditorView(QWidget):
         if not items or not tags:
             return False
         position = self._position()
-        return self._edit(items, lambda: add_tags_at(items, tags, position))
+        return self._edit(items, partial(add_tags_at, items, tags, position, cache=self._key_cache))
 
     def remove_tags_from(self, target: str, tags: Sequence[str]) -> bool:
         items, tags = self.target_items(target), list(tags)
         if not items or not tags:
             return False
-        return self._edit(items, lambda: remove_tags(items, tags))
+        return self._edit(items, partial(remove_tags, items, tags, cache=self._key_cache))
 
     # ================================================================ ホットキー（段階 5、BDTM と同じ既定のキー）
     def _build_shortcuts(self) -> None:
@@ -854,6 +856,12 @@ class TagEditorView(QWidget):
 
 def _is_text_input(widget: Optional[QWidget]) -> bool:
     return isinstance(widget, (QLineEdit, QTextEdit, QPlainTextEdit))
+
+
+def replace_all_collecting(changed: List[ImageItem], items: Sequence[ImageItem], old: str, new: str,
+                           cache: TagKeyCache) -> None:
+    """replace_tag の結果（変えた画像）を changed に入れる（self を持たない呼び出しにするため）。"""
+    changed.extend(replace_tag(items, old, new, cache=cache))
 
 
 def _category_label(labels: Dict[str, str], category_id: str) -> str:

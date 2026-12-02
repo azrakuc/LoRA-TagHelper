@@ -17,11 +17,14 @@
 """
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
 
 from .dataset import ImageItem
 from .tag_dictionary import normalize_tag
 from core.i18n import tr
+
+if TYPE_CHECKING:   # tag_index が tag_edit_service を読み込むので、実行時には読み込まない
+    from .tag_index import TagKeyCache
 
 MATCH_EXACT = "exact"
 MATCH_NORMALIZED = "normalized"
@@ -43,6 +46,15 @@ def tag_key_function(match: Match = MATCH_NORMALIZED) -> Callable[[str], str]:
     if match == MATCH_NORMALIZED:
         return normalize_tag
     raise ValueError(tr("不明な一致判定です: {match!r}", match=match))
+
+
+def _usable_cache(cache: "Optional[TagKeyCache]", match: Match) -> "Optional[TagKeyCache]":
+    """TagKeyCache（正規化したキーの集合を覚える）は、match が MATCH_NORMALIZED のときだけ使える。
+
+    ``cache`` を渡すと、「その画像にあるか」を、画像ごとにタグを 1 つずつ調べずに、覚えたキーの集合で調べる
+    （1 万枚の全画像の追加・削除・置き換えで数百 ms 減る）。結果は渡さないときと同じ。
+    """
+    return cache if match == MATCH_NORMALIZED else None
 
 
 class _KeyMemo(dict):
@@ -75,14 +87,23 @@ def unique_tags(tags: Iterable[str], match: Match = MATCH_NORMALIZED) -> List[st
 
 
 def plan_additions(items: Sequence[ImageItem], tags: Iterable[str],
-                   match: Match = MATCH_NORMALIZED) -> Additions:
+                   match: Match = MATCH_NORMALIZED, cache: "Optional[TagKeyCache]" = None) -> Additions:
     """各画像に追加されるタグ（まだ付いていないものだけ）を計算する。何も変えない。
 
-    追加されるタグがある画像だけを返す。
+    追加されるタグがある画像だけを返す。cache は ``_usable_cache`` を参照。
     """
     key = _KeyMemo(tag_key_function(match))
     wanted = unique_tags(tags, match)
     plan: Additions = []
+    cache = _usable_cache(cache, match)
+    if cache is not None:
+        wanted_keys = [(tag, cache.key_of[tag]) for tag in wanted]
+        for item in items:
+            present = cache.keys(item.current_tags).keys
+            additions = [tag for tag, tag_key in wanted_keys if tag_key not in present]
+            if additions:
+                plan.append((item, additions))
+        return plan
     for item in items:
         present = {key[tag] for tag in item.current_tags}
         additions = [tag for tag in wanted if key[tag] not in present]
@@ -106,7 +127,7 @@ def add_tags(items: Sequence[ImageItem], tags: Iterable[str],
 
 
 def add_tags_at(items: Sequence[ImageItem], tags: Iterable[str], position: Union[str, int] = POSITION_END,
-                match: Match = MATCH_NORMALIZED) -> Additions:
+                match: Match = MATCH_NORMALIZED, cache: "Optional[TagKeyCache]" = None) -> Additions:
     """まだ付いていないタグを、指定した位置にまとめて追加する（タグエディタ、v0.15）。
 
     position は POSITION_START（先頭）・POSITION_END（末尾）か、番号（0 始まり。その位置の前に入れる。
@@ -114,7 +135,7 @@ def add_tags_at(items: Sequence[ImageItem], tags: Iterable[str], position: Union
     """
     if not (position in (POSITION_START, POSITION_END) or _is_index(position)):
         raise ValueError(tr("不明な追加の位置です: {position!r}", position=position))
-    plan = plan_additions(items, tags, match)
+    plan = plan_additions(items, tags, match, cache)
     for item, additions in plan:
         tags_now = item.current_tags
         if position == POSITION_START:
@@ -133,7 +154,8 @@ def _is_index(value: object) -> bool:
 
 
 def remove_tags(items: Sequence[ImageItem], tags: Iterable[str],
-                match: Match = MATCH_NORMALIZED, *, keep_original: bool = False) -> List[ImageItem]:
+                match: Match = MATCH_NORMALIZED, *, keep_original: bool = False,
+                cache: "Optional[TagKeyCache]" = None) -> List[ImageItem]:
     """指定したタグ（match で同じとみなすものすべて）を取り除く。変更した画像を返す。
 
     keep_original=True のときは、元のキャプション（original_tags）にあったタグは残す
@@ -143,7 +165,10 @@ def remove_tags(items: Sequence[ImageItem], tags: Iterable[str],
     targets = {key[tag] for tag in tags}
     targets.discard("")
     changed = []
+    cache = _usable_cache(cache, match)
     for item in items:
+        if cache is not None and targets.isdisjoint(cache.keys(item.current_tags).keys):
+            continue    # 消すタグがない画像（ほとんどの画像）は、タグを 1 つずつ調べない
         protected = {key[tag] for tag in item.original_tags} if keep_original else set()
         kept = [tag for tag in item.current_tags if key[tag] not in targets or key[tag] in protected]
         if kept != item.current_tags:
@@ -153,7 +178,7 @@ def remove_tags(items: Sequence[ImageItem], tags: Iterable[str],
 
 
 def replace_tag(items: Sequence[ImageItem], old: str, new: str,
-                match: Match = MATCH_NORMALIZED) -> List[ImageItem]:
+                match: Match = MATCH_NORMALIZED, cache: "Optional[TagKeyCache]" = None) -> List[ImageItem]:
     """old と同じタグ（すべての表記）を new に置き換える。変更した画像を返す。
 
     - 最初に見つかった位置に new を1つだけ入れ、残りの old は取り除く。
@@ -163,7 +188,10 @@ def replace_tag(items: Sequence[ImageItem], old: str, new: str,
     key = _KeyMemo(tag_key_function(match))
     old_key, new_key = key[old], key[new]
     changed = []
+    cache = _usable_cache(cache, match) if old_key else None    # 空のキーは、集合には入っていない
     for item in items:
+        if cache is not None and old_key not in cache.keys(item.current_tags).keys:
+            continue
         if not any(key[tag] == old_key for tag in item.current_tags):
             continue
         inserted = new_key != old_key and any(key[tag] == new_key for tag in item.current_tags)

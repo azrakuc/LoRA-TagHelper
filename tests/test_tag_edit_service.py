@@ -1,5 +1,6 @@
 """Tests for core.tag_edit_service (Issue #1)."""
 
+import random
 import unittest
 
 from core.dataset import ImageItem
@@ -7,6 +8,7 @@ from core.tag_edit_service import (
     MATCH_EXACT,
     MATCH_NORMALIZED,
     add_tags,
+    add_tags_at,
     plan_additions,
     remove_tags,
     replace_tag,
@@ -15,6 +17,7 @@ from core.tag_edit_service import (
     tags_on_every_item,
     unique_tags,
 )
+from core.tag_index import TagKeyCache
 from tests.helpers import TempDirTestCase
 
 
@@ -177,6 +180,75 @@ class BooruRoundTripTest(TempDirTestCase):
             for key in keys:
                 self.assertEqual(to_booru(to_caption(key, style)), key, (key, style))
 
+
+
+class KeyCacheEquivalenceTest(unittest.TestCase):
+    """TagKeyCache を渡した追加・削除・置き換えは、渡さないときと同じ結果になる（v0.15 段階 6）。"""
+
+    VOCAB = ["1girl", "Smile", "smile", "long_hair", "long hair", "LONG_HAIR", "red_eyes", "solo", "", "  ", "blush"]
+
+    def random_items(self, rng, count=60):
+        return [make_item(rng.sample(self.VOCAB, rng.randint(0, 7))) for _ in range(count)]
+
+    @staticmethod
+    def copy_items(items):
+        return [make_item(item.current_tags, item.original_tags) for item in items]
+
+    def run_both(self, operation, seed):
+        rng = random.Random(seed)
+        plain = self.random_items(rng)
+        cached = self.copy_items(plain)
+        cache = TagKeyCache()
+        expected = operation(plain, None)
+        actual = operation(cached, cache)
+        self.assertEqual([item.current_tags for item in cached], [item.current_tags for item in plain])
+        return expected, actual, plain, cached
+
+    def test_add_tags_at(self):
+        for seed in range(20):
+            for position in ("start", "end", 2):
+                expected, actual, plain, cached = self.run_both(
+                    lambda items, cache: add_tags_at(items, ["long hair", "Blush", "new_tag"], position, cache=cache), seed)
+                self.assertEqual([(plain.index(i), t) for i, t in expected],
+                                 [(cached.index(i), t) for i, t in actual])
+
+    def test_plan_additions(self):
+        for seed in range(20):
+            expected, actual, plain, cached = self.run_both(
+                lambda items, cache: plan_additions(items, ["SMILE", "solo", " "], cache=cache), seed)
+            self.assertEqual([(plain.index(i), t) for i, t in expected], [(cached.index(i), t) for i, t in actual])
+
+    def test_remove_tags(self):
+        for seed in range(20):
+            for keep_original in (False, True):
+                expected, actual, plain, cached = self.run_both(
+                    lambda items, cache: remove_tags(items, ["long_hair", "SMILE"], keep_original=keep_original,
+                                                     cache=cache), seed)
+                self.assertEqual([plain.index(i) for i in expected], [cached.index(i) for i in actual])
+
+    def test_replace_tag(self):
+        for seed in range(20):
+            for old, new in (("long hair", "hair"), ("smile", "SMILE"), ("blush", "smile"), ("red_eyes", "red_eyes")):
+                expected, actual, plain, cached = self.run_both(
+                    lambda items, cache: replace_tag(items, old, new, cache=cache), seed)
+                self.assertEqual([plain.index(i) for i in expected], [cached.index(i) for i in actual])
+
+    def test_cache_is_ignored_unless_matching_is_normalized(self):
+        items = [make_item(["Smile", "smile"]), make_item(["Smile"])]
+        cache = TagKeyCache()
+        changed = remove_tags(items, ["smile"], MATCH_EXACT, cache=cache)       # 完全一致なので、Smile は残る
+        self.assertEqual([item.current_tags for item in items], [["Smile"], ["Smile"]])
+        self.assertEqual(len(changed), 1)
+        self.assertEqual(len(plan_additions(items, ["smile"], MATCH_EXACT, cache)), 2)
+        self.assertEqual(len(plan_additions(items, ["smile"], cache=cache)), 0)
+
+    def test_the_cache_follows_edits_made_to_the_lists(self):
+        item = make_item(["a", "b"])
+        cache = TagKeyCache()
+        self.assertEqual(add_tags_at([item], ["c"], "end", cache=cache)[0][1], ["c"])
+        self.assertEqual(add_tags_at([item], ["c"], "end", cache=cache), [])    # 同じリストが変わっても、古い結果を使わない
+        remove_tags([item], ["a"], cache=cache)
+        self.assertEqual(plan_additions([item], ["a"], cache=cache)[0][1], ["a"])
 
 if __name__ == "__main__":
     unittest.main()

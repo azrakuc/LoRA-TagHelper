@@ -101,27 +101,44 @@ class TagIndex:
         """items の今のタグに合わせる。数え直した画像（増えた・消えた・変わった）の数を返す。"""
         old = self._counted
         current: Dict[int, _Counted] = {}
-        added: List[_Keys] = []
-        removed: List[_Keys] = []
+        # 足す・引くのは、キー（と表記）の「差」だけ。1 つのタグを全画像に足したときに、1 万枚 × 30 タグを
+        # 引いて足し直さずに済む（v0.15 段階 6）
+        added_keys: List[frozenset] = []
+        removed_keys: List[frozenset] = []
+        added_spellings: List[frozenset] = []
+        removed_spellings: List[frozenset] = []
+        recounted = 0
         keys_of = self.cache.keys
         for item in items:
             record = old.pop(id(item), None)
             if record is not None and record.item is item and record.tags == item.current_tags:
                 current[id(item)] = record
                 continue
-            if record is not None:
-                removed.append(record.keys)
+            recounted += 1
             keys = keys_of(item.current_tags)
             current[id(item)] = _Counted(item, list(item.current_tags), keys)
-            added.append(keys)
-        removed.extend(record.keys for record in old.values())   # データセットから消えた画像
+            if record is None or record.item is not item:
+                if record is not None:      # 同じ id の別の画像（前の画像は消えた）
+                    removed_keys.append(record.keys.keys)
+                    removed_spellings.append(record.keys.spellings)
+                added_keys.append(keys.keys)
+                added_spellings.append(keys.spellings)
+            else:
+                before = record.keys
+                added_keys.append(keys.keys - before.keys)
+                removed_keys.append(before.keys - keys.keys)
+                added_spellings.append(keys.spellings - before.spellings)
+                removed_spellings.append(before.spellings - keys.spellings)
+        for record in old.values():     # データセットから消えた画像
+            removed_keys.append(record.keys.keys)
+            removed_spellings.append(record.keys.spellings)
         # 足す分・引く分は、まとめて数えてから 1 回で足し引きする（Counter は C で数えるので、1 件ずつより速い）
-        self._counts.update(chain.from_iterable(keys.keys for keys in added))
-        self._spellings.update(chain.from_iterable(keys.spellings for keys in added))
-        _subtract(self._counts, Counter(chain.from_iterable(keys.keys for keys in removed)))
-        _subtract(self._spellings, Counter(chain.from_iterable(keys.spellings for keys in removed)))
+        self._counts.update(chain.from_iterable(added_keys))
+        self._spellings.update(chain.from_iterable(added_spellings))
+        _subtract(self._counts, Counter(chain.from_iterable(removed_keys)))
+        _subtract(self._spellings, Counter(chain.from_iterable(removed_spellings)))
         self._counted = current
-        return len(added) + len(old)
+        return recounted + len(old)
 
     def __len__(self) -> int:
         """タグ（キー）の種類の数。"""
