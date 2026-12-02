@@ -99,11 +99,15 @@ class TagCleaner:
     def update_summaries(self, check_before_delete_tags: List[str]) -> None:
         """現在の各画像のタグ状態から要チェックタグの集計を更新"""
         self.tag_summaries.clear()
-        for tag in check_before_delete_tags:
-            summary = CheckTagSummary(tag)
-            for item in self.dataset.items:
-                if item.has_txt and tag in item.current_tags:
-                    summary.matching_items.append(item)
+        # 全画像を 1 回だけ見る（要チェックタグごとに全画像を見ると、1 万枚 × 76 個で約 0.5 秒かかり、
+        # Undo・Redo のたびに走っていた。v0.15 段階 6）。結果（要チェックタグの順、画像の順）は同じ
+        summaries = {tag: CheckTagSummary(tag) for tag in check_before_delete_tags}
+        wanted = summaries.keys()
+        for item in self.dataset.items:
+            if item.has_txt:
+                for tag in wanted & item.current_tags:    # 表記が完全に同じタグだけ（今までと同じ）
+                    summaries[tag].matching_items.append(item)
+        for tag, summary in summaries.items():
             if summary.total_count > 0:
                 self.tag_summaries[tag] = summary
 

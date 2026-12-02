@@ -125,3 +125,33 @@ class TagCleanerTest(TempDirTestCase):
         # The same tag typed twice is added once.
         self.assertEqual(cleaner.add_tags_to_items("new tag, new_tag, new tag", [first]), 1)
         self.assertEqual(first.current_tags, ["a", "b", "c", "new tag"])
+
+
+class UpdateSummariesSinglePassTest(TempDirTestCase):
+    """要チェックタグの集計は、要チェックタグごとに全画像を見ていたときと同じ結果になる（v0.15 段階 6）。"""
+
+    VOCAB = ["a", "A", "b", "c", "long hair", "long_hair", "", "d", "e"]
+
+    @staticmethod
+    def one_tag_at_a_time(dataset, check_tags):
+        result = {}
+        for tag in check_tags:
+            matching = [item for item in dataset.items if item.has_txt and tag in item.current_tags]
+            if matching:
+                result[tag] = matching
+        return result
+
+    def test_same_summaries_as_one_pass_per_tag(self):
+        import random
+        rng = random.Random(3)
+        captions = {f"{n}.png": ", ".join(rng.sample(self.VOCAB, rng.randint(1, 6))) for n in range(40)}
+        captions["none.png"] = None                        # txt のない画像は数えない
+        dataset = DatasetModel(str(self.make_dataset_folder(captions)))
+        cleaner = TagCleaner(dataset)
+        dataset.items[3].current_tags.append("a")          # 同じタグが 2 回ある画像は 1 回だけ数える
+        for check_tags in (["a", "b", "zzz"], ["long hair", "long_hair", "A", "a", "a"], [], ["", "d"]):
+            cleaner.update_summaries(check_tags)
+            expected = self.one_tag_at_a_time(dataset, check_tags)
+            self.assertEqual(list(cleaner.tag_summaries), list(dict.fromkeys(t for t in check_tags if t in expected)))
+            for tag, matching in expected.items():
+                self.assertEqual(cleaner.tag_summaries[tag].matching_items, matching)
