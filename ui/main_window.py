@@ -16,6 +16,7 @@ from core.tag_translation import STORE_FILE_NAME, TagTranslator, TranslationStor
 from core.backup_manager import BackupManager
 from core.undo_stack import UndoStack
 from ui.dataset_events import Change, DatasetEvents
+from ui.gc_tuning import freeze_long_lived_objects
 from core.tag_suggester import TagSuggester
 from ui.views.tag_manager_view import TagManagerView
 from ui.views.tag_cleansing_view import TagCleansingView
@@ -39,8 +40,11 @@ from ui.views import (
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, config_mgr: ConfigManager = None):
+    def __init__(self, config_mgr: ConfigManager = None, freeze_heap_after_load: bool = False):
+        """freeze_heap_after_load: データセットを読み込んだあと、長く残るオブジェクトを GC の対象から外す
+        （ui/gc_tuning.py。アプリの起動だけが True にする。テストでは回収のしかたを変えない）。"""
         super().__init__()
+        self._freeze_heap_after_load = freeze_heap_after_load
         title = tr("LoRA-TagHelper - LoRAタグ整理・削除支援ツール")
         if IS_DEV_BUILD:
             title += tr(" [開発版 v{version}]", version=__version__)
@@ -294,6 +298,8 @@ class MainWindow(QMainWindow):
             self.cleaner.strip_weighted_tags(self.config_mgr.protected_tags)
         self.history_mgr.register_project(folder_path)
         self.events.notify(Change.LOADED, clear_copy=True)
+        if self._freeze_heap_after_load:
+            freeze_long_lived_objects()
         if self.dataset_view.last_empty_txt_backup_path:
             self.status_bar.showMessage(
                 tr("空txt作成前のバックアップを作成しました: {path}",

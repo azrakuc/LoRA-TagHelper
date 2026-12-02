@@ -36,10 +36,17 @@ PROBE_TAG = "bench_ui_probe"
 REPLACED_TAG = "bench_ui_replaced"
 
 
-def median_ms(app: QApplication, func: Callable[[], object], repeat: int, between: Callable[[], object] = None) -> float:
-    """func を repeat 回測り、真ん中の値（ms）を返す。between は測らずに毎回あとで呼ぶ（元に戻す）。"""
+def median_ms(app: QApplication, func: Callable[[], object], repeat: int,
+              between: Callable[[], object] = None, before: Callable[[], object] = None) -> tuple[float, float]:
+    """func を repeat 回測り、（真ん中の値, 最大）（ms）を返す。
+
+    before は測る前に、between は測ったあとに毎回呼ぶ（測らない。準備と、元に戻す処理）。
+    最大は、全世代の GC が重なって画面が止まる回を見るためのもの。"""
     values = []
     for _ in range(repeat):
+        if before is not None:
+            before()
+            app.processEvents()
         start = time.perf_counter()
         func()
         app.processEvents()
@@ -47,7 +54,7 @@ def median_ms(app: QApplication, func: Callable[[], object], repeat: int, betwee
         if between is not None:
             between()
             app.processEvents()
-    return statistics.median(values)
+    return statistics.median(values), max(values)
 
 
 def make_dataset(work: Path, images: int) -> Path:
@@ -65,6 +72,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--images", type=int, default=10000)
     parser.add_argument("--dataset", type=Path, default=None, help="仮のデータセットの代わりに読むフォルダ")
     parser.add_argument("--repeat", type=int, default=5)
+    parser.add_argument("--freeze", action="store_true", help="アプリの起動と同じく、読み込みのあとに gc.freeze する")
     args = parser.parse_args(argv)
     work = args.work_dir
     work.mkdir(parents=True, exist_ok=True)
@@ -72,11 +80,9 @@ def main(argv: list[str]) -> int:
     repeat = args.repeat
 
     app = QApplication.instance() or QApplication([])
-    rows: list[tuple[str, float]] = []
-
-    def report(label: str, value: float) -> None:
-        rows.append((label, value))
-        print(f"{label:46} {value:9.1f}", flush=True)
+    def report(label: str, value: tuple[float, float]) -> None:
+        median, worst = value
+        print(f"{label:46} {median:9.1f} {worst:9.1f}", flush=True)
 
     with tempfile.TemporaryDirectory(dir=work) as scratch, \
             mock.patch("core.history_manager.DEFAULT_HISTORY_FILE", Path(scratch) / "history.json"), \
@@ -89,9 +95,9 @@ def main(argv: list[str]) -> int:
 
         config = ConfigManager(Path(scratch) / "config.json")
         config.ui_settings["auto_clean_on_load"] = False
-        window = MainWindow(config)
-        dataset, undo = window.dataset, window.undo_stack
-        print(f"{'処理':44} 中央値 (ms)   [{folder.name}]")
+        window = MainWindow(config, freeze_heap_after_load=args.freeze)
+        dataset = window.dataset
+        print(f"{'処理':44} 中央値 (ms)  最大 (ms)  [{folder.name}]")
 
         report("読み込み dataset.load", median_ms(app, lambda: dataset.load(str(folder)), 1))
         report("読み込みのあとの画面の準備", median_ms(app, lambda: window._on_folder_loaded(str(folder)), 1))
@@ -119,11 +125,17 @@ def main(argv: list[str]) -> int:
             window._undo()
 
         def measure_edits(prefix: str) -> None:
-            report(f"{prefix}全画像に追加",
-                   median_ms(app, lambda: editor.add_tags_to(TARGET_ALL, [PROBE_TAG]), repeat, undo_it))
-            editor.add_tags_to(TARGET_ALL, [PROBE_TAG])
-            report(f"{prefix}  Undo（MainWindow）", median_ms(app, undo_it, 1))
-            report(f"{prefix}  Redo（MainWindow）", median_ms(app, window._redo, 1, undo_it))
+            def add_all():
+                editor.add_tags_to(TARGET_ALL, [PROBE_TAG])
+
+            report(f"{prefix}全画像に追加", median_ms(app, add_all, repeat, undo_it))
+            report(f"{prefix}  Undo（MainWindow）", median_ms(app, undo_it, repeat, before=add_all))
+
+            def add_and_undo():
+                add_all()
+                undo_it()
+
+            report(f"{prefix}  Redo（MainWindow）", median_ms(app, window._redo, repeat, undo_it, add_and_undo))
             report(f"{prefix}全画像から削除（最も多いタグ）",
                    median_ms(app, lambda: editor.remove_tags_from(TARGET_ALL, [common]), repeat, undo_it))
             report(f"{prefix}全画像で置き換え（最も多いタグ）",

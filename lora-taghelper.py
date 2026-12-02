@@ -48,7 +48,7 @@ def main():
     config_mgr = ConfigManager()
     install_translations(app, config_mgr.language)
 
-    window = MainWindow(config_mgr)
+    window = MainWindow(config_mgr, freeze_heap_after_load=True)
 
     # コマンドライン引数にフォルダが渡された場合は自動読込
     if len(sys.argv) > 1:
