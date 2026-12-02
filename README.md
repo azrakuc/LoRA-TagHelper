@@ -18,7 +18,7 @@ Current version: **v0.15.dev0**. All versions are listed under [Tags](https://gi
 - **Japanese or English UI:** Choose the display language on the settings tab (it follows the OS language by default).
 - **Safe saving:** Files do not change until you press Save. A backup is made automatically before saving, so you can always restore the originals. `Ctrl+Z` undoes changes.
 
-Information is sent outside your computer only when you use AI tag completion, or automatic tag translation if you set it up. To check for a new version, the app sends only its name and version to GitHub (at startup; you can turn this off).
+Information is sent outside your computer only when you use AI tag completion, or automatic tag translation if you set it up. AI tag completion can send a shrunken copy of an image (only when you attach one). Make sure you have the rights to the images and follow the terms of the service you use. To check for a new version, the app sends only its name and version to GitHub (at startup; you can turn this off).
 
 ## Getting started (Windows)
 
@@ -43,7 +43,9 @@ For other operating systems and the dictionary files to prepare first, see the u
 
 [MIT License](LICENSE). Copyright (c) 2026 azrakuc.
 
-The libraries this tool uses keep their own licenses (PySide6 is LGPL-3.0; the others are MIT or Apache-2.0). In the app, see Help → About LoRA-TagHelper.
+The libraries this tool uses keep their own licenses (PySide6 is LGPL-3.0; the others are MIT or Apache-2.0). They are not bundled with this repository; `setup.bat` installs them with pip, and pip also installs the libraries they depend on, each under its own license. In the app, see Help → About LoRA-TagHelper.
+
+The Danbooru tag CSV is third-party data and is not included. Follow the terms of where you get it.
 
 ---
 
@@ -65,7 +67,7 @@ LoRA 学習用画像のキャプション（`.txt`）に書かれたタグを、
 - **日本語・英語の表示:** 設定画面で表示言語を選べます（初期設定は OS の言語に合わせます）。
 - **安全な保存:** 保存ボタンを押すまでファイルは変わりません。保存の前に自動でバックアップを作り、いつでも元に戻せます。`Ctrl+Z` で取り消しもできます。
 
-外部に情報を送るのは、AIタグ補完と、設定した場合のタグの自動翻訳を使ったときだけです。新しい版の確認では、アプリの名前と版だけを GitHub に送ります（起動時。設定でオフにできます）。
+外部に情報を送るのは、AIタグ補完と、設定した場合のタグの自動翻訳を使ったときだけです。新しい版の確認では、アプリの名前と版だけを GitHub に送ります（起動時。設定でオフにできます）。AIタグ補完では、画像を添付したときだけ、小さくした画像も送られます。画像の権利と、送信先のサービスの規約は、利用者が確認してください。
 
 ### はじめ方（Windows）
 
@@ -90,4 +92,6 @@ Python 3.10 以降が必要です。
 
 [MIT License](LICENSE) です。Copyright (c) 2026 azrakuc
 
-このツールが使っているライブラリには、それぞれのライセンスが適用されます（PySide6 は LGPL-3.0、ほかは MIT または Apache-2.0）。アプリでは「ヘルプ」→「LoRA-TagHelper について」で確認できます。
+このツールが使っているライブラリには、それぞれのライセンスが適用されます（PySide6 は LGPL-3.0、ほかは MIT または Apache-2.0）。これらはリポジトリに含まれません。`setup.bat` が pip で入れ、ライブラリが使うライブラリも pip が入れます（それぞれのライセンスに従います）。アプリでは「ヘルプ」→「LoRA-TagHelper について」で確認できます。
+
+Danbooru タグ CSV は第三者のデータで、同梱していません。入手元の条件に従ってください。
