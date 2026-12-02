@@ -26,7 +26,8 @@ from core.tag_edit_service import (
     set_tags, unique_tags,
 )
 from core.tag_index import (
-    FILTER_ALL, FILTER_ANY, SelectionTag, TagIndex, TagKeyCache, filter_items, summarize_selection,
+    FILTER_ALL, FILTER_ANY, FILTER_NOT, FILTER_XOR, SelectionTag, TagIndex, TagKeyCache, filter_items,
+    summarize_selection,
 )
 from core.tag_parser import parse_tags
 from core.tag_sorter import TagSorter, sort_options
@@ -51,7 +52,7 @@ CATEGORY_COLUMN_WIDTH = 200   # 「衣装・装飾・アクセサリー」が切
 POSITION_CHOICES = (POSITION_START, POSITION_END, "index")
 
 # 画像の絞り込みの条件（コンボボックスの順）
-FILTER_MODES = (FILTER_ALL, FILTER_ANY)
+FILTER_MODES = (FILTER_ALL, FILTER_ANY, FILTER_XOR, FILTER_NOT)
 FILTER_DELAY_MS = 250
 
 # 右の一覧のタグを追加・削除する対象（コンボボックスの順）
@@ -142,8 +143,11 @@ class TagEditorView(QWidget):
         layout.addWidget(self.edit_image_filter)
         filter_row = QHBoxLayout()
         self.combo_filter_mode = QComboBox()
-        self.combo_filter_mode.addItems([tr("すべて含む (AND)"), tr("どれかを含む (OR)")])
-        self.combo_filter_mode.setToolTip(tr("複数のタグで絞り込むときの条件"))
+        self.combo_filter_mode.addItems([
+            tr("すべて含む (AND)"), tr("どれかを含む (OR)"), tr("一方だけ含む (XOR)"), tr("すべて含まない (NOT)")])
+        self.combo_filter_mode.setToolTip(tr(
+            "複数のタグで絞り込むときの条件。XOR は、指定したタグのうちちょうど 1 つだけを持つ画像、"
+            "NOT は、指定したタグを 1 つも持たない画像"))
         self.combo_filter_mode.currentIndexChanged.connect(self.apply_image_filter)
         filter_row.addWidget(self.combo_filter_mode)
         filter_row.addStretch()
@@ -189,6 +193,17 @@ class TagEditorView(QWidget):
             header.resizeSection(column, width)
         self.tree_tags.selectionModel().selectionChanged.connect(self._update_buttons)
         layout.addWidget(self.tree_tags, stretch=1)
+        fold_row = QHBoxLayout()
+        self.btn_expand_all = QPushButton(tr("すべて開く"))
+        self.btn_expand_all.setToolTip(tr("タグごとの画像の行を、すべて開きます"))
+        self.btn_expand_all.clicked.connect(self.tree_tags.expandAll)
+        self.btn_collapse_all = QPushButton(tr("すべて閉じる"))
+        self.btn_collapse_all.setToolTip(tr("タグごとの画像の行を、すべて閉じます"))
+        self.btn_collapse_all.clicked.connect(self.tree_tags.collapseAll)
+        fold_row.addWidget(self.btn_expand_all)
+        fold_row.addWidget(self.btn_collapse_all)
+        fold_row.addStretch()
+        layout.addLayout(fold_row)
 
         add_row = QHBoxLayout()
         self.edit_tag = TagAutocompleteLineEdit()
@@ -302,6 +317,10 @@ class TagEditorView(QWidget):
         buttons.addWidget(self.btn_add_listed)
         buttons.addWidget(self.btn_remove_listed)
         layout.addLayout(buttons)
+        self.btn_filter_listed = QPushButton(tr("🔍 選んだタグで画像を絞り込む"))
+        self.btn_filter_listed.setToolTip(tr("右の一覧で選んだタグで、左の画像を絞り込みます（条件は左の AND / OR / XOR / NOT）"))
+        self.btn_filter_listed.clicked.connect(self.filter_by_listed_tags)
+        layout.addWidget(self.btn_filter_listed)
         return box
 
     def set_suggester(self, suggester) -> None:
@@ -352,6 +371,14 @@ class TagEditorView(QWidget):
         """tags で画像を絞り込む（入力欄に入れて、すぐに絞り込む）。"""
         self.edit_image_filter.setText(", ".join(tags))
         self.apply_image_filter()
+
+    def filter_by_listed_tags(self) -> bool:
+        """右の一覧で選んだタグで、画像を絞り込む（条件は、左のコンボボックスのまま）。選んでいなければ何もしない。"""
+        tags = self._listed_spellings()
+        if not tags:
+            return False
+        self.filter_by_tags(tags)
+        return True
 
     def filter_by_selected_tags(self) -> bool:
         """中央の一覧で選んだタグ（なければ右の一覧で選んだタグ）で、画像を絞り込む。"""
@@ -444,6 +471,7 @@ class TagEditorView(QWidget):
         self._summary = summarize_selection(items, self._key_cache, classify=self._category_of.__getitem__)
         # モデル（子の部品）に画面のメソッドを持たせない（循環して画面が消えなくなる。#23）
         self.tags_model.set_summary(self._summary, len(items), partial(_category_label, self._category_labels))
+        self.tree_tags.expandAll()      # 画像ごとにタグを調整する作業なので、開いておくのが基本（上限は設けない）
         _select_keys(self.tree_tags, kept)
         self._refresh_counts()
 
@@ -504,6 +532,7 @@ class TagEditorView(QWidget):
         has_target = bool(items) if target == TARGET_SELECTED else self.image_model.rowCount() > 0
         self.btn_add_listed.setEnabled(has_target and listed)
         self.btn_remove_listed.setEnabled(has_target and listed)
+        self.btn_filter_listed.setEnabled(listed)
         self.btn_clear_filter.setEnabled(self.is_filtered() or bool(self.edit_image_filter.text()))
         self.btn_undo.setEnabled(self.undo_stack.can_undo)
         self.btn_redo.setEnabled(self.undo_stack.can_redo)

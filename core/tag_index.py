@@ -162,13 +162,16 @@ class TagIndex:
 # 複数のタグで画像を絞り込むときの条件
 FILTER_ALL = "all"   # すべてのタグを持つ画像（AND）
 FILTER_ANY = "any"   # どれかのタグを持つ画像（OR）
+FILTER_XOR = "xor"   # 指定したタグのうち、ちょうど 1 つだけを持つ画像（XOR）
+FILTER_NOT = "not"   # 指定したタグを 1 つも持たない画像（NOT）
 
 
 def filter_items(items: Sequence[ImageItem], tags: Sequence[str], mode: str = FILTER_ALL,
                  cache: Optional[TagKeyCache] = None) -> List[ImageItem]:
-    """tags のタグを持つ画像だけを、items の順で返す（tags が空なら items のまま）。
+    """tags で画像を絞り込み、items の順で返す（tags が空なら items のまま）。
 
-    比べ方はタグの一覧と同じ（キーで比べるので、表記ゆれも同じタグ）。mode は FILTER_ALL か FILTER_ANY。
+    比べ方はタグの一覧と同じ（キーで比べるので、表記ゆれも同じタグ）。mode は FILTER_ALL（すべて持つ）・
+    FILTER_ANY（どれかを持つ）・FILTER_XOR（ちょうど 1 つだけ持つ）・FILTER_NOT（1 つも持たない）。
     """
     cache = cache or TagKeyCache()
     wanted = frozenset(key for key in map(cache.key_of.__getitem__, tags) if key)
@@ -177,6 +180,10 @@ def filter_items(items: Sequence[ImageItem], tags: Sequence[str], mode: str = FI
     keys_of = cache.keys
     if mode == FILTER_ANY:
         return [item for item in items if not wanted.isdisjoint(keys_of(item.current_tags).keys)]
+    if mode == FILTER_XOR:
+        return [item for item in items if len(wanted & keys_of(item.current_tags).keys) == 1]
+    if mode == FILTER_NOT:
+        return [item for item in items if wanted.isdisjoint(keys_of(item.current_tags).keys)]
     return [item for item in items if wanted <= keys_of(item.current_tags).keys]
 
 
@@ -255,6 +262,6 @@ def summarize_selection(items: Sequence[ImageItem], cache: Optional[TagKeyCache]
 
 
 __all__ = [
-    "FILTER_ALL", "FILTER_ANY", "SelectionTag", "TAG_KEY_CACHE_LIMIT", "TagCount", "TagIndex", "TagKeyCache",
+    "FILTER_ALL", "FILTER_ANY", "FILTER_NOT", "FILTER_XOR", "SelectionTag", "TAG_KEY_CACHE_LIMIT", "TagCount", "TagIndex", "TagKeyCache",
     "filter_items", "summarize_selection",
 ]

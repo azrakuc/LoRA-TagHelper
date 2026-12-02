@@ -30,7 +30,7 @@ if HAS_QT:
     from ui.views.image_detail_view import ImageDetailDialog
     from ui.views.tag_editor_dialogs import SET_EMPTY_ONLY, SET_REPLACE_ALL, ReplaceTagDialog
     from ui.views.tag_editor_view import (
-        POSITION_CHOICES, TARGET_ALL, TARGET_FILTERED, TARGETS, TagEditorView,
+        FILTER_MODES, POSITION_CHOICES, TARGET_ALL, TARGET_FILTERED, TARGETS, TagEditorView,
     )
 
 CAPTIONS = {
@@ -289,6 +289,43 @@ class TagEditorViewTest(_EditorTestBase):
         self.assertEqual(self.shown(), ["a", "b", "c"])
         self.assertFalse(self.view.is_filtered())
         self.assertFalse(self.view.btn_clear_filter.isEnabled())
+
+    def test_filter_modes_xor_and_not(self):
+        self.assertEqual(FILTER_MODES, ("all", "any", "xor", "not"))      # コンボボックスの並びと同じ
+        self.assertEqual(self.view.combo_filter_mode.count(), len(FILTER_MODES))
+        self.view.edit_image_filter.setText("1girl, smile")
+        self.view.combo_filter_mode.setCurrentIndex(FILTER_MODES.index("xor"))
+        self.assertEqual(self.shown(), ["b", "c"])               # a は両方持つので外れる
+        self.view.combo_filter_mode.setCurrentIndex(FILTER_MODES.index("not"))
+        self.assertEqual(self.shown(), [])
+        self.view.edit_image_filter.setText("1boy, smile")
+        self.view.apply_image_filter()
+        self.assertEqual(self.shown(), ["b"])
+
+    def test_filter_by_the_tags_chosen_in_the_right_list(self):
+        self.assertFalse(self.view.btn_filter_listed.isEnabled())
+        self.assertFalse(self.view.filter_by_listed_tags())
+        self.select_listed("smile")
+        self.assertTrue(self.view.btn_filter_listed.isEnabled())
+        self.view.btn_filter_listed.click()
+        self.assertEqual(self.view.edit_image_filter.text(), "smile")
+        self.assertEqual(self.shown(), ["a", "c"])
+        self.view.combo_filter_mode.setCurrentIndex(FILTER_MODES.index("not"))   # 同じタグで、条件だけ変える
+        self.assertEqual(self.shown(), ["b"])
+
+    def test_tag_rows_are_open_by_default_and_can_be_folded_all_at_once(self):
+        self.select("a", "b")
+        tree, model = self.view.tree_tags, self.view.tags_model
+        parents = [model.index(row, 0) for row in range(model.rowCount())]
+        self.assertTrue(parents)
+        self.assertTrue(all(tree.isExpanded(index) for index in parents))
+        self.view.btn_collapse_all.click()
+        self.assertFalse(any(tree.isExpanded(index) for index in parents))
+        self.view.btn_expand_all.click()
+        self.assertTrue(all(tree.isExpanded(index) for index in parents))
+        self.select("c")                                          # 選び直すと、また開いた状態で始まる
+        parents = [model.index(row, 0) for row in range(model.rowCount())]
+        self.assertTrue(all(tree.isExpanded(index) for index in parents))
 
     def test_filter_keeps_the_selection_of_remaining_images(self):
         self.select("a", "b", "c")

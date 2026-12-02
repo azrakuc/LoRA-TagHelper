@@ -7,7 +7,9 @@ from core.tag_edit_service import (
     MATCH_EXACT, add_tags, add_tags_at, move_tag, remove_tags, replace_tag, tag_usage,
 )
 from core.dataset import DatasetModel
-from core.tag_index import FILTER_ALL, FILTER_ANY, TagIndex, TagKeyCache, filter_items, summarize_selection
+from core.tag_index import (
+    FILTER_ALL, FILTER_ANY, FILTER_NOT, FILTER_XOR, TagIndex, TagKeyCache, filter_items, summarize_selection,
+)
 from core.undo_stack import UndoStack
 from tests.test_tag_edit_service import make_item, make_named_item
 
@@ -150,6 +152,19 @@ class FilterItemsTest(unittest.TestCase):
         self.assertEqual(filter_items(self.items, ["1girl", "smile"], FILTER_ALL), [self.a])
         self.assertEqual(filter_items(self.items, ["1girl", "smile"], FILTER_ANY), [self.a, self.b, self.c])
         self.assertEqual(filter_items(self.items, ["1boy", "short_hair"], FILTER_ANY), [self.b, self.c])
+
+    def test_xor_keeps_images_with_exactly_one_of_the_tags(self):
+        self.assertEqual(filter_items(self.items, ["1girl", "smile"], FILTER_XOR), [self.b, self.c])   # a は両方
+        self.assertEqual(filter_items(self.items, ["1girl", "1boy", "smile"], FILTER_XOR), [self.b])   # a・c は 2 つ持つ
+        self.assertEqual(filter_items(self.items, ["1girl", "1boy"], FILTER_XOR), [self.a, self.b, self.c])
+        self.assertEqual(filter_items(self.items, ["smile"], FILTER_XOR), [self.a, self.c])   # 1 つなら OR と同じ
+        self.assertEqual(filter_items(self.items, ["red_eyes", "blue_eyes"], FILTER_XOR), [])
+
+    def test_not_keeps_images_with_none_of_the_tags(self):
+        self.assertEqual(filter_items(self.items, ["1girl", "smile"], FILTER_NOT), [])
+        self.assertEqual(filter_items(self.items, ["1boy", "long hair"], FILTER_NOT), [self.b])
+        self.assertEqual(filter_items(self.items, ["red_eyes"], FILTER_NOT), self.items)
+        self.assertEqual(filter_items(self.items, [], FILTER_NOT), self.items)        # タグがなければ絞り込まない
 
     def test_spelling_variants_are_the_same_tag(self):
         self.assertEqual(filter_items(self.items, ["long hair"]), [self.a])
