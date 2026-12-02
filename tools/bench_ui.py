@@ -115,6 +115,9 @@ def main(argv: list[str]) -> int:
         app.processEvents()
         report("タブ6 の更新（表示中）", median_ms(app, window.tag_cleansing_view.refresh, max(1, repeat // 2)))
 
+        report("タブ6 統計（表記ゆれ・孤立タグなどの集計）",
+               median_ms(app, window.tag_cleansing_view.stats_tab.refresh_findings, max(1, repeat // 3)))
+
         window.tabs.setCurrentWidget(window.tag_manager_view)
         window.tag_manager_view.show_page(PAGE_EDIT)
         app.processEvents()

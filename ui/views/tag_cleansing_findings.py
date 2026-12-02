@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.tag_dictionary import normalize_tag, tag_sort_key
-from core.tag_edit_service import remove_tags, replace_tag, tags_on_every_item
+from core.tag_edit_service import _KeyMemo, remove_tags, replace_tag, tags_on_every_item
 from core.tag_quality_checker import (
     ISSUE_CONTRADICTION,
     ISSUE_CSV_UNKNOWN,
@@ -231,11 +231,13 @@ class FindingsTab(QWidget):
 
         normalized_items = defaultdict(set)
         normalized_variants = defaultdict(set)
+        key_of = _KeyMemo(normalize_tag)    # 同じ表記のキーは 1 回だけ求める（1 万枚で 30 万回の呼び出しを減らす）
         for image in self.dataset.items:
+            image_path = str(image.image_path)
             for tag in set(image.current_tags):
-                key = normalize_tag(tag)
+                key = key_of[tag]
                 if key:
-                    normalized_items[key].add(str(image.image_path))
+                    normalized_items[key].add(image_path)
                     normalized_variants[key].add(tag)
         isolated_count = sum(1 for paths in normalized_items.values() if len(paths) <= 2)
         grayscale16_items = [item for item in self.dataset.items if self._is_grayscale16(item)]
@@ -248,9 +250,12 @@ class FindingsTab(QWidget):
         tag_findings = {}
 
         def tag_entry(tag, count):
-            key = normalize_tag(tag)
+            key = key_of[tag]
             if not key:
                 return None
+            existing = tag_findings.get(key)
+            if existing is not None:    # 作り直さない（並べ替え 2 回とカテゴリの判定が、同じタグで何度も走っていた）
+                return existing
             entry = tag_findings.setdefault(key, {
                 "kind": "tag", "key": key,
                 "tag": sorted(normalized_variants.get(key, {tag}), key=tag_sort_key)[0],

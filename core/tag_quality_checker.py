@@ -49,6 +49,16 @@ class UnknownTag:
 
 
 class TagQualityChecker:
+    def _normalized_csv(self, csv_tags) -> set:
+        """csv_tags（Danbooru タグ CSV。10 万件ほど）を正規化した集合。同じ集合（同じオブジェクトで、数が同じ）を
+        続けて渡されたときは、前の結果を使う（find_issues と find_unknown_tags が、1 回の更新で続けて呼ぶ）。"""
+        cached = getattr(self, "_csv_cache", None)
+        if cached is not None and cached[0] is csv_tags and cached[1] == len(csv_tags):
+            return cached[2]
+        normalized = {normalize_tag(tag) for tag in csv_tags}
+        self._csv_cache = (csv_tags, len(csv_tags), normalized)
+        return normalized
+
     def get_statistics(self, dataset, category_map=None, sparse_threshold=5):
         tag_counts = Counter(tag for item in dataset.items for tag in set(item.current_tags))
         category_counts = Counter()
@@ -72,9 +82,10 @@ class TagQualityChecker:
 
     def find_issues(self, dataset, csv_tags: Optional[set[str]] = None):
         counts = Counter(tag for item in dataset.items for tag in set(item.current_tags))
+        key_of = {tag: normalize_tag(tag) for tag in counts}     # 各タグのキーは 1 回だけ求める
         normalized = defaultdict(list)
         for tag in counts:
-            normalized[normalize_tag(tag)].append(tag)
+            normalized[key_of[tag]].append(tag)
         issues = []
         for variants in normalized.values():
             if len(variants) > 1:
@@ -84,14 +95,14 @@ class TagQualityChecker:
                     if tag != canonical:
                         issues.append(TagIssue(tag, ISSUE_SPACING_VARIANT, counts[tag], (canonical,)))
         for group in CONTRADICTION_GROUPS:
-            present = sorted((tag for tag in counts if normalize_tag(tag) in group), key=tag_sort_key)
+            present = sorted((tag for tag in counts if key_of[tag] in group), key=tag_sort_key)
             if len(present) > 1:
                 for tag in present:
                     issues.append(TagIssue(tag, ISSUE_CONTRADICTION, counts[tag], tuple(t for t in present if t != tag)))
         if csv_tags is not None:
-            normalized_csv = {normalize_tag(tag) for tag in csv_tags}
+            normalized_csv = self._normalized_csv(csv_tags)
             for tag, count in counts.items():
-                if normalize_tag(tag) not in normalized_csv:
+                if key_of[tag] not in normalized_csv:
                     issues.append(TagIssue(tag, ISSUE_CSV_UNKNOWN, count))
         return sorted(issues, key=lambda issue: (issue.issue, tag_sort_key(issue.tag)))
 
@@ -102,7 +113,7 @@ class TagQualityChecker:
                 known.update(normalize_tag(tag) for tag in category.get("tags", []))
         known.update(normalize_tag(tag) for tag in dictionary.get("aliases", {}))
         known.update(normalize_tag(tag) for tag in dictionary.get("aliases", {}).values())
-        csv_normalized = {normalize_tag(tag) for tag in csv_tags}
+        csv_normalized = self._normalized_csv(csv_tags)
         counts = Counter(tag for item in dataset.items for tag in set(item.current_tags))
         return [UnknownTag(tag, count, normalize_tag(tag) in csv_normalized)
                 for tag, count in sorted(counts.items(), key=lambda pair: tag_sort_key(pair[0]))

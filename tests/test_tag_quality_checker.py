@@ -61,3 +61,35 @@ class DeterministicOrderTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NormalizedCsvMemoTest(unittest.TestCase):
+    """CSV の正規化の結果を覚えても、結果は変わらない（v0.15 段階 6）。"""
+
+    CAPTIONS = [["Long Hair", "smile", "blush"], ["long_hair", "Smile"], ["red eyes", "solo"]]
+
+    def test_same_results_with_a_memo_and_after_the_csv_changes(self):
+        dataset = dataset_from(self.CAPTIONS)
+        csv_tags = {"long hair", "smile"}
+        checker = TagQualityChecker()
+        first = (checker.find_issues(dataset, csv_tags), checker.find_unknown_tags(dataset, {}, csv_tags))
+        again = (checker.find_issues(dataset, csv_tags), checker.find_unknown_tags(dataset, {}, csv_tags))
+        fresh = (TagQualityChecker().find_issues(dataset, set(csv_tags)),
+                 TagQualityChecker().find_unknown_tags(dataset, {}, set(csv_tags)))
+        self.assertEqual(first, again)
+        self.assertEqual(first, fresh)
+        csv_tags.add("blush")                          # 同じ集合を書き換えたら（数が変わるので）やり直す
+        changed = (checker.find_issues(dataset, csv_tags), checker.find_unknown_tags(dataset, {}, csv_tags))
+        self.assertEqual(changed, (TagQualityChecker().find_issues(dataset, set(csv_tags)),
+                                   TagQualityChecker().find_unknown_tags(dataset, {}, set(csv_tags))))
+        self.assertNotEqual(changed, first)
+        other = {"red eyes"}                           # 別の集合を渡したら、前の結果は使わない
+        self.assertEqual([i.tag for i in checker.find_issues(dataset, other) if i.issue == ISSUE_CSV_UNKNOWN],
+                         [i.tag for i in TagQualityChecker().find_issues(dataset, set(other))
+                          if i.issue == ISSUE_CSV_UNKNOWN])
+
+    def test_no_csv_tags(self):
+        dataset = dataset_from(self.CAPTIONS)
+        checker = TagQualityChecker()
+        self.assertEqual(checker.find_unknown_tags(dataset, {}), TagQualityChecker().find_unknown_tags(dataset, {}))
+        self.assertTrue(all(i.issue != ISSUE_CSV_UNKNOWN for i in checker.find_issues(dataset)))
