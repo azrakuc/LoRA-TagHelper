@@ -22,6 +22,10 @@ from core.config_manager import ConfigManager
 from ui.i18n_setup import install_translations
 from ui.main_window import MainWindow
 from ui.style import DARK_STYLE
+from ui.thumbnails import configure_disk_cache
+
+# サムネイルのディスクのキャッシュの置き場所（output は、アプリの更新でも消さないフォルダ）
+THUMBNAIL_CACHE_DIR = ROOT_DIR / "output" / "thumbnail_cache"
 
 
 def main():
@@ -48,6 +52,7 @@ def main():
     config_mgr = ConfigManager()
     install_translations(app, config_mgr.language)
 
+    configure_disk_cache(THUMBNAIL_CACHE_DIR)     # 起動のときだけ有効にする（テストでは使わない）
     window = MainWindow(config_mgr, freeze_heap_after_load=True)
 
     # コマンドライン引数にフォルダが渡された場合は自動読込

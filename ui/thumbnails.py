@@ -17,6 +17,7 @@ import shiboken6
 from PySide6.QtCore import QObject, QSize, Qt, QThread, Signal
 from PySide6.QtGui import QIcon, QImage, QImageReader, QPixmap
 
+from core.thumbnail_disk_cache import ThumbnailDiskCache
 from ui.workers import FunctionWorker, start_worker
 
 logger = logging.getLogger(__name__)
@@ -25,12 +26,50 @@ logger = logging.getLogger(__name__)
 THUMBNAIL_THREADS = max(2, min(8, os.cpu_count() or 4))
 
 
+# ディスクのキャッシュ（core/thumbnail_disk_cache.py）。None なら使わない。アプリの起動だけが設定する
+# （テストは今までどおり、毎回ファイルから読む）
+_disk_cache: Optional[ThumbnailDiskCache] = None
+
+
+def configure_disk_cache(directory: Optional[Union[str, Path]]) -> Optional[ThumbnailDiskCache]:
+    """サムネイルのディスクのキャッシュの置き場所を決める（None で使わない）。作ったキャッシュを返す。"""
+    global _disk_cache
+    _disk_cache = ThumbnailDiskCache(directory) if directory is not None else None
+    return _disk_cache
+
+
+def get_disk_cache() -> Optional[ThumbnailDiskCache]:
+    return _disk_cache
+
+
 def load_scaled_image(path: Union[str, Path], box: int) -> QImage:
     """Decode ``path`` scaled to fit a ``box`` x ``box`` square (EXIF rotation is not applied).
 
     Scaling happens while decoding, so large photos are not fully decoded.
     Returns a null QImage if the file cannot be read.
+
+    ディスクのキャッシュが有効なら、縮小した画像を残し、2 回目からはそれを読む（スレッドから呼べる）。
+    キャッシュが読めない・書けないときは、ないときと同じに読み込む。
     """
+    cache = _disk_cache
+    key = cache.key_for(path, box) if cache is not None else None
+    if key is not None:
+        cached = cache.cached_path(key)
+        if cached is not None:
+            image = QImage(str(cached))
+            if not image.isNull():
+                return image
+    image = _decode_scaled_image(path, box)
+    if key is not None and not image.isNull():
+        temp = cache.temp_path_for(key)
+        if image.save(str(temp), "PNG"):
+            cache.commit(key, temp)
+        else:
+            temp.unlink(missing_ok=True)
+    return image
+
+
+def _decode_scaled_image(path: Union[str, Path], box: int) -> QImage:
     reader = QImageReader(str(path))
     reader.setAutoTransform(False)
     size = reader.size()
@@ -334,6 +373,8 @@ __all__ = [
     "ThumbnailPixmapCache",
     "get_thumbnail_loader",
     "is_grayscale16",
+    "configure_disk_cache",
+    "get_disk_cache",
     "load_scaled_image",
     "load_thumbnail_icon",
     "load_thumbnail_image",

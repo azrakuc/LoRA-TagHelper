@@ -13,6 +13,7 @@ from ui.views.ai_assist_settings import AIAssistSettingsWidget
 from ui.views.dictionary_settings_view import DictionarySettingsWidget
 from ui.views.sort_settings_view import TagSortSettingsWidget
 from ui.views.translation_settings import TranslationSettingsWidget
+from ui.thumbnails import get_disk_cache
 from ui.widgets.tag_list_editor import TagListEditor
 
 
@@ -156,6 +157,17 @@ class SettingsView(QWidget):
         update_layout.addStretch(1)
         main_layout.addWidget(update_box)
 
+        # サムネイルのキャッシュ（v0.15）。縮小した画像をアプリの output フォルダに残し、次の起動から読み直す
+        cache_box = QGroupBox(tr("サムネイルのキャッシュ"))
+        cache_layout = QHBoxLayout(cache_box)
+        cache_layout.addWidget(QLabel(tr("縮小した画像をアプリの output フォルダに残し、次の起動から読み直します（上限 1 GB）。")), 1)
+        self.btn_clear_thumbnail_cache = QPushButton(tr("キャッシュを消す"))
+        self.btn_clear_thumbnail_cache.setToolTip(tr("残したサムネイルをすべて消します。必要になれば、また作られます。"))
+        self.btn_clear_thumbnail_cache.setEnabled(get_disk_cache() is not None)
+        self.btn_clear_thumbnail_cache.clicked.connect(self._clear_thumbnail_cache)
+        cache_layout.addWidget(self.btn_clear_thumbnail_cache)
+        main_layout.addWidget(cache_box)
+
         # 下部ボタングループ
         bottom_layout = QHBoxLayout()
         bottom_layout.addStretch()
@@ -166,6 +178,15 @@ class SettingsView(QWidget):
         bottom_layout.addWidget(self.btn_save_config)
 
         main_layout.addLayout(bottom_layout)
+
+    def _clear_thumbnail_cache(self):
+        cache = get_disk_cache()
+        if cache is None:
+            return
+        count, size = cache.clear()
+        QMessageBox.information(
+            self, tr("サムネイルのキャッシュ"),
+            tr("{count} 個のファイル（{megabytes:.1f} MB）を消しました。", count=count, megabytes=size / (1024 * 1024)))
 
     def load_from_config(self):
         self.editor_always.set_tags(self.config_mgr.always_delete_tags)
