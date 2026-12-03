@@ -28,6 +28,7 @@ if HAS_QT:
     from ui.dataset_events import Change, DatasetChange
     from ui.thumbnails import get_thumbnail_loader
     from ui.views.tag_editor_dialogs import SET_EMPTY_ONLY, SET_REPLACE_ALL, ReplaceTagDialog
+    from ui.views.tag_editor_models import COUNT_ORDERS, WORK_DONE_COLOR
     from ui.views.tag_editor_view import (
         FILTER_MODES, POSITION_CHOICES, TARGET_ALL, TARGET_FILTERED, TARGETS, TagEditorView,
     )
@@ -280,8 +281,8 @@ class TagEditorViewTest(_EditorTestBase):
     def test_filter_modes_xor_and_not(self):
         self.assertEqual(FILTER_MODES, ("all", "any", "xor", "not"))      # ボタンの並びと同じ
         self.assertEqual(list(self.view.filter_mode_buttons), list(FILTER_MODES))
-        self.assertEqual(self.view.filter_mode(), "all")                  # 初めは AND
-        self.assertTrue(self.view.filter_mode_buttons["all"].isChecked())
+        self.assertEqual(self.view.filter_mode(), "all")                  # 何も押していなければ AND
+        self.assertEqual(self.pressed(), [])                              # 初めは、どれも押されていない
         self.view.edit_image_filter.setText("1girl, smile")
         self.view.filter_mode_buttons["xor"].click()
         self.assertEqual(self.view.filter_mode(), "xor")
@@ -563,6 +564,140 @@ class TagEditorViewTest(_EditorTestBase):
         self.assertEqual(window.current_item(), self.item("c"))
         self.assertIn("2 / 2", window.lbl_title.text())
 
+    def row_look(self, name):
+        """左の一覧の name の行の（文字, 背景色の名前）。"""
+        model = self.view.image_model
+        index = model.index(model.row_of(self.item(name)))
+        brush = index.data(Qt.BackgroundRole)
+        return index.data(Qt.DisplayRole), brush.color().name() if brush is not None else None
+
+    def pressed(self):
+        return [mode for mode, button in self.view.filter_mode_buttons.items() if button.isChecked()]
+
+    def test_pressing_the_pressed_condition_again_releases_the_filter(self):
+        self.select_listed("smile")
+        self.view.filter_mode_buttons["all"].click()
+        self.assertEqual((self.pressed(), self.shown()), (["all"], ["a", "c"]))
+        self.view.filter_mode_buttons["not"].click()                  # 別の条件に切り替える
+        self.assertEqual((self.pressed(), self.shown()), (["not"], ["b"]))
+        self.view.filter_mode_buttons["not"].click()                  # もう一度押すと解除
+        self.assertEqual((self.pressed(), self.shown()), ([], ["a", "b", "c"]))
+        self.assertEqual(self.view.edit_image_filter.text(), "")
+        self.assertFalse(self.view.is_filtered())
+        self.assertEqual(self.view.lbl_filter_mode.text(), "")
+
+    def test_clear_button_releases_all_condition_buttons(self):
+        self.view.filter_by_tags(["smile"])                           # 入力欄からの絞り込みは AND
+        self.assertEqual(self.pressed(), ["all"])
+        self.view.filter_mode_buttons["any"].click()
+        self.view.btn_clear_filter.click()
+        self.assertEqual((self.pressed(), self.shown()), ([], ["a", "b", "c"]))
+        self.view.filter_by_tags(["smile"])
+        self.view.edit_image_filter.setText("")                       # 入力を消しても離れる
+        self.view.apply_image_filter()
+        self.assertEqual(self.pressed(), [])
+
+    def test_counts_list_sorts_by_name_both_ways_and_by_category(self):
+        combo, model = self.view.combo_count_order, self.view.counts_model
+        combo.setCurrentIndex(COUNT_ORDERS.index("name"))
+        ascending = self.counts_keys()
+        self.assertEqual(ascending, sorted(ascending))
+        combo.setCurrentIndex(COUNT_ORDERS.index("name_desc"))
+        self.assertEqual(self.counts_keys(), list(reversed(ascending)))
+        combo.setCurrentIndex(COUNT_ORDERS.index("category"))
+        order = self.view._category_order()
+        ranks = [order.index(self.view._category_of[key]) if self.view._category_of[key] in order else len(order) - 1
+                 for key in self.counts_keys()]
+        self.assertEqual(ranks, sorted(ranks))
+        self.assertEqual(sorted(self.counts_keys()), ascending)
+        self.assertIn("[", model.data(model.index(0)))                # カテゴリ名を添える
+        combo.setCurrentIndex(0)
+        self.assertNotIn("[", model.data(model.index(0)))
+
+    def test_work_done_button_colors_the_selected_images_and_toggles(self):
+        button = self.view.btn_work_done
+        self.assertFalse(button.isEnabled())
+        self.assertFalse(self.view.toggle_work_done())
+        self.assertEqual(self.row_look("a"), ("a.png", None))
+        self.select("a")
+        button.click()
+        self.assertEqual(self.row_look("a"), ("✔ a.png", WORK_DONE_COLOR.name()))
+        self.assertEqual(self.row_look("b"), ("b.png", None))
+        self.assertIn("解除", button.text())
+        self.select("a", "b", "c")                         # 混ざっていれば、まずすべてにつける
+        self.assertNotIn("解除", button.text())
+        button.click()
+        self.assertTrue(all(self.item(name).is_work_done for name in "abc"))
+        self.assertIn("解除", button.text())
+        button.click()                                     # すべてについていれば、解除する
+        self.assertFalse(any(self.item(name).is_work_done for name in "abc"))
+        self.assertEqual(self.row_look("a"), ("a.png", None))
+
+    def test_work_done_is_not_a_tag_change(self):
+        self.select("a")
+        self.view.toggle_work_done()
+        self.assertEqual(self.undo.depth, 0)
+        self.assertEqual(self.log.count, 0)
+        self.assertEqual(self.dataset.total_modified, 0)
+        self.assertFalse(self.item("a").is_checked)        # 「確認済み」（削除の対象）には影響しない
+        self.view.edit_tag.setText("blush")
+        self.view.add_from_input()
+        self.undo_and_refresh()
+        self.assertTrue(self.item("a").is_work_done)       # Undo しても印は残る
+
+    def tree_image_index(self, key, name):
+        """中央の表の、タグ key の下の画像 name の行。"""
+        model = self.view.tags_model
+        parent = model.index(model.row_of_key(key), 0)
+        for row in range(model.rowCount(parent)):
+            index = model.index(row, 0, parent)
+            if model.item_at(index) is self.item(name):
+                return index
+        self.fail(f"{key} の下に {name} がない")
+
+    def test_choosing_an_image_row_in_the_tag_tree_switches_the_preview(self):
+        self.select("a", "c")
+        window = self.open_preview_of("a")
+        self.select("a", "c")
+        tree = self.view.tree_tags
+        tree.setCurrentIndex(self.tree_image_index("smile", "c"))
+        self.assertEqual(window.current_item(), self.item("c"))
+        self.assertIn("3 / 3", window.lbl_title.text())
+        tree.setCurrentIndex(self.view.tags_model.index(0, 0))          # タグの行を選んでも、画像は変えない
+        self.assertEqual(window.current_item(), self.item("c"))
+
+    def test_preview_keeps_its_image_after_an_edit(self):
+        window = self.open_preview_of("a")
+        self.select("a", "c")
+        self.view.tree_tags.setCurrentIndex(self.tree_image_index("smile", "c"))
+        self.view.edit_tag.setText("blush")
+        self.assertTrue(self.view.add_from_input())
+        self.assertEqual(window.current_item(), self.item("c"))          # 一覧の今の行（a）に戻らない
+        self.assertIn("blush", window.lbl_tags.text())
+
+    def test_preview_buttons_move_through_the_listed_images_without_changing_the_selection(self):
+        window = self.open_preview_of("a")
+        self.select("a")
+        self.assertFalse(window.btn_prev.isEnabled())
+        window.btn_next.click()
+        self.assertEqual(window.current_item(), self.item("b"))
+        window.btn_next.click()
+        self.assertEqual(window.current_item(), self.item("c"))
+        self.assertFalse(window.btn_next.isEnabled())
+        window.btn_prev.click()
+        self.assertEqual(window.current_item(), self.item("b"))
+        self.assertEqual(self.view.selected_items(), [self.item("a")])
+        model = self.view.image_model
+        self.view.list_images.clicked.emit(model.index(model.row_of(self.item("a"))))   # 今の行を押し直すと戻る
+        self.assertEqual(window.current_item(), self.item("a"))
+
+    def test_preview_buttons_follow_the_filtered_list(self):
+        window = self.open_preview_of("a")
+        self.view.filter_by_tags(["smile"])                             # a, c
+        window.btn_next.click()
+        self.assertEqual(window.current_item(), self.item("c"))
+        self.assertIn("2 / 2", window.lbl_title.text())
+
     def test_preview_scales_the_image_to_the_window_keeping_the_aspect_ratio(self):
         window = self.open_preview_of("a")
         window.resize(500, 500)
@@ -587,8 +722,11 @@ class TagEditorViewTest(_EditorTestBase):
 
     def test_preview_is_empty_after_a_reload_and_reused_when_opened_again(self):
         window = self.open_preview_of("a")
+        self.dataset.load(str(self.tmp / "dataset"))                     # 本当に読み直す（画像は新しいオブジェクト）
         self.view.apply_dataset_change(DatasetChange(Change.LOADED))
         self.assertIsNone(window.current_item())
+        self.assertTrue(window.btn_next.isEnabled())                     # 空のときは「次の画像」で先頭へ
+        self.assertFalse(window.btn_prev.isEnabled())
         self.assertIs(self.open_preview_of("b"), window)                 # 作り直さず、同じウィンドウを使う
         self.assertEqual(window.current_item(), self.item("b"))
 

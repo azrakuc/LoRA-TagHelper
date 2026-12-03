@@ -20,6 +20,9 @@ from ui.thumbnails import ThumbnailIconCache, ThumbnailLoadToken, get_thumbnail_
 
 # txt のない画像（編集の対象にしない）の文字の色
 DISABLED_TEXT_COLOR = QColor(128, 128, 128)
+# 作業完了の印をつけた画像の行の背景色。選んでいる行は選択の色になるので、文字の「✔」でも分かるようにする
+WORK_DONE_COLOR = QColor("#166534")
+WORK_DONE_MARK = "✔ "
 
 # 描画で求められたサムネイルを、少し待ってからまとめて 1 回で頼む。0 だと、スクロール 1 回の描き直しが
 # 2 回に分かれ（1 行と残り）、読み込みも 2 回になる。読み込みが終わるたびに GUI スレッドでごみの回収が走る
@@ -93,7 +96,10 @@ class ImageListModel(QAbstractListModel):
             return None
         item = self._items[index.row()]
         if role == Qt.DisplayRole:
-            return item.filename if is_editable(item) else tr("{name} (txtなし)", name=item.filename)
+            text = item.filename if is_editable(item) else tr("{name} (txtなし)", name=item.filename)
+            return WORK_DONE_MARK + text if item.is_work_done else text
+        if role == Qt.BackgroundRole and item.is_work_done:
+            return QBrush(WORK_DONE_COLOR)
         if role == Qt.ToolTipRole:
             if not is_editable(item):
                 return tr("{name}\ntxt がないので、編集の対象にしません\nダブルクリックで大きく表示", name=item.filename)
@@ -260,14 +266,25 @@ class SelectionTagsModel(QAbstractItemModel):
 
 # 右の一覧（全タグ／共通タグ）の並べ方（コンボボックスの順）
 COUNT_ORDER_DESC, COUNT_ORDER_ASC, COUNT_ORDER_NAME = "count_desc", "count_asc", "name"
-COUNT_ORDERS = (COUNT_ORDER_DESC, COUNT_ORDER_ASC, COUNT_ORDER_NAME)
+COUNT_ORDER_NAME_DESC, COUNT_ORDER_CATEGORY = "name_desc", "category"
+COUNT_ORDERS = (COUNT_ORDER_DESC, COUNT_ORDER_ASC, COUNT_ORDER_NAME, COUNT_ORDER_NAME_DESC, COUNT_ORDER_CATEGORY)
+
+# 50音順に並べるとき、カタカナはひらがなとして比べる（ァ〜ヶ → ぁ〜ゖ）
+_KATAKANA_TO_HIRAGANA = {code: code - 0x60 for code in range(0x30A1, 0x30F7)}
 
 
-def arrange_entries(entries: Sequence[tuple], text: str = "", order: str = COUNT_ORDER_DESC) -> List[tuple]:
+def _name_key(entry: tuple) -> tuple:
+    return entry[1].casefold().translate(_KATAKANA_TO_HIRAGANA), entry[0]
+
+
+def arrange_entries(entries: Sequence[tuple], text: str = "", order: str = COUNT_ORDER_DESC,
+                    category_rank: Optional[Callable[[tuple], int]] = None) -> List[tuple]:
     """右の一覧の行（キー, 表記, 件数）を、文字で絞り込んで並べる。
 
     絞り込みは、表記かキーに text を含む行（大文字・小文字を区別しない）。並べ方は件数の多い順・少ない順・
-    名前順。件数が同じ行は、渡された順のまま（安定な並べ替え）。
+    50音順の昇順・降順（英字はアルファベット順。大文字・小文字、ひらがな・カタカナを区別しない）・カテゴリ順。
+    カテゴリ順は category_rank（行 → カテゴリの順番）の小さい順で、同じカテゴリの中は件数の多い順。
+    比べる値が同じ行は、渡された順のまま（安定な並べ替え）。
     """
     needle = text.strip().casefold()
     if needle:
@@ -275,8 +292,10 @@ def arrange_entries(entries: Sequence[tuple], text: str = "", order: str = COUNT
                    if needle in entry[1].casefold() or needle in entry[0].casefold()]
     if order == COUNT_ORDER_ASC:
         return sorted(entries, key=lambda entry: entry[2])
-    if order == COUNT_ORDER_NAME:
-        return sorted(entries, key=lambda entry: (entry[1].casefold(), entry[0]))
+    if order in (COUNT_ORDER_NAME, COUNT_ORDER_NAME_DESC):
+        return sorted(entries, key=_name_key, reverse=order == COUNT_ORDER_NAME_DESC)
+    if order == COUNT_ORDER_CATEGORY and category_rank is not None:
+        return sorted(entries, key=lambda entry: (category_rank(entry), -entry[2]))
     return sorted(entries, key=lambda entry: -entry[2])
 
 
@@ -286,10 +305,12 @@ class TagCountsModel(QAbstractListModel):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._entries: List[tuple] = []     # (キー, 表示する表記, 件数)
+        self._categories: Dict[str, str] = {}   # キー → 行に添えるカテゴリ名（カテゴリ順のときだけ）
 
-    def set_entries(self, entries: Sequence[tuple]) -> None:
+    def set_entries(self, entries: Sequence[tuple], categories: Optional[Dict[str, str]] = None) -> None:
         self.beginResetModel()
         self._entries = list(entries)
+        self._categories = dict(categories or {})
         self.endResetModel()
 
     def entry_at(self, row: int) -> Optional[tuple]:
@@ -304,7 +325,9 @@ class TagCountsModel(QAbstractListModel):
             return None
         key, label, count = entry
         if role == Qt.DisplayRole:
-            return tr("{tag}（{count}）", tag=label, count=count)
+            text = tr("{tag}（{count}）", tag=label, count=count)
+            category = self._categories.get(key)
+            return f"{text}　[{category}]" if category else text
         if role == TagKeyRole:
             return key
         return None
@@ -313,8 +336,10 @@ class TagCountsModel(QAbstractListModel):
 __all__ = [
     "COUNT_ORDERS",
     "COUNT_ORDER_ASC",
+    "COUNT_ORDER_CATEGORY",
     "COUNT_ORDER_DESC",
     "COUNT_ORDER_NAME",
+    "COUNT_ORDER_NAME_DESC",
     "DISABLED_TEXT_COLOR",
     "ImageListModel",
     "ItemRole",

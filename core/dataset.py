@@ -223,6 +223,9 @@ class ImageItem:
         self.original_tags: List[str] = []
         self.current_tags: List[str] = []
         self.is_checked: bool = False
+        # タグ編集の「作業完了」の印。表示だけに使い、保存しない（読み込み直すと消える）。Undo の対象にもしない。
+        # is_checked（確認済み。タブ2の「確認済みから削除」の対象）とは別のもの
+        self.is_work_done: bool = False
         self.deleted_tags: List[str] = []  # 削除されたタグ一覧
         self.removed_always_tags: List[str] = []  # 問答無用で削除されたタグ
 

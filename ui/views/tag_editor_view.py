@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from core.config_manager import ConfigManager
 from core.dataset import DatasetModel, ImageItem
+from core.default_tag_dict import DEFAULT_GROUP_ORDER
 from core.i18n import tr
 from core.tag_dictionary import build_category_labels
 from core.tag_edit_service import (
@@ -38,7 +39,8 @@ from ui.thumbnails import ThumbnailIconCache
 from ui.views.image_preview_window import ImagePreviewWindow
 from ui.views.tag_editor_dialogs import SET_EMPTY_ONLY, ReplaceTagDialog, ask_set_to_all_mode
 from ui.views.tag_editor_models import (
-    COUNT_ORDERS, ImageListModel, SelectionTagsModel, TagCountsModel, TagKeyRole, arrange_entries, is_editable,
+    COUNT_ORDER_CATEGORY, COUNT_ORDERS, ImageListModel, SelectionTagsModel, TagCountsModel, TagKeyRole,
+    arrange_entries, is_editable,
 )
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 
@@ -47,6 +49,9 @@ THUMBNAIL_SIZE = 64   # タグコピペ（タブ4）と同じ。サムネイル�
 # 中央の一覧の、件数（2/3 など）とカテゴリの列の幅（利用者が変えられる）
 COUNT_COLUMN_WIDTH = 80
 CATEGORY_COLUMN_WIDTH = 200   # 「衣装・装飾・アクセサリー」が切れない幅
+WORK_DONE_GAP = 24            # 開閉のボタンと「作業完了」のボタンの、少なくともあける間隔
+# 絞り込みに使っている条件のボタンの色（押されていることが分かるように）
+FILTER_BUTTON_STYLE = "QPushButton:checked { background-color: #2563eb; color: #ffffff; border: 1px solid #93c5fd; }"
 
 # 追加する位置の選択肢（コンボボックスの順）
 POSITION_CHOICES = (POSITION_START, POSITION_END, "index")
@@ -85,6 +90,8 @@ class TagEditorView(QWidget):
         self._category_labels: Dict[str, str] = {}
         self._suggester = None
         self._preview_window: Optional[ImagePreviewWindow] = None   # 初めて開くときに作る
+        self._pressed_mode: Optional[str] = None     # 押されている条件のボタン（なければ None）
+        self.filter_mode_buttons: Dict[str, QPushButton] = {}
         cache = icon_cache or ThumbnailIconCache(box=THUMBNAIL_SIZE, limit=None, fit_to_box=True)
         self.image_model = ImageListModel(cache, self)
         self.tags_model = SelectionTagsModel(self)
@@ -157,7 +164,8 @@ class TagEditorView(QWidget):
         self.list_images.setIconSize(QSize(THUMBNAIL_SIZE, THUMBNAIL_SIZE))
         self.list_images.setUniformItemSizes(True)   # 行の高さを測り直さない（1 万枚でも速い）
         self.list_images.selectionModel().selectionChanged.connect(self._on_image_selection_changed)
-        self.list_images.selectionModel().currentChanged.connect(self._update_preview)
+        self.list_images.selectionModel().currentChanged.connect(self._follow_image_list)
+        self.list_images.clicked.connect(self._follow_image_list)     # プレビューのボタンで移ったあと、同じ行を押す
         self.list_images.doubleClicked.connect(self.open_preview)
         layout.addWidget(self.list_images)
         buttons = QHBoxLayout()
@@ -189,6 +197,8 @@ class TagEditorView(QWidget):
             header.setSectionResizeMode(column, QHeaderView.Interactive)
             header.resizeSection(column, width)
         self.tree_tags.selectionModel().selectionChanged.connect(self._update_buttons)
+        self.tree_tags.selectionModel().currentChanged.connect(self._follow_tag_tree)
+        self.tree_tags.clicked.connect(self._follow_tag_tree)
         layout.addWidget(self.tree_tags, stretch=1)
         fold_row = QHBoxLayout()
         self.btn_expand_all = QPushButton(tr("すべて開く"))
@@ -199,7 +209,14 @@ class TagEditorView(QWidget):
         self.btn_collapse_all.clicked.connect(self.tree_tags.collapseAll)
         fold_row.addWidget(self.btn_expand_all)
         fold_row.addWidget(self.btn_collapse_all)
+        fold_row.addSpacing(WORK_DONE_GAP)     # 開閉のボタンと押し間違えないように離して、右に寄せる
         fold_row.addStretch()
+        self.btn_work_done = QPushButton(tr("✔ 作業完了"))
+        self.btn_work_done.setToolTip(tr(
+            "選んだ画像に作業完了の印をつけます（左の一覧の色が変わります）。選んだ画像がすべて完了のときは、解除します。"
+            "印は保存されず、データセットを読み込み直すと消えます"))
+        self.btn_work_done.clicked.connect(self.toggle_work_done)
+        fold_row.addWidget(self.btn_work_done)
         layout.addLayout(fold_row)
 
         add_row = QHBoxLayout()
@@ -290,7 +307,11 @@ class TagEditorView(QWidget):
         self.edit_count_filter.textChanged.connect(self._refresh_counts)
         arrange.addWidget(self.edit_count_filter, stretch=1)
         self.combo_count_order = QComboBox()
-        self.combo_count_order.addItems([tr("件数の多い順"), tr("件数の少ない順"), tr("名前順")])
+        self.combo_count_order.addItems([
+            tr("件数の多い順"), tr("件数の少ない順"), tr("50音順（昇順）"), tr("50音順（降順）"), tr("カテゴリ順")])
+        self.combo_count_order.setToolTip(tr(
+            "50音順は、英字はアルファベット順。カテゴリ順は、タブ3「タグソート・保存」のカテゴリの順で、"
+            "同じカテゴリの中は件数の多い順"))
         self.combo_count_order.currentIndexChanged.connect(self._refresh_counts)
         arrange.addWidget(self.combo_count_order)
         layout.addLayout(arrange)
@@ -317,16 +338,16 @@ class TagEditorView(QWidget):
         layout.addWidget(QLabel(tr("選んだタグで、左の画像を絞り込む:")))
         filter_buttons = QHBoxLayout()
         self._filter_mode_group = QButtonGroup(self)
-        self.filter_mode_buttons: Dict[str, QPushButton] = {}
+        self._filter_mode_group.setExclusive(False)     # 4 つとも押されていない状態（絞り込みなし）がある
         for mode_id, (mode, label, tip) in enumerate(self._filter_mode_choices()):
             button = QPushButton(label)
             button.setCheckable(True)
-            button.setToolTip(tip)
+            button.setToolTip(tr("{description}\nもう一度押すと、絞り込みを解除します", description=tip))
+            button.setStyleSheet(FILTER_BUTTON_STYLE)
             self._filter_mode_group.addButton(button, mode_id)
             self.filter_mode_buttons[mode] = button
             filter_buttons.addWidget(button)
-        self.filter_mode_buttons[FILTER_ALL].setChecked(True)
-        self._show_filter_mode()
+        self._set_pressed_mode(None)
         self._filter_mode_group.idClicked.connect(self._on_filter_mode_clicked)
         layout.addLayout(filter_buttons)
         return box
@@ -358,8 +379,12 @@ class TagEditorView(QWidget):
         画像も、一覧に残す（作業中に行が消えないように）。
         """
         self._filter_timer.stop()
-        new_filter = (tuple(parse_tags(self.edit_image_filter.text())),
-                      self.filter_mode())
+        tags = tuple(parse_tags(self.edit_image_filter.text()))
+        if tags and self._pressed_mode is None:
+            self._set_pressed_mode(FILTER_ALL)      # 入力欄で絞り込んだ: 使っている条件（AND）を押した状態にする
+        elif not tags and self.is_filtered():
+            self._set_pressed_mode(None)            # 絞り込みがなくなった
+        new_filter = (tags, self.filter_mode())
         if new_filter == self._filter:
             return
         kept = self.selected_items()
@@ -372,6 +397,8 @@ class TagEditorView(QWidget):
         self.btn_clear_filter.setEnabled(True)
 
     def clear_image_filter(self) -> None:
+        """絞り込みを解除して、条件のボタンを 4 つとも押されていない状態にする。"""
+        self._set_pressed_mode(None)
         self.edit_image_filter.clear()
         self.apply_image_filter()
 
@@ -391,15 +418,27 @@ class TagEditorView(QWidget):
         )
 
     def filter_mode(self) -> str:
-        """今の絞り込みの条件（FILTER_ALL・FILTER_ANY・FILTER_XOR・FILTER_NOT）。"""
-        return FILTER_MODES[self._filter_mode_group.checkedId()]
+        """今の絞り込みの条件（FILTER_ALL・FILTER_ANY・FILTER_XOR・FILTER_NOT）。どれも押していなければ AND。"""
+        return self._pressed_mode or FILTER_ALL
 
-    def _show_filter_mode(self) -> None:
-        self.lbl_filter_mode.setText(tr("条件: {mode}", mode=self._filter_mode_group.checkedButton().text()))
+    def _set_pressed_mode(self, mode: Optional[str]) -> None:
+        """mode のボタンだけを押された状態にして（None ならすべて離す）、左の条件の表示を合わせる。"""
+        self._pressed_mode = mode
+        for button_mode, button in self.filter_mode_buttons.items():
+            button.setChecked(button_mode == mode)
+        self.lbl_filter_mode.setText(
+            tr("条件: {mode}", mode=self.filter_mode_buttons[mode].text()) if mode else "")
 
     def _on_filter_mode_clicked(self, mode_id: int) -> None:
-        """条件のボタンを押した: 右の一覧でタグを選んでいればそのタグで、なければ入力欄のタグで絞り込む。"""
-        self._show_filter_mode()
+        """条件のボタンを押した: 右の一覧でタグを選んでいればそのタグで、なければ入力欄のタグで絞り込む。
+
+        押されているボタンをもう一度押したときは、絞り込みを解除する。
+        """
+        mode = FILTER_MODES[mode_id]
+        if mode == self._pressed_mode:
+            self.clear_image_filter()
+            return
+        self._set_pressed_mode(mode)
         if not self.filter_by_listed_tags():
             self.apply_image_filter()
 
@@ -447,6 +486,7 @@ class TagEditorView(QWidget):
             self._category_labels = self.config_mgr.get_category_labels() if self.config_mgr else build_category_labels()
         except Exception:
             self._category_labels = build_category_labels()
+        self._shown_arrangement = ()     # カテゴリ順の右の一覧を、新しい分け方で作り直す
 
     # ================================================================ 選択
     def selected_items(self) -> List[ImageItem]:
@@ -512,7 +552,9 @@ class TagEditorView(QWidget):
             self._refresh_counts()
 
     def _refresh_counts(self, *_args) -> None:
-        arrangement = (self.edit_count_filter.text(), COUNT_ORDERS[self.combo_count_order.currentIndex()])
+        order = COUNT_ORDERS[self.combo_count_order.currentIndex()]
+        groups = self._category_order() if order == COUNT_ORDER_CATEGORY else ()
+        arrangement = (self.edit_count_filter.text(), order, groups)
         if self.radio_all.isChecked():
             # 全タグの件数も並べ方も変わっていなければ（選択を変えただけ）、一覧を作り直さない
             self._sync_index()
@@ -531,11 +573,31 @@ class TagEditorView(QWidget):
             entries = [(usage.key, usage.label, usage.count) for usage in common]
             self._spelling_of_key = {usage.key: usage.variants[0] for usage in common}
         kept = _selected_keys(self.list_counts)
-        self.counts_model.set_entries(arrange_entries(entries, *arrangement))
+        self._show_count_entries(entries, *arrangement)
         self._showing_all_entries = self.radio_all.isChecked()
         self._shown_arrangement = arrangement
         _select_keys(self.list_counts, kept)
         self._update_buttons()
+
+    def _category_order(self) -> tuple:
+        """タブ3「タグソート・保存」のカテゴリの順（「その他」は最後）。読めなければ組み込みの順。"""
+        try:
+            order = self.config_mgr.get_tag_dictionary_group_order() if self.config_mgr else None
+        except Exception:
+            order = None
+        return tuple(group for group in (order or DEFAULT_GROUP_ORDER) if group != "other") + ("other",)
+
+    def _show_count_entries(self, entries: Sequence[tuple], text: str, order: str, groups: tuple) -> None:
+        """右の一覧に、entries を絞り込んで並べて出す。カテゴリ順のときは、行にカテゴリ名を添える。"""
+        if order != COUNT_ORDER_CATEGORY:
+            self.counts_model.set_entries(arrange_entries(entries, text, order))
+            return
+        category_of = {entry[0]: self._category_of[self._spelling_of_key[entry[0]]] for entry in entries}
+        ranks = {group: rank for rank, group in enumerate(groups)}
+        last = ranks["other"]
+        arranged = arrange_entries(entries, text, order, lambda entry: ranks.get(category_of[entry[0]], last))
+        self.counts_model.set_entries(
+            arranged, {key: _category_label(self._category_labels, group) for key, group in category_of.items()})
 
     def _sync_index(self) -> None:
         """全タグの件数を今のタグに合わせる。件数が変わったら、右の「全タグ」の行を作り直す印をつける。"""
@@ -552,6 +614,8 @@ class TagEditorView(QWidget):
         self.btn_remove.setEnabled(bool(items) and bool(tag_rows))
         self.btn_rename.setEnabled(bool(items) and single_tag and len(parse_tags(self.edit_tag.text())) == 1)
         self.btn_sort.setEnabled(bool(items))
+        self.btn_work_done.setEnabled(bool(items))
+        self.btn_work_done.setText(tr("↺ 完了を解除") if _all_work_done(items) else tr("✔ 作業完了"))
         self.btn_copy.setEnabled(len(items) == 1)
         self.btn_paste.setEnabled(bool(items))
         self.btn_paste_add.setEnabled(bool(items))
@@ -575,6 +639,22 @@ class TagEditorView(QWidget):
             status = tr("選択: {selected} 枚 / 全 {total} 枚　未保存の変更: {modified} 枚",
                         selected=len(items), total=self.dataset.total_images, modified=self.dataset.total_modified)
         self.lbl_status.setText(status)
+
+    # ================================================================ 作業完了の印
+    def toggle_work_done(self, *_args) -> bool:
+        """選んだ画像に作業完了の印をつける。すべてについているときは外す（混ざっていれば、すべてにつける）。
+
+        印は表示だけのもので、タグは変えないので、Undo にも未保存の変更にも数えない。
+        """
+        items = self.selected_items()
+        if not items:
+            return False
+        done = not _all_work_done(items)
+        for item in items:
+            item.is_work_done = done
+        self.image_model.refresh_rows()
+        self._update_buttons()
+        return True
 
     # ================================================================ 編集
     def _edit(self, items: Sequence[ImageItem], operation: Callable[[], object]) -> bool:
@@ -700,30 +780,61 @@ class TagEditorView(QWidget):
         """画像の一覧の index（渡さなければ今の行）の画像を、別ウィンドウで大きく見る。
 
         ウィンドウは開いたままタグを編集でき（モーダルではない）、大きさと位置を自由に変えられる。開いている間は、
-        一覧で今の行を変えるたびに、その画像を表示する。タグの編集は普通のタグ編集と同じで、1 回ごとに Undo できる。
+        画像の一覧の行か、中央の表の画像の行を選ぶと、その画像を表示する。ウィンドウの前後のボタンは、画像の一覧の
+        順に表示だけを移す（選択は変えない）。タグの編集は普通のタグ編集と同じで、1 回ごとに Undo できる。
         """
         if index is None or not index.isValid():
             index = self.list_images.currentIndex()
-        if not index.isValid() or self.image_model.item_at(index.row()) is None:
+        item = self.image_model.item_at(index.row()) if index.isValid() else None
+        if item is None:
             return False
         if self._preview_window is None:
             self._preview_window = ImagePreviewWindow(self)
-        self._show_in_preview(index)
+            self._preview_window.step_requested.connect(self._step_preview)
+        self._show_in_preview(item)
         self._preview_window.show()
         self._preview_window.raise_()
         self._preview_window.activateWindow()
         return True
 
-    def _show_in_preview(self, index) -> None:
-        """プレビューのウィンドウに、一覧の index の画像（なければ空）を出す。"""
-        row = index.row() if index.isValid() else -1
-        item = self.image_model.item_at(row) if row >= 0 else None
-        self._preview_window.set_item(item, row + 1, self.image_model.rowCount())
+    def _show_in_preview(self, item: Optional[ImageItem]) -> None:
+        """プレビューのウィンドウに item（None なら空）を、画像の一覧の中の位置と一緒に出す。"""
+        row = self.image_model.row_of(item) if item is not None else -1
+        self._preview_window.set_item(item if row >= 0 else None, row + 1, self.image_model.rowCount())
 
-    def _update_preview(self, *_args) -> None:
-        """プレビューを開いているときだけ、今の行の画像とタグの表示に合わせる。"""
-        if self._preview_window is not None and self._preview_window.isVisible():
-            self._show_in_preview(self.list_images.currentIndex())
+    def _preview_is_open(self) -> bool:
+        return self._preview_window is not None and self._preview_window.isVisible()
+
+    def _follow_image_list(self, index, *_args) -> None:
+        """画像の一覧で行を選んだ: 開いているプレビューを、その画像にする。"""
+        if self._preview_is_open() and index.isValid():
+            self._show_in_preview(self.image_model.item_at(index.row()))
+
+    def _follow_tag_tree(self, index, *_args) -> None:
+        """中央の表で画像の行（タグの下の行）を選んだ: 開いているプレビューを、その画像にする。"""
+        item = self.tags_model.item_at(index) if self._preview_is_open() else None
+        if item is not None:
+            self._show_in_preview(item)
+
+    def _step_preview(self, step: int) -> None:
+        """プレビューの前後のボタン: 画像の一覧の順に、step だけ移った画像を出す。"""
+        shown = self._preview_window.current_item()
+        row = (self.image_model.row_of(shown) if shown is not None else -1) + step
+        if 0 <= row < self.image_model.rowCount():
+            self._show_in_preview(self.image_model.item_at(row))
+
+    def _update_preview(self) -> None:
+        """タグや一覧が変わった: 開いているプレビューは同じ画像のまま、表示を合わせる。
+
+        その画像が一覧からなくなった（読み込み直し・絞り込み）ときは、一覧の今の行（なければ空）にする。
+        """
+        if not self._preview_is_open():
+            return
+        item = self._preview_window.current_item()
+        if item is None or self.image_model.row_of(item) < 0:
+            current = self.list_images.currentIndex()
+            item = self.image_model.item_at(current.row()) if current.isValid() else None
+        self._show_in_preview(item)
 
     # ---------------------------------------------------------------- コピー・貼り付け（決定 f-1〜f-4）
     def copy_tags(self, *_args) -> bool:
@@ -932,6 +1043,10 @@ def replace_all_collecting(changed: List[ImageItem], items: Sequence[ImageItem],
                            cache: TagKeyCache) -> None:
     """replace_tag の結果（変えた画像）を changed に入れる（self を持たない呼び出しにするため）。"""
     changed.extend(replace_tag(items, old, new, cache=cache))
+
+
+def _all_work_done(items: Sequence[ImageItem]) -> bool:
+    return bool(items) and all(item.is_work_done for item in items)
 
 
 def _category_label(labels: Dict[str, str], category_id: str) -> str:

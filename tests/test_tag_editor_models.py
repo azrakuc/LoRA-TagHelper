@@ -199,6 +199,17 @@ class ArrangeEntriesTest(unittest.TestCase):
         self.assertEqual(self.keys("", COUNT_ORDER_ASC), ["solo", "long hair", "Blush", "smile"])   # 同数は元の順
         self.assertEqual(self.keys("", COUNT_ORDER_NAME), ["Blush", "long hair", "smile", "solo"])
 
+    def test_name_descending_and_kana_order(self):
+        self.assertEqual(self.keys("", "name_desc"), ["solo", "smile", "long hair", "Blush"])
+        entries = [("ね", "ねこ", 1), ("イ", "イヌ", 1), ("あ", "あめ", 1), ("ウ", "ウマ", 1)]
+        self.assertEqual([entry[1] for entry in arrange_entries(entries, "", "name")],
+                         ["あめ", "イヌ", "ウマ", "ねこ"])                     # カタカナも 50音の順に混ぜる
+
+    def test_category_order_then_count(self):
+        rank = {"smile": 1, "long hair": 0, "Blush": 1, "solo": 0}
+        keys = [entry[0] for entry in arrange_entries(self.ENTRIES, "", "category", lambda entry: rank[entry[0]])]
+        self.assertEqual(keys, ["long hair", "solo", "smile", "Blush"])
+
     def test_filter_by_label_or_key_ignoring_case(self):
         self.assertEqual(self.keys("  BL ", COUNT_ORDER_DESC), ["Blush"])
         self.assertEqual(self.keys("g_h"), ["long hair"])      # 表記

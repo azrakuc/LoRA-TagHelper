@@ -7,9 +7,9 @@
 
 from typing import Optional
 
-from PySide6.QtCore import QRect, Qt
+from PySide6.QtCore import QRect, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPixmap
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from core.dataset import ImageItem
 from core.i18n import tr
@@ -70,6 +70,8 @@ class _ImageCanvas(QWidget):
 class ImagePreviewWindow(QWidget):
     """画像を大きく見るための、閉じるまで開いたままの別ウィンドウ（親のタグエディタと一緒に閉じる）。"""
 
+    step_requested = Signal(int)     # 前の画像（-1）・次の画像（+1）のボタン。どの画像にするかは持ち主が決める
+
     def __init__(self, parent=None):
         super().__init__(parent, Qt.Window)
         self.setWindowTitle(tr("画像プレビュー"))
@@ -81,9 +83,17 @@ class ImagePreviewWindow(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(6)
+        top_bar = QHBoxLayout()
         self.lbl_title = QLabel()
         self.lbl_title.setStyleSheet("QLabel { font-size: 15px; font-weight: bold; color: #60a5fa; }")
-        layout.addWidget(self.lbl_title)
+        top_bar.addWidget(self.lbl_title, stretch=1)
+        self.btn_prev = QPushButton(tr("◀ 前の画像"))
+        self.btn_prev.clicked.connect(self._request_previous)
+        top_bar.addWidget(self.btn_prev)
+        self.btn_next = QPushButton(tr("次の画像 ▶"))
+        self.btn_next.clicked.connect(self._request_next)
+        top_bar.addWidget(self.btn_next)
+        layout.addLayout(top_bar)
         self.canvas = _ImageCanvas()
         layout.addWidget(self.canvas, stretch=1)
         self.lbl_info = QLabel()
@@ -98,12 +108,21 @@ class ImagePreviewWindow(QWidget):
     def current_item(self) -> Optional[ImageItem]:
         return self._item
 
+    def _request_previous(self) -> None:
+        self.step_requested.emit(-1)
+
+    def _request_next(self) -> None:
+        self.step_requested.emit(1)
+
     def set_item(self, item: Optional[ImageItem], position: int = 0, total: int = 0) -> None:
-        """item を表示する（None なら空にする）。position / total は、一覧の中の何枚目か。
+        """item を表示する（None なら空にする）。position / total は、一覧の中の何枚目か（1 から）。
 
         同じ画像を続けて渡したときは、画像を読み直さず、タグと枚数の表示だけを更新する。
+        前後のボタンは、その向きに画像があるときだけ押せる（空のときは、一覧に画像があれば「次の画像」で先頭へ）。
         """
         self._item = item
+        self.btn_prev.setEnabled(position > 1)
+        self.btn_next.setEnabled(position < total)
         if item is None:
             self._loaded_path = None
             self.lbl_title.setText("")
