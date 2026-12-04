@@ -17,7 +17,7 @@ This manual explains how to use LoRA-TagHelper, starting from installation.
 4. [Tab 1: Dataset](#4-tab-1-dataset)
 5. [Tab 2: Tag review](#5-tab-2-tag-review)
 6. [Tab 3: Sort & save](#6-tab-3-sort--save)
-7. [Tab 4: Tag copy & save](#7-tab-4-tag-copy--save)
+7. [Tab 4: Tag manager](#7-tab-4-tag-manager)
 8. [Tab 5: Deletion history](#8-tab-5-deletion-history)
 9. [Tab 6: Tag cleansing](#9-tab-6-tag-cleansing)
 10. [Tag input assistance (autocomplete)](#10-tag-input-assistance-autocomplete)
@@ -37,6 +37,7 @@ LoRA-TagHelper is a tool for cleaning up the tags in a LoRA training dataset. A 
 - Decide whether to keep or remove tags such as composition and pose while looking at the images (**check-before-delete tags**)
 - Sort tags by category: subject → appearance → attire → expression → action → scene
 - Copy a set of tags, such as an outfit, from one image to many others
+- Select several images and add, remove or rename their tags at once (**tag editor**)
 - Compare and audit tags across the whole dataset to find notation variants and contradictions
 - Have an AI suggest missing tags from a short description such as "studying in a classroom" (**AI tag completion**)
 
@@ -44,7 +45,7 @@ LoRA-TagHelper is a tool for cleaning up the tags in a LoRA training dataset. A 
 
 - **Files do not change until you save.** All edits happen inside the app. A `.txt` is rewritten only when you press a save button.
 - **A backup is always made before saving.** Even after saving, you can go back from "📜 5. Deletion history".
-- **`Ctrl+Z` undoes changes.** You can go back up to 30 steps. Actions that changed nothing are not counted.
+- **`Ctrl+Z` undoes changes.** You can go back up to 30 steps, and `Ctrl+Y` redoes what you undid. Actions that changed nothing are not counted.
 - **Normal features run entirely on your computer.** Data is sent outside only when you use AI tag completion, or automatic tag translation if you set it up.
 
 ---
@@ -110,11 +111,11 @@ You can get a CSV from sources such as [booru-japanese-tag](https://github.com/b
 The seven tabs along the top are meant to be worked through from left to right.
 
 ```text
-[📂 1. Dataset] → [🏷️ 2. Tag review] → [📋 3. Sort & save] → [🔁 4. Tag copy & save]
+[📂 1. Dataset] → [🏷️ 2. Tag review] → [📋 3. Sort & save] → [🔁 4. Tag manager]
 → [📜 5. Deletion history] → [🧹 6. Tag cleansing] → [⚙️ 7. Settings]
 ```
 
-Japanese tab names: データセット選択 / タグ整理・削除前確認 / タグソート・保存 / タグコピペ・保存 / 削除履歴 / タグクレンジング / 設定.
+Japanese tab names: データセット選択 / タグ整理・削除前確認 / タグソート・保存 / タグマネージャー / 削除履歴 / タグクレンジング / 設定.
 
 ### Basic workflow
 
@@ -122,7 +123,7 @@ Japanese tab names: データセット選択 / タグ整理・削除前確認 / 
 2. In **tab 2**, decide for each check-before-delete tag whether to remove it, while looking at the images.
 3. In **tab 3**, sort the tags, review the changes and press "💾 Confirm and save".
 
-As needed, copy tags in tab 4 or review the whole dataset in tab 6.
+As needed, copy or edit tags in tab 4, or review the whole dataset in tab 6.
 
 ### Menus
 
@@ -132,13 +133,14 @@ As needed, copy tags in tab 4 or review the whole dataset in tab 6.
 | File | 💾 Sort & save... (goes to tab 3) | `Ctrl+S` |
 | File | Exit (終了) | — |
 | Edit (編集) | ↩️ Undo the last change | `Ctrl+Z` |
+| Edit | ↪️ Redo the undone change | `Ctrl+Y` / `Ctrl+Shift+Z` |
 | Edit | 🔄 Deduplicate tags in all images | — |
 | Tools (ツール) | ⏪ Restore from a backup... | — |
 | Help (ヘルプ) | About LoRA-TagHelper... (version, copyright, license, libraries used) | — |
 | Help | Check for updates... (update when a new version is available) | — |
 | Help | About Qt... | — |
 
-The status bar at the bottom shows the number of images, how many have a `.txt`, the number of unsaved changes, and whether undo is available.
+The status bar at the bottom shows the number of images, how many have a `.txt`, the number of unsaved changes, and whether undo and redo are available.
 
 ---
 
@@ -175,7 +177,7 @@ Hidden folders (names starting with `.`, or with the hidden attribute) and folde
 2. **Empty `.txt` creation:** an empty `.txt` is created for each image that has none.
    - The existing `.txt` files are backed up first.
    - Existing `.txt` files are not changed.
-   - You can use the empty files as targets for pasting tags in tab 4.
+   - You can use the empty files as targets for adding or pasting tags in tab 4.
 3. **Automatic cleanup:** always-delete tags are removed, check-before-delete tags are counted, and you move to tab 2.
 
 If automatic cleanup on load is turned off, press "🚀 Run automatic cleanup and go to review ▶" (自動整理を実行して確認画面へ進む).
@@ -223,6 +225,7 @@ The sub-tabs at the top switch between "🏷️ Check tags" (要チェックタ�
 - Double-click an image, or press 🔍 on its card, to open a large view.
 - Use "◀ Previous image" and "Next image ▶" to page through the images and edit each caption directly.
 - Edits made in the caption editor at the lower right or in the large view can also be undone with `Ctrl+Z`. The edits to one image (in the large view, everything edited while it is open) count as one step.
+- Switching "Confirmed" on a card can also be undone with `Ctrl+Z` (each switch is one step).
 - "🔄 Deduplicate tags" (重複タグを整理) merges tags that appear twice.
 - "Mark this image as confirmed" sets the confirmed flag.
 
@@ -319,13 +322,25 @@ The diff uses these marks.
 
 ---
 
-## 7. Tab 4: Tag copy & save
+## 7. Tab 4: Tag manager
+
+The buttons at the top of the tab switch between two screens.
+
+| Screen | When to use it |
+|---|---|
+| "🔁 Tag copy" (タグコピペ) | Add tags of one image, chosen by category, to other images ([7.1](#71--tag-copy)) |
+| "✏️ Edit tags" (タグ編集) | Select several images and add, remove, rename or sort their tags ([7.2](#72-️-edit-tags)) |
+
+- The app remembers the screen you used last (the first time, "Tag copy").
+- Switching keeps the selected images (the selection in the editor and the targets in tag copy).
+
+### 7.1 🔁 Tag copy
 
 Use this with a series of images that share an outfit or character, when you want to give the other images the same outfit tags as one image.
 
-**Loading thumbnails:** this tab lists every image. With many images, the rows appear first and the thumbnails load a little at a time. While they load, a progress line such as "🖼 Loading thumbnails… 120 / 1000" appears above the list, and you can start working right away. Loading pauses while you look at another tab and continues when you come back. A thumbnail that has been loaded once is not loaded again for the same image.
+**Loading thumbnails:** this screen lists every image. With many images, the rows appear first and the thumbnails load a little at a time. While they load, a progress line such as "🖼 Loading thumbnails… 120 / 1000" appears above the list, and you can start working right away. Loading pauses while you look at another tab and continues when you come back. A thumbnail that has been loaded once is not loaded again for the same image.
 
-### Steps
+#### Steps
 
 1. **Source (left):** select one reference image.
    - Its tags are shown with a count per category, for example `attire (6)`.
@@ -343,13 +358,106 @@ Use this with a series of images that share an outfit or character, when you wan
 - Images that received tags are marked with a green row and ✓. The mark clears when you save.
 - If you edit the tag field after copying, press "Copy edited tags" again.
 
-### Saving and the external editor
+#### Saving and the external editor
 
 - "💾 Save changes to txt" (変更をtxtへ保存) makes a backup, then saves.
 - "Open folder in external editor" (外部エディタでフォルダを開く) opens the dataset folder in the tool you configured, such as BooruDatasetTagManager.
   - If you have unsaved changes, you are asked to confirm, because the external editor only sees saved files.
 - After saving in the external editor, press "Reload from disk" (ディスクから再読み込み) to bring in the latest content.
   - This discards unsaved changes, so you are asked to confirm.
+
+### 7.2 ✏️ Edit tags
+
+| Area | Contents |
+|---|---|
+| Left, "Image" (画像) | The image list. Hold `Ctrl` or `Shift` while clicking to select several. "Select all", "Invert selection", "Clear selection" |
+| Middle, "Tags of the selected images" (選んだ画像のタグ) | The tags of the selected images, and the images that have each tag |
+| Right, "Tag list" (タグの一覧) | The tags of the whole dataset ("All tags"), or the tags every selected image has ("Common tags") |
+| Bottom | Counts, "↩️ Undo", "↪️ Redo", "💾 Save to txt" (txtに保存) |
+
+Images without a `.txt` are shown in gray and are not edited.
+
+#### Tags of the selected images (middle)
+
+Under each tag row are the images that have the tag. They are open from the start; "Expand all" and "Collapse all" switch them all at once. With several images selected, the "Count" column shows values such as `2/3` (two of the three images).
+
+| Operation | What it does |
+|---|---|
+| "＋ Add" | Adds the tags in the input field (several, separated by commas) to the selected images, at the start, at the end, or at a position. Tags already present are not added |
+| "－ Remove" | Removes the chosen tags: choosing a tag row removes it from all selected images, choosing an image row removes it from that image only |
+| "✎ Rename" | Rewrites one chosen tag to the tag in the input field (selected images only) |
+| "↑" "↓" | With one image selected, moves the tag |
+| "⇅ Sort" | Sorts the tags of the selected images with the settings of tab 3 (the saved number of fixed leading tags, category order and dictionary) |
+| "⇄ Replace in all images" | Replaces one tag with another in every image of the dataset. The number of affected images is shown first. Where the new tag is already present, only the old one is removed |
+| "📋 Copy" | With one image selected, puts its tags on the clipboard (`a, b, c`) |
+| "📥 Paste" | **Replaces** the tags of the selected images with the tags on the clipboard |
+| "➕ Paste and add" | Appends only the clipboard tags that are not present yet |
+| "Set on all images…" | With one image selected, sets its tags on "Only images without tags" or "Replace in all images". A confirmation appears ("Cancel" is the default) |
+
+Tags that differ only in upper and lower case, or `_` and space, are treated as the same tag.
+
+#### Filtering the images
+
+Select one or more tags in the list on the right (hold `Ctrl` or `Shift` for several) and press a condition button below it to filter the images on the left.
+
+| Button | Images that remain |
+|---|---|
+| "AND" | Images that have all the selected tags |
+| "OR" | Images that have any of the selected tags |
+| "XOR" | Images that have exactly one of the selected tags |
+| "NOT" | Images that have none of the selected tags |
+
+- The button in use turns blue. Pressing another button changes the condition. Press the blue button again, or "Clear filter" on the left, to remove the filter.
+- You can also type tags in the field on the left (separate several with commas). The condition is the pressed button (AND when none is pressed).
+- The list is rebuilt when you change the filter (or reload). Images that no longer match after an edit stay in the list.
+
+#### The tag list (right)
+
+- The counts in "All tags" are for the whole dataset, even while filtering.
+- The input field shows only the tags that contain the text.
+- Sort order: "Most used first", "Least used first", "Name (A to Z)", "Name (Z to A)" or "Category order".
+  - Name order is alphabetical. Japanese hiragana and katakana are sorted together (kanji are not sorted by reading).
+  - Category order follows the category order of tab 3, most used first within a category, and each row ends with `[category name]`.
+- For the tags selected in the list, choose a target ("Selected images", "Filtered images" or "All images") and press "＋ Add" or "－ Remove". The position for adding is the one chosen in the middle panel.
+
+#### Editing while viewing the image large (preview)
+
+Double-click an image in the left list, or press `Space` in the image list, to open it in a separate window.
+
+- You can edit tags while the window is open. Resize and move it as you like; the image scales to the window.
+- It shows the image, the file name, its position in the list, the resolution and its tags.
+- Selecting an image on the left, or an image row in the middle, switches the preview to it.
+- "◀ Previous image" and "Next image ▶" step through the images in the order of the left list. Only the view changes, not the selection.
+- Close it with `Esc` or ×. Its size and position are kept until you quit the app.
+
+#### Marking images as done
+
+"✔ Done" below the middle table marks the selected images: their rows in the left list turn green and the file names start with "✔".
+
+- If some selected images are marked and some are not, all of them are marked. If all are marked, the button reads "↺ Unmark done" and removes the marks.
+- The mark is only a note. It does not change tags and does not count as an unsaved change or an undo step. It is separate from "Confirmed" in tab 2.
+- **The marks are not saved.** They disappear when you quit the app or reload the dataset.
+
+#### Hotkeys
+
+They work while the focus is in the tag editor. While you type in an input field, the field's own keys (typing, copy, paste and so on) take priority.
+
+| Key | Action |
+|---|---|
+| `Ctrl+E` | Go to the tag input field |
+| `Ctrl+D` | Remove the tags chosen in the middle table |
+| `Ctrl+PageUp` / `Ctrl+PageDown` | Move the chosen tag earlier / later (one image selected) |
+| `Ctrl+F` | Find the tag chosen in the middle in the list on the right |
+| `Ctrl+W` / `Shift+W` / `Ctrl+Shift+W` | Add tags to all / selected / filtered images |
+| `Ctrl+R` / `Shift+R` / `Ctrl+Shift+R` | Remove tags from all / selected / filtered images |
+| `Ctrl+G` | Replace in all images |
+| `Ctrl+Shift+F` / `Ctrl+Shift+G` | Filter images by the chosen tags / clear the filter |
+| `Shift+F` / `Shift+G` | Go to the filter field of the right list / clear it |
+| `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Go to the left / middle / right list |
+| `Ctrl+C` / `Ctrl+V` / `Ctrl+Shift+V` | Copy tags / paste (replace) / paste and add |
+| `Space` | Open the preview (image list) |
+
+The tags to add or remove are those chosen in the middle table if it has the focus, otherwise those selected in the right list, otherwise those in the input field.
 
 ---
 
@@ -378,7 +486,7 @@ You can do the same from the menu: Tools → "⏪ Restore from a backup...".
 
 This tab is for reviewing the tags of the whole dataset. It has three sub-tabs.
 
-Every change made here is unsaved, and `Ctrl+Z` undoes it. To write to the files, save from tab 3 or tab 4. The AI tag completion view also has its own save button.
+Every change made here is unsaved, and `Ctrl+Z` undoes it (`Ctrl+Y` redoes it). To write to the files, save from tab 3 or tab 4. The AI tag completion view also has its own save button.
 
 ### 9.1 🖼️ Image comparison (画像比較)
 
@@ -646,6 +754,16 @@ Settings for automatic translation, used for the "Translation" column in tab 2 a
   - Both count only what this app sent.
 - **What is sent:** only the text of tags without a translation, never images. Results are saved to the JSON dictionary as automatic translations (or to `tag_translation_cache.json` next to the settings file when there is no JSON dictionary), so the same tag is not sent again. On the Gemini free tier, what you send may be used to improve Google's services.
 
+### 11.7 Thumbnail cache (サムネイルのキャッシュ)
+
+The scaled-down thumbnails are kept in `output/thumbnail_cache/` in the app folder and reused from the next launch. With many large images, the lists appear faster from the second time on.
+
+- When an image is replaced or changed, its thumbnail is made again.
+- Thumbnails of small images (under 32 KB) are not kept.
+- When the total exceeds 1 GB, the oldest ones are deleted.
+- "Clear cache" under "Thumbnail cache" at the bottom of the settings deletes them all. They are made again when needed.
+- This folder holds scaled-down copies of your dataset images. Clear it after working if that matters to you.
+
 ---
 
 ## 12. How the dictionary works (advanced)
@@ -683,13 +801,13 @@ Top-level categories (category_order)
 ### Q1. I removed tags by mistake. Can I get them back?
 
 **A. Yes, in any of these ways.**
-- For the last action, use `Ctrl+Z` (undo).
-- If you have not saved yet, press "Reload from disk" in tab 4, or open the same folder again in tab 1. This returns to the state on disk.
+- For the last action, use `Ctrl+Z` (undo). If you undo too far, `Ctrl+Y` (redo) brings it back.
+- If you have not saved yet, press "Reload from disk" in "Tag copy" of tab 4, or open the same folder again in tab 1. This returns to the state on disk.
 - If you have already saved, use a restore point in "📜 5. Deletion history" to return to the state before saving.
 
 ### Q2. Tags I changed in an external editor do not show up in the app.
 
-**A. Press "Reload from disk" in tab 4.**
+**A. Press "Reload from disk" in "Tag copy" of tab 4.**
 Changes made in an external editor are not loaded automatically.
 
 ### Q3. Sorting does not change the order.
@@ -736,4 +854,4 @@ The app automatically resends up to twice, after 2 and 4 seconds. This message a
 
 ---
 
-*LoRA-TagHelper User Manual Version 1.3*
+*LoRA-TagHelper User Manual Version 1.4*

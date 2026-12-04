@@ -13,10 +13,11 @@ Current version: **v0.15.dev0**. All versions are listed under [Tags](https://gi
 - **Tag translations:** Tab 2 and the dictionary editor show a Japanese translation next to each tag (from the JSON dictionary, the Danbooru tag CSV, or optional automatic translation with the AI tag completion settings or Google Translate). You can edit translations and keep them in the JSON dictionary.
 - **Tag sorting:** Sorts tags in the order subject → appearance → outfit → expression → action → background. The order can be adjusted in a JSON dictionary.
 - **Tag copy:** Pick tags such as outfit tags from one image and add them to other images at once.
+- **Tag editor:** Select several images and add, remove, rename or sort their tags together. Filter images by tags (AND / OR / XOR / NOT), check them large in a separate preview window, and mark the ones you have finished.
 - **Dataset-wide review:** Compare tags between images and find spelling variants, contradictions and tags that are not in the dictionary.
 - **🤖 AI tag completion:** From a sentence such as "studying in a classroom", AI suggests missing Danbooru tags. Supports Gemini and OpenAI-compatible APIs (including local LLMs).
 - **Japanese or English UI:** Choose the display language on the settings tab (it follows the OS language by default).
-- **Safe saving:** Files do not change until you press Save. A backup is made automatically before saving, so you can always restore the originals. `Ctrl+Z` undoes changes.
+- **Safe saving:** Files do not change until you press Save. A backup is made automatically before saving, so you can always restore the originals. `Ctrl+Z` undoes changes and `Ctrl+Y` redoes them.
 
 Information is sent outside your computer only when you use AI tag completion, or automatic tag translation if you set it up. To check for a new version, the app sends only its name and version to GitHub (at startup; you can turn this off).
 
@@ -60,10 +61,11 @@ LoRA 学習用画像のキャプション（`.txt`）に書かれたタグを、
 - **タグの訳:** タブ2と辞書編集で、タグの横に日本語訳を表示します（JSON 辞書 → Danbooru タグ CSV → 設定した人だけ自動翻訳。AIタグ補完の設定か Google翻訳を使います）。訳は直して JSON 辞書に保存できます。
 - **タグの並べ替え:** 被写体 → 外見 → 衣装 → 表情 → 動作 → 背景の順に整列します。並び順は JSON 辞書で調整できます。
 - **タグのコピー:** 1枚の画像から衣装などのタグを選び、ほかの画像へまとめて追加します。
+- **タグ編集:** 複数の画像を選んで、タグの追加・削除・書き換え・並べ替えをまとめて行います。タグで画像を絞り込み（AND・OR・XOR・NOT）、別ウィンドウのプレビューで大きく確認し、作業を終えた画像に印を付けられます。
 - **全体の見直し:** 画像同士のタグを比べたり、表記ゆれ・矛盾・辞書にないタグを洗い出したりできます。
 - **🤖 AIタグ補完:** 「教室で勉強している」のような文章から、足りない Danbooru タグを AI が提案します。Gemini と OpenAI 互換 API（ローカル LLM を含む）に対応しています。
 - **日本語・英語の表示:** 設定画面で表示言語を選べます（初期設定は OS の言語に合わせます）。
-- **安全な保存:** 保存ボタンを押すまでファイルは変わりません。保存の前に自動でバックアップを作り、いつでも元に戻せます。`Ctrl+Z` で取り消しもできます。
+- **安全な保存:** 保存ボタンを押すまでファイルは変わりません。保存の前に自動でバックアップを作り、いつでも元に戻せます。`Ctrl+Z` で取り消し、`Ctrl+Y` でやり直しもできます。
 
 外部に情報を送るのは、AIタグ補完と、設定した場合のタグの自動翻訳を使ったときだけです。新しい版の確認では、アプリの名前と版だけを GitHub に送ります（起動時。設定でオフにできます）。
 

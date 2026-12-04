@@ -2,7 +2,7 @@
 
 English | [日本語](SPECIFICATION.ja.md)
 
-This document brings together the README and the current behavior of the implementation, as of v0.14. For step-by-step instructions, see the [user manual](USER_MANUAL.en.md).
+This document brings together the README and the current behavior of the implementation, as of v0.15. For step-by-step instructions, see the [user manual](USER_MANUAL.en.md).
 
 Labels in quotes, such as "Delete from all images", are the labels of the English UI. The app shows Japanese or English (Settings → Display language).
 
@@ -35,6 +35,7 @@ LoRA-TagHelper is a desktop tool for cleaning up the tags in a LoRA training dat
 - Other features:
   - Sorting tags by category
   - Copying tags between images
+  - Editing the tags of selected images together (tag editor)
   - Comparing and auditing tags across the dataset
   - AI suggestions for missing tags (AI tag completion)
 - All normal editing runs locally. Data leaves the machine only for AI tag completion, automatic tag translation (when set up) and the check for a new version ([section 8](#8-data-sent-outside-the-app)).
@@ -80,7 +81,7 @@ python -m venv .venv
 The seven tabs along the top are meant to be worked through from left to right.
 
 ```text
-[📂 1. Dataset] → [🏷️ 2. Tag review] → [📋 3. Sort & save] → [🔁 4. Tag copy & save]
+[📂 1. Dataset] → [🏷️ 2. Tag review] → [📋 3. Sort & save] → [🔁 4. Tag manager]
 → [📜 5. Deletion history] → [🧹 6. Tag cleansing] → [⚙️ 7. Settings]
 ```
 
@@ -89,7 +90,7 @@ The seven tabs along the top are meant to be worked through from left to right.
 | 1. Dataset | Pick a folder (drag and drop, or a recent folder), run the automatic cleanup on load, and see a summary |
 | 2. Tag review | For each check-before-delete tag, review the matching images, then delete or keep the tag. Add tags to the selected images and edit captions one by one |
 | 3. Sort & save | Sort tags by category, review the diff and save to `.txt`. Fix dictionary categories on the spot |
-| 4. Tag copy & save | Pick tags from a source image by category and add them to several images. Integrates with an external editor |
+| 4. Tag manager | Switches between "Tag copy" (pick tags from a source image by category and add them to several images; integrates with an external editor) and "Edit tags" (edit the tags of the selected images together) |
 | 5. Deletion history | Browse and search the deleted-tag history, and restore from a backup |
 | 6. Tag cleansing | Sub-tabs: "Image comparison", "Statistics & checks", "🤖 AI tag completion" |
 | 7. Settings | Sub-tabs: "Auto-delete / check tags", "Tag sorting & auto-delete", "Dictionaries" (the autocomplete dictionary, the JSON dictionary, strict mode, the category order and the user custom dictionary), "🤖 AI tag completion", "Tag translations". The external editor, display language and app updates are below the tabs |
@@ -101,6 +102,7 @@ The seven tabs along the top are meant to be worked through from left to right.
 | Open folder | `Ctrl+O` |
 | Go to sort & save | `Ctrl+S` |
 | Undo the last change | `Ctrl+Z` |
+| Redo the undone change | `Ctrl+Y` / `Ctrl+Shift+Z` |
 | Exit | Menu only (Qt assigns no standard shortcut on Windows) |
 | Deduplicate tags in all images / Restore from a backup | Menu only |
 | Check for a new version (Help → Check for updates...) | Menu only |
@@ -125,7 +127,7 @@ The seven tabs along the top are meant to be worked through from left to right.
 - **Images without a caption:**
   1. All existing `.txt` files are backed up first.
   2. Then an empty `.txt` is created for each such image. Files are created exclusively, so an existing file is never overwritten.
-  - You can use these empty files as targets in tab 4.
+  - You can use these empty files as targets for adding or pasting tags in tab 4.
 - **Strip weights:** when `ui_settings.strip_weights_on_load` in `config.json` is `true` (the default), every load turns emphasis syntax such as `(tag:1.2)`, `((tag))` or `tag:0.8` into the plain tag (in memory). When it is `false`, nothing is stripped and tags with weight syntax are kept as they are (change it with "Weight removal" in the "Tag sorting & auto-delete" settings tab; it takes effect from the next folder you load).
   - Only a matching pair of `( )` around the whole tag is removed (`(o)_(o)` is unchanged).
   - `:number` counts as a weight only when a tag name remains in front of it and that name is not all digits. `:3` (an emoticon) and `0:00` (a time) are unchanged.
@@ -192,7 +194,11 @@ Sorting works as follows (`core/tag_sorter.py`).
 
 **Dictionary editing:** "✏ Edit dictionary" lets you change the categories of the selected image's tags and save them to the JSON dictionary. The dictionary is backed up first and replaced through a temporary file.
 
-### 4.4 Tag copy & save (tab 4)
+### 4.4 Tag manager (tab 4)
+
+The tab switches between "Tag copy" and "Edit tags" (`ui/views/tag_manager_view.py`). The screen used last is kept in `ui_settings.tag_manager_page`. Switching keeps the selected images. Dataset changes reach the visible screen immediately; the hidden screen gets them all at once when it is shown.
+
+#### 4.4.1 Tag copy
 
 - **Loading thumbnails:** both tables (source and targets) show every image, so building them creates only the rows, and the thumbnails are loaded on the GUI thread a little at a time (`TagSetEqualizerView.load_pending_thumbnails`).
   - Each step takes about 30 ms, then the events (input, painting) are processed before the next step. The same image is put into both tables at once and counted once.
@@ -207,6 +213,34 @@ Sorting works as follows (`core/tag_sorter.py`).
   - The change can be undone.
 - **External editor:** launches the configured executable with the dataset folder.
   - Changes made in the external editor are not detected automatically. Use "Reload from disk" to bring them in.
+
+#### 4.4.2 Edit tags
+
+`ui/views/tag_editor_view.py`. The image list is on the left, the tags of the selected images in the middle (parent rows = tags, child rows = the images that have the tag) and a tag list on the right. The lists are models that draw only the visible rows (`tag_editor_models.py`).
+
+- **Scope:** images without a `.txt` are shown in gray and are not edited.
+- **Comparison:** adding, removing, renaming, replacing and filtering compare with the normalization in [chapter 5](#5-tag-handling-parsing-matching-notation).
+- **Tags of the selected images:** tags are listed in the order they first appear across the images; several spellings are joined with ` / `. All child rows are opened every time the list is rebuilt (there is no limit on the number of images).
+- **Editing:**
+  - Add: puts the tags from the input field at the start, the end or a given position. Tags already present are skipped.
+  - Remove: a tag row removes it from all selected images; a child row removes it from that image only.
+  - Rename: replaces one chosen tag in the selected images.
+  - Move: one position earlier or later, with one image selected.
+  - Sort: sorts the selected images with the same settings as tab 3 (the saved number of fixed leading tags, category order, per-tag positions and dictionary; `sort_options()`).
+  - Replace in all images: turns one tag into another in every image of the dataset (where the new tag is already present, only the old one is removed).
+  - Copy and paste: the tags of one image go to the clipboard as `a, b, c`. Paste replaces; paste and add appends only the missing tags.
+  - Set on all images: sets one image's tags on the images that have no tags, or on all images (replacing). "Cancel" is the default of the confirmation. It covers the whole dataset even while filtering.
+- **Tag list (right):** "All tags" (counts for the whole dataset) or "Common tags" (tags every selected image has). It can be filtered by text.
+  - Sort orders: most or least used first; name ascending or descending (case and hiragana/katakana are not distinguished); category order (tab 3's category order with `other` last, most used first within a category, the category name added to each row).
+  - The selected tags can be added to or removed from the selected, filtered or all images.
+- **Filtering images:** the conditions are AND (has all), OR (has any), XOR (has exactly one) and NOT (has none) (`core/tag_index.filter_items`).
+  - Selecting tags in the right list and pressing a condition button puts them into the left input field and filters. With nothing selected, the pressed condition is applied to the tags in the input field.
+  - Typing in the field filters about 0.25 seconds after you stop. The condition is AND when no button is pressed.
+  - The button in use is shown pressed; pressing it again removes the filter. "Clear filter" releases all four buttons.
+  - The list is rebuilt only when the filter changes or the data is reloaded.
+- **Preview:** a double click, or `Space` in the image list, opens a separate non-modal window (`image_preview_window.py`) that scales the image to fit. Choosing a row in the left list or an image row in the middle switches it. The previous and next buttons change only what is shown, in list order (not the selection). One window is reused. Its size and position are not saved.
+- **Done mark:** toggles `ImageItem.is_work_done` on the selected images (a mixed selection marks all; if all are marked, the marks are removed). The row in the list gets a green background and "✔" before the name. It is not saved, is not part of undo or unsaved changes and is lost on reload. It is separate from `is_checked` ("Confirmed" in tab 2).
+- **Hotkeys:** see [section 7.2 of the user manual](USER_MANUAL.en.md#72-️-edit-tags). They work only while the focus is in the tag editor, and input fields keep their own keys.
 
 ### 4.5 Deletion history (tab 5)
 
@@ -365,6 +399,18 @@ Tab 2's tables (check tags and unwanted-tag removal) and the dictionary editor s
   - **How it runs:** the requests run on a QThread (`run_with_progress` in `ui/widgets/translation_ui.py`, which uses `start_worker`), so the window does not freeze. Saving what was translated (cache, usage and the JSON dictionary: `TagTranslator.commit`) happens on the GUI thread after the requests end. What was translated is kept when it stops on an error, a limit or "Cancel". When the app is closed, a running translation is stopped before its next request (`request_cancel`) and the app waits for it to end.
   - Before sending, the number of tags and usage are confirmed; if the limit would be exceeded, a warning defaults to "No". After sending, an alert appears when usage reaches the alert share. Usage counts only what this app sent.
 
+### 4.11 Thumbnail cache
+
+`core/thumbnail_disk_cache.py`. Scaled-down images are stored as PNG in `output/thumbnail_cache/` and read back from the next launch.
+
+- The key is the absolute path, file size, modification time (ns) and target size of the image. A changed image is made again.
+- Images under 32 KB are not kept. Files are written to a temporary file and then moved into place.
+- When the total exceeds 1 GB, the oldest written files are deleted down to 90%.
+- "Clear cache" at the bottom of the settings deletes everything.
+- It is used only when enabled by the app entry point (`lora-taghelper.py`); tests do not use it.
+
+---
+
 ## 5. Tag handling (parsing, matching, notation)
 
 | Operation | Rule |
@@ -373,6 +419,7 @@ Tab 2's tables (check tags and unwanted-tag removal) and the dictionary editor s
 | Writing | Join with `, ` on one line |
 | Removing always-delete and check-before-delete tags | **Exact match**, case-sensitive. Partial matches are never removed |
 | "Already present?" when adding tags (tabs 2, 4, 6) | **Normalized comparison** (same as "Dictionary and category lookup" below). `smile` is not added to an image that has `Smile`. Duplicates in the input are merged |
+| Adding, removing, renaming, replacing and filtering in the tag editor (tab 4) | Normalized comparison |
 | Removing and replacing in tab 6 | Normalized comparison. All spellings of a tag (such as `long_hair` and `Long Hair`) are removed or replaced together |
 | Adding and removing in AI tag completion | Danbooru-form comparison ("AI and Danbooru dictionary lookup" below). Only tags that were not in the original caption can be removed |
 | Menu "Deduplicate tags in all images" | Exact match |
@@ -404,6 +451,7 @@ Tab 2's tables (check tags and unwanted-tag removal) and the dictionary editor s
 | `.lora_taghelper_backups/<name>.<timestamp>.bak` | Next to the JSON dictionary | Dictionary backups made before each update. The newest 30 per dictionary are kept; older ones are deleted at each save | No |
 | `.lora_taghelper_ai/state.json` | Each dataset folder | AI tag completion conversation state | No |
 | `output/` | App folder | Generated dictionaries and CSVs. Default CSV: `output/danbooru-machine-jp.csv`. Recommended dictionary: `output/tag_dictionary_refined.json` | No |
+| `output/thumbnail_cache/` | App folder | Thumbnail cache ([4.11](#411-thumbnail-cache)) | No |
 | `config.example.json` | App folder | Example settings file | Yes |
 | `update_backups/v<version>/` | App folder | Files from before an update from the app (those overwritten or removed). The newest 3 are kept ([7.6](#76-updating-the-app)) | No |
 | `update.log` | App folder | Progress of updates from the app | No |
@@ -424,6 +472,7 @@ At startup the file is merged over the defaults. `ui_settings` is merged one lev
 | `ui_settings.auto_clean_on_load` | boolean | `true` | Whether to clean up on load (not editable from the UI) |
 | `ui_settings.strip_weights_on_load` | boolean | `true` | Whether to strip weight syntax on load (change it with "Weight removal" in the settings). A `config.json` without this setting, or with a broken `ui_settings`, is treated as on |
 | `ui_settings.external_editor_path` | string | `""` | External editor executable |
+| `ui_settings.tag_manager_page` | string | `"copy"` | The screen used last in tab 4 (tag copy or edit tags) |
 | `ui_settings.language` | string | `"auto"` | Display language (`auto` = match the OS, `ja`, `en`). Takes effect at the next start |
 | `ui_settings.dataset_scan_depth` | number | `0` | How many levels of subfolders tab 1 loads (0 to 5; 0 = the folder itself only). One setting for the whole app |
 | `ui_settings.check_updates_on_startup` | boolean | `true` | Whether to check for a new version at startup ("App updates" in the settings). Treated as on when missing |
@@ -524,18 +573,19 @@ Every edit changes the tag lists in memory. The `.txt` files are written only wh
    - No new `.txt` is created for an image you have not tagged.
 3. If some files fail to write, the rest are still saved. The app reports how many succeeded and failed, and lists the failed files.
 
-### 7.3 Undo
+### 7.3 Undo and redo
 
-- Undo reverts edits in memory. It does not touch files on disk (`UndoStack` in `core/undo_stack.py`).
-- The state of the whole dataset before an action (tags, confirmed flags, records of removed tags) is recorded, up to 30 steps.
-- `Ctrl+Z` goes back one step at a time.
+- Undo and redo revert and reapply edits in memory. They do not touch files on disk (`UndoStack` in `core/undo_stack.py`).
+- A step records **only the images that changed, with their state before the change** (tags, confirmed flags, records of removed tags). Up to 30 steps are kept.
+- `Ctrl+Z` goes back one step at a time; `Ctrl+Y` (or `Ctrl+Shift+Z`) redoes. Recording a new action clears the redo history.
 - The state is compared before and after each action and recorded **only when it changed**. Actions that change nothing (for example "Keep", adding tags that are already present, or sorting data that is already sorted) are not recorded.
 - What counts as one step:
-  - A bulk action (automatic cleanup, deletion, adding tags, sorting, pasting, replacing, deduplication, adding or removing in AI tag completion): one step per action
+  - A bulk action (automatic cleanup, deletion, adding tags, sorting, pasting, replacing, deduplication, adding or removing in AI tag completion, each tag editor operation): one step per action
+  - Switching "Confirmed" on a thumbnail in tab 2: one step per switch
   - Direct editing in tab 2's caption editor: one step at the first change after selecting an image. Continued editing of the same image stays in that step (after another action or an undo, the next change starts a new step)
   - The large detail view (tabs 2 and 6): all changes made while it is open form one step. Just looking records nothing
-- The undo history is cleared when a dataset is loaded, when it is reloaded from disk, and when the open dataset is restored from a backup. Restoring a different project from the deletion history keeps the open dataset's history.
-- When undo changes the state, tab 2's caption editor is updated to match.
+- The undo and redo history is cleared when a dataset is loaded, when it is reloaded from disk, and when the open dataset is restored from a backup. Restoring a different project from the deletion history keeps the open dataset's history.
+- When the state is reverted or reapplied, the tabs are updated to match.
 
 ### 7.4 Restoring from a backup
 
@@ -594,6 +644,8 @@ core/                    Logic with no Qt dependency
   tag_parser.py          Parses and writes tags, strips weights
   tag_cleaner.py         Automatic cleanup, check-tag counting and deletion
   tag_edit_service.py    Adding, removing and replacing tags (with the choice of comparison)
+  tag_index.py           Tag editor counting (all tags, tags of the selected images) and image filtering
+  thumbnail_disk_cache.py Thumbnail cache on disk (4.11)
   tag_translation.py     Tag translations (lookup in dictionary, CSV, automatic order; saving to the dictionary; AI / Google automatic translation and usage)
   tag_sorter.py          Sorting and categorization
   tag_dictionary.py      JSON dictionary loading, normalization, sort keys
@@ -606,7 +658,7 @@ core/                    Logic with no Qt dependency
   tag_suggester.py       Autocomplete candidates
   config_manager.py      Settings and dictionary cache
   backup_manager.py      Saving, backups, restore
-  undo_stack.py          Undo (recording and restoring the in-memory state)
+  undo_stack.py          Undo and redo (recording and restoring the state of changed images)
   history_manager.py     Deletion history
   ai_assist/             AI tag completion
     service.py           Single entry point that ties the parts together (AIAssistService)
@@ -625,7 +677,13 @@ ui/                      PySide6 screens
   restore_controller.py  Restoring from backups and reloading from disk
   update_controller.py   The screen side of updating (check, notice, download, starting the replacement)
   dataset_events.py      Notifies each tab of dataset changes (DatasetEvents)
+  gc_tuning.py           After a dataset is loaded, excludes long-lived objects from GC
   views/                 One view per tab
+    tag_manager_view.py        Tab 4 container (switches between tag copy and edit tags)
+    tag_editor_view.py         Tab 4 "Edit tags"
+    tag_editor_models.py       List models of the tag editor
+    tag_editor_dialogs.py      Tag editor confirmations (replace, set on all images)
+    image_preview_window.py    Separate preview window of the tag editor
     tag_check_remove.py        Tab 2 "Remove unwanted tags" (RemoveTagsTab)
     tag_cleansing_view.py      Tab 6 parent (switches sub-tabs, dispatches change notifications)
     tag_cleansing_compare.py   Tab 6 "Image comparison" (CompareTab)
@@ -642,7 +700,7 @@ ui/                      PySide6 screens
   workers.py             Shared background-task helpers (FunctionWorker / start_worker / finished_thread_is_current)
   thumbnails.py          Thumbnail loading (scaled while decoding with QImageReader) and shared caches; the loader that reads the grid's images in parallel on other threads (ThumbnailLoader)
   style.py               Theme and label styles (check box marks are the SVGs in icons/)
-tools/                   Dictionary build scripts (fetching from Danbooru, generating dictionaries)
+tools/                   Dictionary build scripts (fetching from Danbooru, generating dictionaries), translation file update (update_locales.py), UI timing (bench_ui.py) and more
 tests/                   unittest
 ```
 
@@ -656,7 +714,8 @@ tests/                   unittest
 - Run heavy work on a background thread with `start_worker`.
   - Connect worker signals to **bound methods** of a QObject. A lambda or plain function connected there runs on the worker thread.
   - In a thread-finished cleanup (`on_thread_finished`), clear references only when `finished_thread_is_current()` is true. The previous task's cleanup can arrive after the next task has started.
-  - While any task started with `start_worker` is running, Python's automatic garbage collection (GC) is paused; when all of them have ended, it is resumed and run on the GUI thread (v0.14.3). GC running on a background thread can touch widgets that the GUI thread is deleting and crash the app. Start background work with `start_worker`, not with `QThread` or `threading` directly.
+  - While any task started with `start_worker` is running, Python's automatic garbage collection (GC) is paused; when all of them have ended, it is resumed and run on the GUI thread (v0.14.3). Only the young generations are collected then (`gc.collect(1)`, because a full collection stalls the UI; v0.15). GC running on a background thread can touch widgets that the GUI thread is deleting and crash the app. Start background work with `start_worker`, not with `QThread` or `threading` directly.
+  - When run as the app, long-lived objects are excluded from GC with `gc.freeze()` after a dataset is loaded (`ui/gc_tuning.py`; they are returned and collected before the next load; not done in tests; v0.15).
 - Give widget styles a selector, such as `setStyleSheet("QLabel { color: ... }")`. A style without one, such as `setStyleSheet("color: ...")`, also applies to the tooltips of that widget and its children and overrides the `QToolTip` rule in `ui/style.py` (dark text on white), making them unreadable (checked by `tests/test_tooltip_colors.py`).
 
 ### Translation files (`locales/`) and adding a language
@@ -702,7 +761,7 @@ python -m unittest discover -s tests -t .
 - UI tests are skipped when PySide6 is not installed.
 - AI tests are skipped when pydantic or rapidfuzz is not installed.
 - To run without a display, set `QT_QPA_PLATFORM=offscreen`.
-- With all dependencies installed, 498 tests pass.
+- With all dependencies installed, 728 tests run (2 of them are skipped without the developer's local notes).
 - The AI tests use a fake LLM. They never connect to a real API.
 
 ---
