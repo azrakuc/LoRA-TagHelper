@@ -81,7 +81,7 @@ You can update to a new version from inside the app (from v0.14.5).
 
 - Your settings, dictionaries, deletion history and the files in `output/` are kept.
 - The files from before the update are kept in `update_backups/` in the app folder (the last 3 updates). The progress is written to `update.log`.
-- To stop the check at startup, turn off "Check for a new version at startup" under "App updates" at the bottom of the settings. The check sends only the app name and version to GitHub.
+- To stop the check at startup, turn off "Check for a new version at startup" under "App updates" in "🛠️ General" of the settings. The check sends only the app name and version to GitHub.
 - "Skip this version" stops the startup notice for that version (Check for updates... still shows it).
 - To update by hand, extract the new ZIP over your current folder, then run `setup.bat` again. New features may need new libraries.
 
@@ -228,6 +228,7 @@ The sub-tabs at the top switch between "🏷️ Check tags" (要チェックタ�
 - Switching "Confirmed" on a card can also be undone with `Ctrl+Z` (each switch is one step).
 - "🔄 Deduplicate tags" (重複タグを整理) merges tags that appear twice.
 - "Mark this image as confirmed" sets the confirmed flag.
+- "Confirmed" marks are kept ([Work records](#work-records-作業記録)). Marks set earlier also count for "delete from confirmed images only"; to check everything again, remove them with "Mark all images as unconfirmed".
 
 ### Adding tags to the selected images
 
@@ -238,7 +239,7 @@ The sub-tabs at the top switch between "🏷️ Check tags" (要チェックタ�
 
 ### Viewing and editing tag translations
 
-The tables in "🏷️ Check tags" and "🧽 Remove unwanted tags" have a "Translation" column next to each tag. The dictionary editor (for example "🗂 Classify Other tags") has the same column.
+The tables in "🏷️ Check tags" and "🧽 Remove unwanted tags" have a "Translation" column next to each tag. The dictionary editor (for example "🗂 Classify Other tags") has the same column. The middle table of "Edit tags" in tab 4 also shows translations (view only).
 
 - Translations are looked up in this order:
   1. Translations registered in the **JSON dictionary** (ones you edited)
@@ -379,12 +380,20 @@ Images without a `.txt` are shown in gray and are not edited.
 
 #### Tags of the selected images (middle)
 
+The "Translation" column next to each tag shows the translation found in the same order as in tab 2 ([Viewing and editing tag translations](#viewing-and-editing-tag-translations); automatic ones in amber italics). Translations cannot be edited here; use tab 2 or the dictionary editor.
+
 Under each tag row are the images that have the tag. They are open from the start; "Expand all" and "Collapse all" switch them all at once. With several images selected, the "Count" column shows values such as `2/3` (two of the three images).
+
+**Column widths:** drag the header borders to resize any column freely (double-click a border to fit the contents). When the columns are wider than the table, it scrolls sideways. Widths are kept until you quit the app.
+
+**Row order:** with one image selected, rows follow the caption. With several, they start in the order the tags first appear across the images, and after that **adding or renaming tags does not move the rows**. The row of a new tag goes to the add position (start, end or a given position). Rows are reordered when you press "⇅ Sort", select images again, or tags change in another tab (undo and redo bring back the order of that moment). Closed rows and the visible position are also kept while the same images are selected.
+
+**Category filter:** choose a category (the same grouping as tab 3) in "Category" above the table to show only its tags; "All categories" shows everything again. Hidden tags are not affected by operations such as removing ("⇅ Sort" and "📋 Copy" cover all tags of the images). "↑" "↓" are disabled while filtering.
 
 | Operation | What it does |
 |---|---|
 | "＋ Add" | Adds the tags in the input field (several, separated by commas) to the selected images, at the start, at the end, or at a position. Tags already present are not added |
-| "－ Remove" | Removes the chosen tags: choosing a tag row removes it from all selected images, choosing an image row removes it from that image only |
+| "－ Remove" | Removes the chosen tags: choosing a tag row removes it from all selected images, choosing an image row removes it from that image only. The next row is then selected, so you can keep removing (for an image row, the next image of the same tag, otherwise the next tag; at the end, the previous row) |
 | "✎ Rename" | Rewrites one chosen tag to the tag in the input field (selected images only) |
 | "↑" "↓" | With one image selected, moves the tag |
 | "⇅ Sort" | Sorts the tags of the selected images with the settings of tab 3 (the saved number of fixed leading tags, category order and dictionary) |
@@ -436,7 +445,7 @@ Double-click an image in the left list, or press `Space` in the image list, to o
 
 - If some selected images are marked and some are not, all of them are marked. If all are marked, the button reads "↺ Unmark done" and removes the marks.
 - The mark is only a note. It does not change tags and does not count as an unsaved change or an undo step. It is separate from "Confirmed" in tab 2.
-- **The marks are not saved.** They disappear when you quit the app or reload the dataset.
+- **The marks are kept.** They are saved automatically in the dataset folder, so after quitting the app you can continue where you left off ([Work records](#work-records-作業記録)).
 
 #### Hotkeys
 
@@ -592,7 +601,20 @@ The tag input fields in tabs 2, 4, 6 and 7 show tag suggestions.
 
 ## 11. Tab 7: Settings
 
-Settings have four sub-tabs. After changing anything, press "💾 Save settings" (設定を保存).
+Settings are split into sub-tabs. The first one, "🛠️ General" (全般), has the external editor, the display language ([11.5](#115-display-language-表示言語)), app updates, the thumbnail cache (11.7) and the work records. After changing anything, press "💾 Save settings" (設定を保存) at the bottom.
+
+#### Work records (作業記録)
+
+The "Done" marks of the tag editor and the "Confirmed" marks of tab 2 are saved automatically, at every change, in `.lora_taghelper_work/` inside the dataset folder you opened. They come back when you open the same folder again.
+
+- Only the marks are saved. Tags are not written to `.txt` until you press "Save".
+- There is one record per opened folder. Opening a parent folder and opening its subfolder use separate records.
+- Images are told apart by name (their position in the folder). If you rename or move an image, its marks are not carried over.
+- "Clear the records of the current dataset" (今のデータセットの記録を消す) under "Work records" in "🛠️ General" removes every mark of the open dataset after a confirmation (it cannot be undone; tags are not changed).
+
+**External editor ("🛠️ General")**
+
+- Use "Browse..." to choose the executable (`.exe`) launched from tab 4, such as BooruDatasetTagManager, a text editor or VS Code. The dataset folder is passed to it at launch.
 
 ### 11.1 🗑️ Auto-delete / check tags (自動削除・要チェックタグ)
 
@@ -620,7 +642,7 @@ Tags listed in tab 2, so you can look at the images before deciding whether to r
 
 ### 11.2 🏷️ Tag sorting & auto-delete (タグ自動整列・自動削除設定)
 
-Controls how tab 3 places tags (the number of fixed leading tags and the tags at fixed positions), and the weight removal on load (whether it is on, and which tags it must not remove or change by mistake). The JSON dictionary, strict mode, category order and user custom dictionary are set in "📚 Dictionaries" ([11.3](#113--dictionaries-and-external-editor-辞書設定外部編集エディタ)).
+Controls how tab 3 places tags (the number of fixed leading tags and the tags at fixed positions), and the weight removal on load (whether it is on, and which tags it must not remove or change by mistake). The JSON dictionary, strict mode, category order and user custom dictionary are set in "📚 Dictionaries" ([11.3](#113--dictionaries-辞書設定)).
 
 **Basic sort settings**
 - **Default number of fixed leading tags:** the starting value of "fixed leading tags" in tab 3 (initially `1`).
@@ -653,7 +675,7 @@ When a folder is loaded, training "weight syntax" such as `(tag:1.2)` or `smile:
 - The app recognizes these tags by itself, so they are kept even without being listed. Add your own tags here when you want to protect tags the app cannot recognize.
 - If the same tag is also in "Always-delete tags", this list takes priority and the tag is not deleted. A yellow warning appears at the top of the screen.
 
-### 11.3 📚 Dictionaries and external editor (辞書設定・外部編集エディタ)
+### 11.3 📚 Dictionaries (辞書設定)
 
 This tab sets the CSV used for tag input suggestions, and the JSON dictionary used for tag categories (with strict mode, the category order and the user custom dictionary). They appear in this order from the top.
 
@@ -704,10 +726,6 @@ Use "▲ Up" and "▼ Down" to change the order of the top-level categories. "�
 - When no JSON dictionary is in use, you can assign your own tags, including ones not on Danbooru, to any category.
 - While a JSON dictionary is in use, this section is greyed out. To change categories in the JSON dictionary, use "✏ Edit dictionary" in tab 3.
 
-**External editor**
-
-- Use "Browse..." to choose the executable (`.exe`) launched from tab 4, such as BooruDatasetTagManager, a text editor or VS Code. The dataset folder is passed to it at launch.
-
 ### 11.4 🤖 AI tag completion
 
 Sets up the AI (LLM) used by AI tag completion in tab 6.
@@ -728,7 +746,7 @@ Sets up the AI (LLM) used by AI tag completion in tab 6.
 
 The screens can be shown in Japanese or English.
 
-1. Under "Display language" at the bottom of the settings, choose a language.
+1. Under "Display language" in "🛠️ General" of the settings, choose a language.
    - **Automatic (match the OS language):** Japanese on Japanese Windows, English otherwise.
    - **日本語** / **English:** always that language, whatever the OS.
 2. Press "💾 Save settings".
@@ -741,7 +759,7 @@ The screens can be shown in Japanese or English.
 
 ### 11.6 🌐 Tag translations
 
-Settings for automatic translation, used for the "Translation" column in tab 2 and the dictionary editor. Translations from the JSON dictionary and the Danbooru tag CSV work without any setup.
+Settings for automatic translation, used for the "Translation" column in tab 2, the tag editor of tab 4 and the dictionary editor. Translations from the JSON dictionary and the Danbooru tag CSV work without any setup.
 
 - **Use automatic translation:** turns on "🌐 Translate missing". It is off at first.
 - **Service:** choose one of two.
@@ -761,7 +779,7 @@ The scaled-down thumbnails are kept in `output/thumbnail_cache/` in the app fold
 - When an image is replaced or changed, its thumbnail is made again.
 - Thumbnails of small images (under 32 KB) are not kept.
 - When the total exceeds 1 GB, the oldest ones are deleted.
-- "Clear cache" under "Thumbnail cache" at the bottom of the settings deletes them all. They are made again when needed.
+- "Clear cache" under "Thumbnail cache" in "🛠️ General" of the settings deletes them all. They are made again when needed.
 - This folder holds scaled-down copies of your dataset images. Clear it after working if that matters to you.
 
 ---

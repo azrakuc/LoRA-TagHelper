@@ -4,19 +4,21 @@
 一覧を作るのに待たされない。
 
 - ``ImageListModel``: 画像の一覧（サムネイル）。サムネイルは、表示された行の分だけ別のスレッドで読む。
-- ``SelectionTagsModel``: 選んだ画像のタグ（親の行 = タグ、子の行 = そのタグを持つ画像）。
+- ``SelectionTagsModel``: 選んだ画像のタグ（親の行 = タグと訳、子の行 = そのタグを持つ画像）。
 - ``TagCountsModel``: 全タグ／共通タグの一覧（件数つき）。
 """
 
-from typing import Callable, Dict, List, Optional, Sequence
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from PySide6.QtCore import QAbstractItemModel, QAbstractListModel, QModelIndex, Qt, QTimer
-from PySide6.QtGui import QBrush, QColor, QIcon, QImage, QPixmap
+from PySide6.QtGui import QBrush, QColor, QFont, QIcon, QImage, QPixmap
 
 from core.dataset import ImageItem
 from core.i18n import tr
 from core.tag_index import SelectionTag
+from core.tag_translation import SOURCE_MACHINE
 from ui.thumbnails import ThumbnailIconCache, ThumbnailLoadToken, get_thumbnail_loader
+from ui.widgets.translation_ui import MACHINE_TRANSLATION_COLOR, translation_tooltip
 
 # txt のない画像（編集の対象にしない）の文字の色
 DISABLED_TEXT_COLOR = QColor(128, 128, 128)
@@ -160,27 +162,38 @@ class ImageListModel(QAbstractListModel):
 
 
 class SelectionTagsModel(QAbstractItemModel):
-    """選んだ画像のタグ。親の行 = タグ（表記・件数・カテゴリ）、子の行 = そのタグを持つ画像。
+    """選んだ画像のタグ。親の行 = タグ（表記・訳・件数・カテゴリ）、子の行 = そのタグを持つ画像。
 
     子の行の internalId は「親の行の番号 + 1」、親の行は 0。1 枚だけ選んだときは件数を出さない。
     """
 
-    COLUMN_TAG, COLUMN_COUNT, COLUMN_CATEGORY = range(3)
+    COLUMN_TAG, COLUMN_TRANSLATION, COLUMN_COUNT, COLUMN_CATEGORY = range(4)
+    COLUMN_TOTAL = 4
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._usages: List[SelectionTag] = []
         self._selected_count = 0
         self._category_label: Callable[[str], str] = str
+        self._translate: Optional[Callable[[str], Tuple[str, str]]] = None   # タグのキー → (訳, 出どころ)
 
     def set_summary(self, usages: Sequence[SelectionTag], selected_count: int,
-                    category_label: Optional[Callable[[str], str]] = None) -> None:
+                    category_label: Optional[Callable[[str], str]] = None,
+                    translate: Optional[Callable[[str], Tuple[str, str]]] = None) -> None:
         self.beginResetModel()
+        self._translate = translate         # 訳は、表示する行の分だけ引く
         self._usages = list(usages)
         self._selected_count = selected_count
         if category_label is not None:
             self._category_label = category_label
         self.endResetModel()
+
+    def set_translate(self, translate: Optional[Callable[[str], Tuple[str, str]]]) -> None:
+        """訳の引き方を入れ替えて、訳の列だけを描き直す（行の開閉と選択は変えない）。"""
+        self._translate = translate
+        if self._usages:
+            self.dataChanged.emit(self.index(0, self.COLUMN_TRANSLATION),
+                                  self.index(len(self._usages) - 1, self.COLUMN_TRANSLATION))
 
     def usages(self) -> List[SelectionTag]:
         return list(self._usages)
@@ -204,7 +217,7 @@ class SelectionTagsModel(QAbstractItemModel):
 
     # ---------------------------------------------------------------- Qt のモデル
     def index(self, row: int, column: int, parent: Index = QModelIndex()) -> QModelIndex:
-        if column < 0 or column >= 3 or row < 0:
+        if column < 0 or column >= self.COLUMN_TOTAL or row < 0:
             return QModelIndex()
         if not parent.isValid():
             return self.createIndex(row, column, 0) if row < len(self._usages) else QModelIndex()
@@ -226,12 +239,13 @@ class SelectionTagsModel(QAbstractItemModel):
         return self._usages[parent.row()].count   # 持っている画像は、行を開いたときに初めて求める
 
     def columnCount(self, parent: Index = QModelIndex()) -> int:
-        return 3
+        return self.COLUMN_TOTAL
 
     def headerData(self, section: int, orientation: Qt.Orientation, role: int = Qt.DisplayRole):
         if orientation != Qt.Horizontal or role != Qt.DisplayRole:
             return None
-        return (tr("タグ"), tr("件数"), tr("カテゴリ"))[section] if 0 <= section < 3 else None
+        titles = (tr("タグ"), tr("訳"), tr("件数"), tr("カテゴリ"))
+        return titles[section] if 0 <= section < self.COLUMN_TOTAL else None
 
     def data(self, index: Index, role: int = Qt.DisplayRole):
         usage = self.usage_at(index)
@@ -248,6 +262,8 @@ class SelectionTagsModel(QAbstractItemModel):
             if role == TagKeyRole:
                 return usage.key
             return None
+        if index.column() == self.COLUMN_TRANSLATION and role != TagKeyRole:
+            return self._translation_data(usage.key, role)
         if role == Qt.DisplayRole:
             if index.column() == self.COLUMN_TAG:
                 return usage.label
@@ -262,6 +278,23 @@ class SelectionTagsModel(QAbstractItemModel):
         if role == TagKeyRole:
             return usage.key
         return None
+
+    def _translation_data(self, key: str, role: int):
+        """訳の列の中身。自動翻訳の訳（まだ確かめていない訳）は、タブ2と同じく琥珀色の斜体にする。"""
+        if role not in (Qt.DisplayRole, Qt.ToolTipRole, Qt.ForegroundRole, Qt.FontRole):
+            return None
+        text, source = self._translate(key) if self._translate else ("", "")
+        if role == Qt.DisplayRole:
+            return text
+        if role == Qt.ToolTipRole:
+            return translation_tooltip(text, source)
+        if source != SOURCE_MACHINE:
+            return None
+        if role == Qt.ForegroundRole:
+            return QBrush(QColor(MACHINE_TRANSLATION_COLOR))
+        font = QFont()
+        font.setItalic(True)
+        return font
 
 
 # 右の一覧（全タグ／共通タグ）の並べ方（コンボボックスの順）

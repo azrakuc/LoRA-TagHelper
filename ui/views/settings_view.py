@@ -20,6 +20,7 @@ from ui.widgets.tag_list_editor import TagListEditor
 class SettingsView(QWidget):
     settings_saved = Signal()
     dictionary_updated = Signal(str)
+    clear_work_record_requested = Signal()   # 開いているデータセットの作業記録を消す
     translation_settings_changed = Signal()  # 「🌐 タグの訳」の自動翻訳の設定をすぐ保存した
 
     def __init__(self, config_mgr: ConfigManager, parent=None, ai_service=None):
@@ -57,7 +58,11 @@ class SettingsView(QWidget):
         # タブウィジェット
         tabs = QTabWidget()
 
-        # ---- タブ1: 自動削除 & 要チェックタグ設定 ----
+        # ---- 最初のタブ: 全般（外部エディタ・表示言語・アプリの更新・サムネイルのキャッシュ） ----
+        # タブの外に固定すると、ほかのタブの設定画面が狭くなるので、1 つのタブにまとめる
+        tabs.addTab(self._build_general_tab(), tr("🛠️ 全般"))
+
+        # ---- タブ: 自動削除 & 要チェックタグ設定 ----
         tab_cleaner = QWidget()
         cleaner_layout = QVBoxLayout(tab_cleaner)
         cleaner_layout.setContentsMargins(8, 8, 8, 8)
@@ -121,6 +126,24 @@ class SettingsView(QWidget):
 
         main_layout.addWidget(tabs)
 
+        # 下部ボタングループ
+        bottom_layout = QHBoxLayout()
+        bottom_layout.addStretch()
+
+        self.btn_save_config = QPushButton(tr("💾 設定を保存"))
+        self.btn_save_config.setObjectName("successBtn")
+        self.btn_save_config.clicked.connect(self.save_to_config)
+        bottom_layout.addWidget(self.btn_save_config)
+
+        main_layout.addLayout(bottom_layout)
+
+    def _build_general_tab(self) -> QWidget:
+        """「全般」タブ。画面が低いときに項目が潰れないよう、スクロールできるようにする。"""
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(12)
+
         editor_box = QGroupBox(tr("外部編集エディタ"))
         editor_layout = QHBoxLayout(editor_box)
         self.external_editor_path_edit = QLineEdit()
@@ -132,7 +155,7 @@ class SettingsView(QWidget):
         self.btn_browse_external_editor = QPushButton(tr("参照..."))
         self.btn_browse_external_editor.clicked.connect(self._browse_external_editor)
         editor_layout.addWidget(self.btn_browse_external_editor)
-        main_layout.addWidget(editor_box)
+        layout.addWidget(editor_box)
 
         # 表示言語（Issue #15）。言語の名前は、その言語自身での呼び方で表示する（翻訳しない）
         language_box = QGroupBox(tr("表示言語"))
@@ -144,7 +167,7 @@ class SettingsView(QWidget):
         language_layout.addWidget(self.language_combo)
         language_layout.addWidget(QLabel(tr("次回の起動から反映されます。")))
         language_layout.addStretch(1)
-        main_layout.addWidget(language_box)
+        layout.addWidget(language_box)
 
         # アプリの更新（v0.14.5）。確認では GitHub に問い合わせる（送るのはアプリの名前と版だけ）
         update_box = QGroupBox(tr("アプリの更新"))
@@ -155,7 +178,7 @@ class SettingsView(QWidget):
             "オフにしても、［ヘルプ］→［更新を確認...］で確かめられます。"))
         update_layout.addWidget(self.chk_check_updates)
         update_layout.addStretch(1)
-        main_layout.addWidget(update_box)
+        layout.addWidget(update_box)
 
         # サムネイルのキャッシュ（v0.15）。縮小した画像をアプリの output フォルダに残し、次の起動から読み直す
         cache_box = QGroupBox(tr("サムネイルのキャッシュ"))
@@ -166,18 +189,25 @@ class SettingsView(QWidget):
         self.btn_clear_thumbnail_cache.setEnabled(get_disk_cache() is not None)
         self.btn_clear_thumbnail_cache.clicked.connect(self._clear_thumbnail_cache)
         cache_layout.addWidget(self.btn_clear_thumbnail_cache)
-        main_layout.addWidget(cache_box)
+        layout.addWidget(cache_box)
 
-        # 下部ボタングループ
-        bottom_layout = QHBoxLayout()
-        bottom_layout.addStretch()
+        # 作業記録（v0.15）。作業完了の印と確認済は、データセットのフォルダに自動で保存する
+        record_box = QGroupBox(tr("作業記録"))
+        record_layout = QHBoxLayout(record_box)
+        record_label = QLabel(tr("タグ編集の「作業完了」の印と、タブ2の「確認済」は、データセットのフォルダに自動で保存します。"))
+        record_label.setWordWrap(True)
+        record_layout.addWidget(record_label, 1)
+        self.btn_clear_work_record = QPushButton(tr("今のデータセットの記録を消す"))
+        self.btn_clear_work_record.clicked.connect(self.clear_work_record_requested.emit)
+        record_layout.addWidget(self.btn_clear_work_record)
+        layout.addWidget(record_box)
 
-        self.btn_save_config = QPushButton(tr("💾 設定を保存"))
-        self.btn_save_config.setObjectName("successBtn")
-        self.btn_save_config.clicked.connect(self.save_to_config)
-        bottom_layout.addWidget(self.btn_save_config)
-
-        main_layout.addLayout(bottom_layout)
+        layout.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setWidget(page)
+        return scroll
 
     def _clear_thumbnail_cache(self):
         cache = get_disk_cache()

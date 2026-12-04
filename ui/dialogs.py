@@ -14,6 +14,19 @@ def inform_dataset_not_loaded(parent: QWidget) -> None:
     QMessageBox.information(parent, tr("情報"), tr("先にデータセットフォルダを読み込んでください。"))
 
 
+def confirm_clear_work_record(parent: QWidget, folder_name: str) -> bool:
+    """作業記録を消してよいかを聞く（既定は「いいえ」）。"""
+    answer = QMessageBox.question(
+        parent,
+        tr("作業記録を消す"),
+        tr("データセット「{name}」の作業完了の印と確認済を、すべて外して記録を消します。", name=folder_name)
+        + "\n" + tr("この操作は元に戻せません。タグと .txt は変わりません。よろしいですか？"),
+        QMessageBox.Yes | QMessageBox.No,
+        QMessageBox.No,
+    )
+    return answer == QMessageBox.Yes
+
+
 def confirm_with_unsaved_changes(parent: QWidget, title: str, unsaved_count: int, detail: str) -> bool:
     """Ask Yes/No (default No) after stating how many images have unsaved edits."""
     answer = QMessageBox.question(
@@ -41,6 +54,7 @@ def warn_failed_txt_creations(parent: QWidget, failures: List[Tuple[Path, str]],
 
 
 __all__ = [
+    "confirm_clear_work_record",
     "confirm_with_unsaved_changes",
     "inform_dataset_not_loaded",
     "warn_failed_txt_creations",

@@ -60,6 +60,16 @@ class SettingsViewTest(TempDirTestCase):
             self.assertTrue(hasattr(dictionary_tab, name), name)
             self.assertFalse(hasattr(self.view.sort_settings_tab, name), name)
 
+    def test_general_items_are_in_the_first_tab_not_fixed_below_the_tabs(self):
+        from PySide6.QtWidgets import QTabWidget
+        tabs = self.view.findChild(QTabWidget)
+        self.assertEqual(self.tab_titles()[0], "🛠️ 全般")
+        general = tabs.widget(0)
+        for widget in (self.view.external_editor_path_edit, self.view.language_combo, self.view.chk_check_updates,
+                       self.view.btn_clear_thumbnail_cache):
+            self.assertTrue(general.isAncestorOf(widget))
+        self.assertFalse(tabs.isAncestorOf(self.view.btn_save_config))   # 保存のボタンは、どのタブでも押せる
+
     def test_dictionary_tab_order_is_csv_then_json_then_category_settings(self):
         tab = self.view.dictionary_settings_tab
         tab.resize(900, 900)

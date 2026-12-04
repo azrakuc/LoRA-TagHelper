@@ -8,7 +8,8 @@ from core.tag_edit_service import (
 )
 from core.dataset import DatasetModel
 from core.tag_index import (
-    FILTER_ALL, FILTER_ANY, FILTER_NOT, FILTER_XOR, TagIndex, TagKeyCache, filter_items, summarize_selection,
+    FILTER_ALL, FILTER_ANY, FILTER_NOT, FILTER_XOR, NEW_TAGS_FIRST, TagIndex, TagKeyCache, filter_items,
+    keep_tag_order, summarize_selection,
 )
 from core.undo_stack import UndoStack
 from tests.test_tag_edit_service import make_item, make_named_item
@@ -181,6 +182,17 @@ class FilterItemsTest(unittest.TestCase):
         cache = TagKeyCache()
         filter_items(self.items, ["smile"], FILTER_ALL, cache)
         self.assertEqual(len(cache._entries), 3)
+
+class KeepTagOrderTest(unittest.TestCase):
+    def test_shown_rows_keep_their_order_and_new_ones_go_to_the_position(self):
+        shown = ["a", "b", "c"]
+        keys = ["n", "c", "a"]
+        self.assertEqual(keep_tag_order(shown, keys), ["a", "c", "n"])
+        self.assertEqual(keep_tag_order(shown, keys, NEW_TAGS_FIRST), ["n", "a", "c"])
+        self.assertEqual(keep_tag_order(shown, keys, 1), ["a", "n", "c"])
+        self.assertEqual(keep_tag_order(shown, keys, 99), ["a", "c", "n"])
+        self.assertEqual(keep_tag_order([], keys), keys)
+
 
 if __name__ == "__main__":
     unittest.main()

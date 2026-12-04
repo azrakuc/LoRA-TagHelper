@@ -14,19 +14,23 @@ except ImportError:
 
 if HAS_QT:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PySide6.QtCore import Qt
+    from PySide6.QtCore import QPoint, Qt
     from PySide6.QtGui import QColor, QImage
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QHBoxLayout, QListView, QWidget
+    from PySide6.QtWidgets import QAbstractItemView, QApplication, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QListView, QWidget
 
     APP = QApplication.instance() or QApplication([])
 
     from core.config_manager import ConfigManager
     from core.dataset import DatasetModel
+    from core.tag_index import summarize_selection
     from core.tag_sorter import TagSorter, sort_options
+    from core.tag_suggester import TagSuggestion
+    from core.tag_translation import TagTranslator, TranslationStore
     from core.undo_stack import UndoStack
     from ui.dataset_events import Change, DatasetChange
     from ui.thumbnails import get_thumbnail_loader
+    from ui.widgets import translation_ui
     from ui.views.tag_editor_dialogs import SET_EMPTY_ONLY, SET_REPLACE_ALL, ReplaceTagDialog
     from ui.views.tag_editor_models import COUNT_ORDERS, WORK_DONE_COLOR
     from ui.views.tag_editor_view import (
@@ -918,6 +922,235 @@ class TagEditorHotkeyTest(_EditorTestBase):
         with mock.patch.object(ReplaceTagDialog, "exec", _accept_with_new_tag):
             self.press(self.view.tree_tags, Qt.Key_G, Qt.ControlModifier)
         self.assertEqual(self.tags("c"), ["1boy", "grin"])
+
+
+@unittest.skipUnless(HAS_QT, "PySide6 is not installed")
+class TagEditorRowOrderTest(_EditorTestBase):
+    """複数の画像を選んでいる間は、編集しても中央の一覧の行の場所を変えない。"""
+
+    def shown(self):
+        return [usage.key for usage in self.view.tags_model.usages()]
+
+    def add(self, tags, position="end"):
+        self.view.combo_position.setCurrentIndex(POSITION_CHOICES.index(position))
+        self.view.edit_tag.setText(tags)
+        self.assertTrue(self.view.add_from_input())
+
+    def test_new_tags_go_to_the_chosen_place_without_moving_other_rows(self):
+        self.select("a", "b")
+        self.assertEqual(self.shown(), ["1girl", "solo", "smile", "long hair"])
+        self.add("blush")
+        self.assertEqual(self.shown(), ["1girl", "solo", "smile", "long hair", "blush"])
+        self.add("masterpiece", "start")
+        self.assertEqual(self.shown(), ["masterpiece", "1girl", "solo", "smile", "long hair", "blush"])
+
+    def test_adding_a_tag_that_another_image_has_keeps_its_row(self):
+        self.select("b", "c")
+        self.assertEqual(self.shown(), ["1girl", "long hair", "1boy", "smile"])
+        self.add("smile")
+        self.assertEqual(self.shown(), ["1girl", "long hair", "1boy", "smile"])
+        self.select("a")                       # 選び直すと、キャプションの順
+        self.select("b", "c")
+        self.assertEqual(self.shown(), ["1girl", "long hair", "smile", "1boy"])
+
+    def test_rename_keeps_the_row_and_undo_redo_restore_the_order(self):
+        self.select("a", "b")
+        self.add("blush")
+        self.select_tag("blush")
+        self.view.edit_tag.setText("grin")
+        self.assertTrue(self.view.rename_selected_tag())
+        self.assertEqual(self.shown(), ["1girl", "solo", "smile", "long hair", "grin"])
+        self.undo_and_refresh()
+        self.assertEqual(self.shown(), ["1girl", "solo", "smile", "long hair", "blush"])
+        self.undo_and_refresh()
+        self.assertEqual(self.shown(), ["1girl", "solo", "smile", "long hair"])
+        self.assertTrue(self.undo.redo(self.dataset))
+        self.view.apply_dataset_change(DatasetChange(Change.TAGS))
+        self.assertEqual(self.shown(), ["1girl", "solo", "smile", "long hair", "blush"])
+
+    def test_sort_reorders_the_rows_and_undo_brings_the_previous_rows_back(self):
+        self.select("a", "b")
+        self.add("masterpiece")
+        before = self.shown()
+        self.view.sort_selected_images()
+        natural = [usage.key for usage in summarize_selection(self.view.selected_items())]
+        self.assertEqual(self.shown(), natural)
+        self.assertNotEqual(natural, before)
+        self.undo_and_refresh()
+        self.assertEqual(self.shown(), before)
+
+    def test_closed_rows_stay_closed_while_the_same_images_are_selected(self):
+        self.select("a", "b")
+        model, tree = self.view.tags_model, self.view.tree_tags
+        tree.collapse(model.index(model.row_of_key("smile"), 0))
+        self.add("blush")
+        self.assertFalse(tree.isExpanded(model.index(model.row_of_key("smile"), 0)))
+        self.assertTrue(tree.isExpanded(model.index(model.row_of_key("blush"), 0)))
+        self.select("a")
+        self.assertTrue(tree.isExpanded(model.index(model.row_of_key("smile"), 0)))
+
+    def test_the_top_visible_row_stays_after_adding_a_tag(self):
+        self.view.tree_tags.setFixedHeight(100)                    # 全部の行が入らない高さにする
+        self.view.show()
+        self.addCleanup(self.view.hide)
+        self.select("a", "b", "c")
+        model, tree = self.view.tags_model, self.view.tree_tags
+        tree.scrollTo(model.index(model.row_of_key("smile"), 0), QAbstractItemView.PositionAtTop)
+        APP.processEvents()
+        top = model.usage_at(tree.indexAt(QPoint(1, 1))).key
+        self.assertNotEqual(tree.verticalScrollBar().value(), 0)
+        self.add("blush")
+        APP.processEvents()
+        self.assertEqual(model.usage_at(tree.indexAt(QPoint(1, 1))).key, top)
+
+    def test_every_column_can_be_resized_and_widths_and_sideways_position_stay(self):
+        self.view.tree_tags.setFixedWidth(300)                     # 列の合計より狭くする
+        self.view.show()
+        self.addCleanup(self.view.hide)
+        self.select("a", "b")
+        tree, model = self.view.tree_tags, self.view.tags_model
+        header = tree.header()
+        for column in range(model.columnCount()):
+            self.assertEqual(header.sectionResizeMode(column), QHeaderView.Interactive)
+        header.resizeSection(model.COLUMN_TAG, 400)
+        header.resizeSection(model.COLUMN_CATEGORY, 50)
+        header.resizeSection(model.COLUMN_TRANSLATION, 350)
+        self.assertEqual([header.sectionSize(column) for column in range(4)], [400, 350, 80, 50])   # 互いに変わらない
+        APP.processEvents()
+        tree.horizontalScrollBar().setValue(120)
+        self.assertEqual(tree.horizontalScrollBar().value(), 120)
+        self.add("blush")
+        APP.processEvents()
+        self.assertEqual([header.sectionSize(column) for column in range(4)], [400, 350, 80, 50])
+        self.assertEqual(tree.horizontalScrollBar().value(), 120)
+
+    def test_category_filter_shows_only_that_category(self):
+        self.select("a")
+        category = next(usage.category for usage in self.view.tags_model.usages() if usage.key == "smile")
+        expected = [usage.key for usage in self.view.tags_model.usages() if usage.category == category]
+        self.assertLess(len(expected), 3)
+        self.view.combo_category.setCurrentIndex(self.view.combo_category.findData(category))
+        self.assertEqual(self.shown(), expected)
+        self.assertEqual(self.view.lbl_category_count.text(), f"{len(expected)} / 3 件")
+        self.select_tag("smile")
+        self.assertFalse(self.view.btn_up.isEnabled())              # 絞り込み中は移動しない
+        self.assertFalse(self.view.move_selected_tag_up())
+        self.select("b")                                            # 選び直しても、絞り込みは続く
+        self.assertEqual(self.view.combo_category.currentData(), category)
+        self.assertNotIn("long hair", self.shown())
+        self.view.apply_dataset_change(DatasetChange(Change.DICTIONARY))
+        self.assertEqual(self.view.combo_category.currentData(), category)
+        self.view.combo_category.setCurrentIndex(0)
+        self.assertEqual(self.shown(), ["1girl", "long hair"])
+        self.assertEqual(self.view.lbl_category_count.text(), "")
+
+
+@unittest.skipUnless(HAS_QT, "PySide6 is not installed")
+class TagEditorSelectionAfterRemoveTest(_EditorTestBase):
+    """中央の一覧で削除したあとは、次の行を選ぶ。"""
+
+    def selected(self):
+        """中央の一覧で選んでいる行の (タグのキー, 画像の名前または None)。"""
+        model = self.view.tags_model
+        rows = self.view.tree_tags.selectionModel().selectedRows()
+        result = []
+        for index in rows:
+            item = model.item_at(index)
+            result.append((model.usage_at(index).key, item.image_path.stem if item else None))
+        return result
+
+    def keys(self):
+        return [usage.key for usage in self.view.tags_model.usages()]
+
+    def test_removing_a_tag_selects_the_next_tag_and_the_previous_one_at_the_end(self):
+        self.select("a", "b", "c")
+        before = self.keys()
+        self.select_tag(before[0])
+        self.assertTrue(self.view.remove_selected_tags())
+        self.assertEqual(self.selected(), [(before[1], None)])
+        self.assertTrue(self.view.btn_remove.isEnabled())
+        self.assertEqual(self.view.tree_tags.currentIndex().row(), 0)
+        last = self.keys()[-1]
+        self.select_tag(last)
+        previous = self.keys()[-2]
+        self.assertTrue(self.view.remove_selected_tags())
+        self.assertEqual(self.selected(), [(previous, None)])
+
+    def test_removing_repeatedly_goes_down_the_list_until_it_is_empty(self):
+        self.select("a")
+        before = self.keys()
+        self.select_tag(before[0])
+        for expected in before[1:]:
+            self.assertTrue(self.view.remove_selected_tags())
+            self.assertEqual(self.selected(), [(expected, None)])
+        self.assertTrue(self.view.remove_selected_tags())
+        self.assertEqual(self.selected(), [])
+
+    def test_removing_a_tag_from_one_image_selects_the_next_image_then_the_next_tag(self):
+        self.select("a", "b", "c")
+        self.assertEqual(self.keys(), ["1girl", "solo", "smile", "long hair", "1boy"])
+        self.select_tag("1girl", "a")
+        self.assertTrue(self.view.remove_selected_tags())
+        self.assertEqual(self.selected(), [("1girl", "b")])      # 同じタグの次の画像
+        self.assertTrue(self.view.remove_selected_tags())
+        self.assertEqual(self.selected(), [("solo", None)])      # タグがなくなったら、次のタグ
+        self.select_tag("smile", "c")
+        self.assertTrue(self.view.remove_selected_tags())
+        self.assertEqual(self.selected(), [("long hair", None)])  # 最後の画像の行なら、次のタグ
+
+    def test_removing_the_last_image_row_of_the_last_tag_selects_the_previous_image(self):
+        self.select("a", "b", "c")
+        self.assertTrue(self.view.add_tags_to("selected", ["tail"]))
+        self.select_tag("tail", "c")
+        self.assertTrue(self.view.remove_selected_tags())
+        self.assertEqual(self.selected(), [("tail", "b")])
+
+    def test_removing_from_the_right_list_moves_only_when_the_selected_tag_disappears(self):
+        self.select("a", "b", "c")
+        before = self.keys()
+        self.select_tag(before[0])
+        spelling = self.view.tags_model.usages()[1].variants[0]
+        self.assertTrue(self.view.remove_tags_from("selected", [spelling]))
+        self.assertEqual(self.selected(), [(before[0], None)])
+        self.assertTrue(self.view.remove_tags_from("selected", [before[0]]))
+        self.assertEqual(self.selected(), [(before[2], None)])
+
+
+@unittest.skipUnless(HAS_QT, "PySide6 is not installed")
+class TagEditorTranslationTest(_EditorTestBase):
+    """中央の一覧の「訳」の列。"""
+
+    def setUp(self):
+        super().setUp()
+        config = self.view.config_mgr
+        self.translator = TagTranslator(config, TranslationStore(self.tmp / "translations.json"))
+        self.translator.set_csv_entries([TagSuggestion("smile", "笑顔"), TagSuggestion("long_hair", "長い髪")])
+        translation_ui.set_translator(self.translator)
+        self.addCleanup(translation_ui.set_translator, None)
+
+    def translation_of(self, key):
+        model = self.view.tags_model
+        return model.data(model.index(model.row_of_key(key), model.COLUMN_TRANSLATION))
+
+    def test_translations_are_shown_next_to_the_tags(self):
+        self.select("a", "b")
+        self.assertEqual(self.translation_of("smile"), "笑顔")
+        self.assertEqual(self.translation_of("long hair"), "長い髪")     # 表記が違っても引ける
+        self.assertEqual(self.translation_of("solo"), "")
+
+    def test_translations_added_later_appear_on_dictionary_change_and_when_shown(self):
+        self.select("a")
+        self.select_tag("solo")
+        self.translator.store.cache["solo"] = "ひとり"
+        self.view.apply_dataset_change(DatasetChange(Change.DICTIONARY))
+        self.assertEqual(self.translation_of("solo"), "ひとり")
+        self.translator.store.cache["1girl"] = "女の子1人"
+        self.view.show()
+        self.addCleanup(self.view.hide)
+        self.assertEqual(self.translation_of("1girl"), "女の子1人")
+        selected = self.view.tree_tags.selectionModel().selectedRows()
+        self.assertEqual([self.view.tags_model.usage_at(index).key for index in selected], ["solo"])
+
 
 if __name__ == "__main__":
     unittest.main()

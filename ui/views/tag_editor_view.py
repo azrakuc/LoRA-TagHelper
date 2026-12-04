@@ -7,9 +7,9 @@ txt のない画像は、タグコピペと同じく編集の対象にしない�
 """
 
 from functools import partial
-from typing import Callable, Dict, List, Optional, Sequence
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from PySide6.QtCore import QItemSelection, QItemSelectionModel, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QItemSelection, QItemSelectionModel, QModelIndex, QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QComboBox, QDialog, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
@@ -28,7 +28,7 @@ from core.tag_edit_service import (
 )
 from core.tag_index import (
     FILTER_ALL, FILTER_ANY, FILTER_NOT, FILTER_XOR, SelectionTag, TagIndex, TagKeyCache, filter_items,
-    summarize_selection,
+    NEW_TAGS_LAST, SelectionOrder, summarize_selection,
 )
 from core.tag_parser import parse_tags
 from core.tag_sorter import TagSorter, sort_options
@@ -43,12 +43,18 @@ from ui.views.tag_editor_models import (
     arrange_entries, is_editable,
 )
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
+from ui.widgets.translation_ui import dictionary_translations, get_translator
 
+OTHER_CATEGORY = "other"   # カテゴリの順の最後に置く「その他」
 THUMBNAIL_SIZE = 64   # タグコピペ（タブ4）と同じ。サムネイルのキャッシュを共有する
 
-# 中央の一覧の、件数（2/3 など）とカテゴリの列の幅（利用者が変えられる）
-COUNT_COLUMN_WIDTH = 80
-CATEGORY_COLUMN_WIDTH = 200   # 「衣装・装飾・アクセサリー」が切れない幅
+# 中央の一覧の列の、最初の幅（利用者が自由に変えられる）
+TAG_COLUMN_WIDTHS = (
+    (SelectionTagsModel.COLUMN_TAG, 260),
+    (SelectionTagsModel.COLUMN_TRANSLATION, 200),
+    (SelectionTagsModel.COLUMN_COUNT, 80),
+    (SelectionTagsModel.COLUMN_CATEGORY, 200),   # 「衣装・装飾・アクセサリー」が切れない幅
+)
 WORK_DONE_GAP = 24            # 開閉のボタンと「作業完了」のボタンの、少なくともあける間隔
 # 絞り込みに使っている条件のボタンの色（押されていることが分かるように）
 FILTER_BUTTON_STYLE = "QPushButton:checked { background-color: #2563eb; color: #ffffff; border: 1px solid #93c5fd; }"
@@ -66,6 +72,7 @@ TARGETS = (TARGET_SELECTED, TARGET_FILTERED, TARGET_ALL)
 
 
 class TagEditorView(QWidget):
+    work_marks_changed = Signal()      # 作業完了の印を付け外しした（作業記録に保存する）
     data_changed = Signal()      # タグを変えた（MainWindow が Change.TAGS を通知する）
     save_requested = Signal()
     undo_requested = Signal()
@@ -85,6 +92,8 @@ class TagEditorView(QWidget):
         self._showing_all_entries = False           # 右の一覧に、今「全タグ」を出しているか
         self._shown_arrangement: tuple = ()          # 右の一覧の今の（絞り込みの文字, 並べ方）
         self._summary: List[SelectionTag] = []
+        self._tag_order = SelectionOrder()           # 中央の一覧の行の並び（編集しても場所を変えない）
+        self._new_tag_position = NEW_TAGS_LAST      # 追加の操作の間だけ、新しいタグの行を入れる場所
         self._spelling_of_key: Dict[str, str] = {}   # 右の一覧のキー → 追加するときの表記
         self._selected: Optional[List[ImageItem]] = None   # 選んでいる画像（選択が変わったら None）
         self._category_labels: Dict[str, str] = {}
@@ -183,19 +192,30 @@ class TagEditorView(QWidget):
     def _build_tags_panel(self) -> QWidget:
         box = QGroupBox(tr("選んだ画像のタグ"))
         layout = QVBoxLayout(box)
+        category_row = QHBoxLayout()
+        category_row.addWidget(QLabel(tr("カテゴリ:")))
+        self.combo_category = QComboBox()
+        self.combo_category.setToolTip(tr("選んだカテゴリのタグだけを表示します"))
+        category_row.addWidget(self.combo_category, stretch=1)
+        self.lbl_category_count = QLabel()
+        set_label_role(self.lbl_category_count, LABEL_MUTED)
+        category_row.addWidget(self.lbl_category_count)
+        layout.addLayout(category_row)
+        self._populate_category_filter()
+        self.combo_category.currentIndexChanged.connect(self._show_selection_tags)
         self.tree_tags = QTreeView()
         self.tree_tags.setModel(self.tags_model)
         self.tree_tags.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.tree_tags.setUniformRowHeights(True)
         header = self.tree_tags.header()
-        # 件数とカテゴリの列は、幅を決めておく（「内容に合わせる」だと、作り直すたびに全行を測り直して、
-        # タグが数千あると 1 秒近くかかる）
+        # 列の幅は、どの列も自由に変えられるようにする（伸び縮みする列を作ると、ほかの列の幅を変えるたびに
+        # 縮んで読めなくなる）。表より広くなったら、横にスクロールする。「内容に合わせる」にはしない
+        # （作り直すたびに全行を測り直して、タグが数千あると 1 秒近くかかる）
         header.setStretchLastSection(False)
-        header.setSectionResizeMode(SelectionTagsModel.COLUMN_TAG, QHeaderView.Stretch)
-        for column, width in ((SelectionTagsModel.COLUMN_COUNT, COUNT_COLUMN_WIDTH),
-                              (SelectionTagsModel.COLUMN_CATEGORY, CATEGORY_COLUMN_WIDTH)):
+        for column, width in TAG_COLUMN_WIDTHS:
             header.setSectionResizeMode(column, QHeaderView.Interactive)
             header.resizeSection(column, width)
+        self.tree_tags.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.tree_tags.selectionModel().selectionChanged.connect(self._update_buttons)
         self.tree_tags.selectionModel().currentChanged.connect(self._follow_tag_tree)
         self.tree_tags.clicked.connect(self._follow_tag_tree)
@@ -214,7 +234,7 @@ class TagEditorView(QWidget):
         self.btn_work_done = QPushButton(tr("✔ 作業完了"))
         self.btn_work_done.setToolTip(tr(
             "選んだ画像に作業完了の印をつけます（左の一覧の色が変わります）。選んだ画像がすべて完了のときは、解除します。"
-            "印は保存されず、データセットを読み込み直すと消えます"))
+            "印はデータセットのフォルダに保存され、次に開いたときも残ります"))
         self.btn_work_done.clicked.connect(self.toggle_work_done)
         fold_row.addWidget(self.btn_work_done)
         layout.addLayout(fold_row)
@@ -466,11 +486,17 @@ class TagEditorView(QWidget):
             return     # 自分の変更は、その場で表示を更新済み
         if change.has(Change.DICTIONARY):
             self._reload_categories()
+            self._populate_category_filter()
         if change.has(Change.LOADED):
             self.refresh_items()
             return
         self.image_model.refresh_rows()
-        self._refresh_selection()
+        self._refresh_selection(external=True)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        # 隠れている間に、タブ2の自動翻訳などで訳が増えていることがある（データセットの変更ではないので届かない）
+        self.tags_model.set_translate(_translation_lookup())
 
     def _reload_categories(self) -> None:
         """カテゴリの分け方と名前を、設定の辞書から読み直す（壊れていれば組み込みの分け方）。"""
@@ -534,18 +560,56 @@ class TagEditorView(QWidget):
         self._selected = None
         self._selection_timer.start()
 
-    def _refresh_selection(self) -> None:
-        """選んだ画像のタグと、右の一覧・状態の行を作り直す。"""
+    def _refresh_selection(self, external: bool = False) -> None:
+        """選んだ画像のタグと、右の一覧・状態の行を作り直す。external は、ほかの画面の変更を反映するとき。"""
         self._selection_timer.stop()
         items = self.selected_items()
-        kept = _selected_keys(self.tree_tags)
-        self._summary = summarize_selection(items, self._key_cache, classify=self._category_of.__getitem__)
-        # モデル（子の部品）に画面のメソッドを持たせない（循環して画面が消えなくなる。#23）
-        self.tags_model.set_summary(self._summary, len(items), partial(_category_label, self._category_labels))
-        self.tree_tags.expandAll()      # 画像ごとにタグを調整する作業なので、開いておくのが基本（上限は設けない）
-        _select_keys(self.tree_tags, kept)
+        same = self._tag_order.same_selection(items)
+        summary = summarize_selection(items, self._key_cache, classify=self._category_of.__getitem__)
+        self._summary = self._tag_order.arrange(items, summary, self._new_tag_position, external)
+        self._show_selection_tags(keep_view=same)
         self._refresh_counts()
         self._update_preview()          # タグを編集したあとの、プレビューのタグの表示
+
+    def _show_selection_tags(self, *_args, keep_view: bool = True) -> None:
+        """中央の一覧を、今の集計とカテゴリの絞り込みで作り直す。
+
+        keep_view（同じ画像を選んでいる）なら、閉じた行と、見えている位置を保つ。
+        """
+        kept = _selected_keys(self.tree_tags)
+        view_state = _tree_view_state(self.tree_tags, self.tags_model) if keep_view else None
+        shown = self._tags_in_chosen_category()
+        # モデル（子の部品）に画面のメソッドを持たせない（循環して画面が消えなくなる。#23）
+        self.tags_model.set_summary(shown, len(self.selected_items()),
+                                    partial(_category_label, self._category_labels), _translation_lookup())
+        self.tree_tags.expandAll()      # 画像ごとにタグを調整する作業なので、開いておくのが基本（上限は設けない）
+        if view_state is not None:
+            _restore_tree_view(self.tree_tags, self.tags_model, view_state)
+        _select_keys(self.tree_tags, kept)
+        filtered = self.combo_category.currentData() is not None
+        self.lbl_category_count.setText(
+            tr("{shown} / {total} 件", shown=len(shown), total=len(self._summary)) if filtered else "")
+        self._update_buttons()
+
+    def _populate_category_filter(self) -> None:
+        """カテゴリの絞り込みの選択肢（タブ3のカテゴリの順）を作る。選んでいたカテゴリは保つ。"""
+        current = self.combo_category.currentData()
+        self.combo_category.blockSignals(True)
+        self.combo_category.clear()
+        self.combo_category.addItem(tr("全カテゴリ"), None)
+        for category in self._category_order():
+            self.combo_category.addItem(_category_label(self._category_labels, category), category)
+        self.combo_category.setCurrentIndex(max(0, self.combo_category.findData(current)) if current else 0)
+        self.combo_category.blockSignals(False)
+
+    def _tags_in_chosen_category(self) -> List[SelectionTag]:
+        """選んだカテゴリのタグ。カテゴリの順にないカテゴリは「その他」とする（並べ替えで末尾になるのと同じ）。"""
+        chosen = self.combo_category.currentData()
+        if chosen is None:
+            return list(self._summary)
+        order = set(self._category_order())
+        return [usage for usage in self._summary
+                if (usage.category if usage.category in order else OTHER_CATEGORY) == chosen]
 
     def _on_count_mode_toggled(self, _button, checked: bool) -> None:
         if checked:
@@ -585,7 +649,7 @@ class TagEditorView(QWidget):
             order = self.config_mgr.get_tag_dictionary_group_order() if self.config_mgr else None
         except Exception:
             order = None
-        return tuple(group for group in (order or DEFAULT_GROUP_ORDER) if group != "other") + ("other",)
+        return tuple(group for group in (order or DEFAULT_GROUP_ORDER) if group != OTHER_CATEGORY) + (OTHER_CATEGORY,)
 
     def _show_count_entries(self, entries: Sequence[tuple], text: str, order: str, groups: tuple) -> None:
         """右の一覧に、entries を絞り込んで並べて出す。カテゴリ順のときは、行にカテゴリ名を添える。"""
@@ -594,7 +658,7 @@ class TagEditorView(QWidget):
             return
         category_of = {entry[0]: self._category_of[self._spelling_of_key[entry[0]]] for entry in entries}
         ranks = {group: rank for rank, group in enumerate(groups)}
-        last = ranks["other"]
+        last = ranks[OTHER_CATEGORY]
         arranged = arrange_entries(entries, text, order, lambda entry: ranks.get(category_of[entry[0]], last))
         self.counts_model.set_entries(
             arranged, {key: _category_label(self._category_labels, group) for key, group in category_of.items()})
@@ -620,9 +684,13 @@ class TagEditorView(QWidget):
         self.btn_paste.setEnabled(bool(items))
         self.btn_paste_add.setEnabled(bool(items))
         self.btn_set_to_all.setEnabled(len(items) == 1)
-        can_move = len(items) == 1 and single_tag
-        self.btn_up.setEnabled(can_move)
-        self.btn_down.setEnabled(can_move)
+        # カテゴリで絞り込んでいる間は、隠れたタグをまたぐ移動が見えないので、移動できないようにする
+        filtered = self.combo_category.currentData() is not None
+        can_move = len(items) == 1 and single_tag and not filtered
+        move_tip = tr("カテゴリの絞り込み中は移動できません") if filtered else ""
+        for button in (self.btn_up, self.btn_down):
+            button.setEnabled(can_move)
+            button.setToolTip(move_tip)
         listed = bool(self.list_counts.selectionModel().selectedRows())
         target = TARGETS[self.combo_listed_target.currentIndex()]
         has_target = bool(items) if target == TARGET_SELECTED else self.image_model.rowCount() > 0
@@ -644,7 +712,7 @@ class TagEditorView(QWidget):
     def toggle_work_done(self, *_args) -> bool:
         """選んだ画像に作業完了の印をつける。すべてについているときは外す（混ざっていれば、すべてにつける）。
 
-        印は表示だけのもので、タグは変えないので、Undo にも未保存の変更にも数えない。
+        印はタグを変えないので、Undo にも未保存の変更にも数えない。作業記録には、すぐ保存する。
         """
         items = self.selected_items()
         if not items:
@@ -654,6 +722,7 @@ class TagEditorView(QWidget):
             item.is_work_done = done
         self.image_model.refresh_rows()
         self._update_buttons()
+        self.work_marks_changed.emit()
         return True
 
     # ================================================================ 編集
@@ -681,11 +750,19 @@ class TagEditorView(QWidget):
         items, tags = self.selected_items(), parse_tags(self.edit_tag.text())
         if not items or not tags:
             return False
-        position = self._position()
-        changed = self._edit(items, partial(add_tags_at, items, tags, position, cache=self._key_cache))
+        changed = self._add_at_chosen_position(items, tags)
         if changed:
             self.edit_tag.clear()
         return changed
+
+    def _add_at_chosen_position(self, items: Sequence[ImageItem], tags: Sequence[str]) -> bool:
+        """tags を items の指定した位置に追加する。中央の一覧の新しい行も、指定した位置に出す。"""
+        position = self._position()
+        self._new_tag_position = position
+        try:
+            return self._edit(items, partial(add_tags_at, items, tags, position, cache=self._key_cache))
+        finally:
+            self._new_tag_position = NEW_TAGS_LAST
 
     def remove_selected_tags(self) -> bool:
         """選んだタグを削除する。タグの行は選んだ画像すべてから、画像の行はその画像だけから。"""
@@ -702,7 +779,16 @@ class TagEditorView(QWidget):
             for item, usage in single:
                 if item is not None and usage is not None:
                     remove_tag_from_item(item, usage.key)
-        return bool(items and rows) and self._edit(items, remove)
+        return bool(items and rows) and self._remove_keeping_selection(items, remove)
+
+    def _remove_keeping_selection(self, items: Sequence[ImageItem], operation: Callable[[], object]) -> bool:
+        """削除の operation を実行する。中央の一覧で選んでいた行がすべてなくなったら、次の行を選ぶ。"""
+        anchor = _first_selected_position(self.tree_tags)
+        before = list(self.tags_model.usages())
+        changed = self._edit(items, operation)
+        if changed and anchor is not None and not self.tree_tags.selectionModel().hasSelection():
+            _select_after_removal(self.tree_tags, self.tags_model, before, anchor)
+        return changed
 
     def rename_selected_tag(self) -> bool:
         """選んだタグ 1 つを、入力欄のタグに書き換える（選んだ画像だけ）。"""
@@ -710,6 +796,7 @@ class TagEditorView(QWidget):
         items = self.selected_items()
         if usage is None or len(new_tags) != 1 or not items:
             return False
+        self._tag_order.replace(usage.key, self._key_cache.key_of[new_tags[0]])
         changed = self._edit(items, partial(replace_tag, items, usage.variants[0], new_tags[0], cache=self._key_cache))
         if changed:
             self.edit_tag.clear()
@@ -723,7 +810,7 @@ class TagEditorView(QWidget):
 
     def _move_selected_tag(self, offset: int) -> bool:
         items, usage = self.selected_items(), self._selected_usage()
-        if len(items) != 1 or usage is None:
+        if len(items) != 1 or usage is None or self.combo_category.currentData() is not None:
             return False
         changed = self._edit(items, lambda: move_tag(items[0], usage.key, offset))
         if changed:   # 動かしたタグを選んだままにする（続けて動かせるように）
@@ -743,6 +830,7 @@ class TagEditorView(QWidget):
         items = self.target_items(TARGET_ALL)
         changed: List[ImageItem] = []
         if items and old.strip() and new.strip():
+            self._tag_order.replace(self._key_cache.key_of[old], self._key_cache.key_of[new])
             self._edit(items, partial(replace_all_collecting, changed, items, old, new, self._key_cache))
         return len(changed)
 
@@ -774,7 +862,11 @@ class TagEditorView(QWidget):
         except Exception as error:
             QMessageBox.critical(self, tr("辞書読み込みエラー"), tr("タグ辞書を読み込めませんでした:\n{error}", error=error))
             return False
-        return self._edit(items, lambda: TagSorter.sort_items(items, **options))
+        self._tag_order.reset()          # 並べ替えは、中央の一覧の行も並べ直す
+        changed = self._edit(items, lambda: TagSorter.sort_items(items, **options))
+        if not changed:                  # タグが整列済みでも、行は並べ直す
+            self._refresh_selection()
+        return changed
 
     def open_preview(self, index=None) -> bool:
         """画像の一覧の index（渡さなければ今の行）の画像を、別ウィンドウで大きく見る。
@@ -918,14 +1010,13 @@ class TagEditorView(QWidget):
         items, tags = self.target_items(target), list(tags)
         if not items or not tags:
             return False
-        position = self._position()
-        return self._edit(items, partial(add_tags_at, items, tags, position, cache=self._key_cache))
+        return self._add_at_chosen_position(items, tags)
 
     def remove_tags_from(self, target: str, tags: Sequence[str]) -> bool:
         items, tags = self.target_items(target), list(tags)
         if not items or not tags:
             return False
-        return self._edit(items, partial(remove_tags, items, tags, cache=self._key_cache))
+        return self._remove_keeping_selection(items, partial(remove_tags, items, tags, cache=self._key_cache))
 
     # ================================================================ ホットキー（段階 5、BDTM と同じ既定のキー）
     def _build_shortcuts(self) -> None:
@@ -1047,6 +1138,97 @@ def replace_all_collecting(changed: List[ImageItem], items: Sequence[ImageItem],
 
 def _all_work_done(items: Sequence[ImageItem]) -> bool:
     return bool(items) and all(item.is_work_done for item in items)
+
+
+def _tree_view_state(tree: QTreeView, model: SelectionTagsModel) -> tuple:
+    """中央の一覧の見え方: (閉じているタグのキー, 一番上に見えている行の (キー, 画像), 縦の位置, 横の位置)。"""
+    collapsed = set()
+    for row, usage in enumerate(model.usages()):
+        if not tree.isExpanded(model.index(row, 0)):
+            collapsed.add(usage.key)
+    top = tree.indexAt(QPoint(1, 1))
+    anchor = (model.usage_at(top).key, model.item_at(top)) if top.isValid() else None
+    return collapsed, anchor, tree.verticalScrollBar().value(), tree.horizontalScrollBar().value()
+
+
+def _restore_tree_view(tree: QTreeView, model: SelectionTagsModel, state: tuple) -> None:
+    """作り直した中央の一覧に、閉じた行と、一番上に見えていた行を戻す（その行がなくなったら、位置の値で戻す）。"""
+    collapsed, anchor, scrolled, sideways = state
+    for row, usage in enumerate(model.usages()):
+        if usage.key in collapsed:
+            tree.collapse(model.index(row, 0))
+    if scrolled == 0 and sideways == 0:
+        return
+    index = None
+    if anchor is not None:
+        key, item = anchor
+        row = model.row_of_key(key)
+        if row >= 0:
+            index = model.index(row, 0)
+            if item is not None:
+                items = model.usage_at(index).items
+                index = model.index(items.index(item), 0, index) if item in items else None
+    tree.doItemsLayout()
+    if scrolled and index is not None:
+        tree.scrollTo(index, QAbstractItemView.PositionAtTop)
+    else:
+        tree.verticalScrollBar().setValue(scrolled)
+    tree.horizontalScrollBar().setValue(sideways)     # scrollTo は横も動かすので、あとで戻す
+
+
+def _first_selected_position(tree: QTreeView) -> Optional[Tuple[int, int]]:
+    """中央の一覧で選んでいる行のうち、一番上のものの (タグの行, 画像の行)。タグの行は画像の行が -1。"""
+    positions = [(index.parent().row(), index.row()) if index.parent().isValid() else (index.row(), -1)
+                 for index in tree.selectionModel().selectedRows()]
+    return min(positions, default=None)
+
+
+def _select_after_removal(tree: QTreeView, model: SelectionTagsModel, before: Sequence[SelectionTag],
+                          anchor: Tuple[int, int]) -> None:
+    """削除の前の並び before の anchor の位置から見て、残っている次の行を選ぶ（次がなければ前の行）。
+
+    画像の行を消したときは、同じタグの次の画像の行、なければ次のタグ。
+    """
+    row, child = anchor
+    target = None
+    if child >= 0:
+        target = _surviving_image_row(model, before[row], before[row].items[child:])
+    if target is None:
+        # タグの行を消したときは、その位置から後ろ。画像の行なら、次のタグから
+        target = _surviving_tag_row(model, before[row if child < 0 else row + 1:])
+    if target is None and child >= 0:
+        target = _surviving_image_row(model, before[row], reversed(before[row].items[:child]))
+    if target is None:
+        target = _surviving_tag_row(model, reversed(before[:row + 1]))
+    if target is None:
+        return
+    sideways = tree.horizontalScrollBar().value()
+    tree.selectionModel().setCurrentIndex(target, QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
+    tree.scrollTo(target)
+    tree.horizontalScrollBar().setValue(sideways)     # scrollTo は横も動かすので、戻す
+
+
+def _surviving_tag_row(model: SelectionTagsModel, usages: Iterable[SelectionTag]) -> Optional[QModelIndex]:
+    """usages のうち、最初に残っているタグの行。"""
+    rows = (model.row_of_key(usage.key) for usage in usages)
+    return next((model.index(row, 0) for row in rows if row >= 0), None)
+
+
+def _surviving_image_row(model: SelectionTagsModel, usage: SelectionTag,
+                         items: Iterable[ImageItem]) -> Optional[QModelIndex]:
+    """usage のタグが残っていれば、items のうち最初にまだそのタグを持つ画像の行。"""
+    row = model.row_of_key(usage.key)
+    if row < 0:
+        return None
+    parent = model.index(row, 0)
+    remaining = model.usage_at(parent).items
+    return next((model.index(remaining.index(item), 0, parent) for item in items if item in remaining), None)
+
+
+def _translation_lookup():
+    """タグのキー → (訳, 出どころ)。辞書の訳は、ここで 1 回だけ読む。訳の検索器がなければ None（訳の列は空）。"""
+    translator = get_translator()
+    return partial(translator.lookup, tables=dictionary_translations()) if translator else None
 
 
 def _category_label(labels: Dict[str, str], category_id: str) -> str:

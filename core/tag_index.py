@@ -261,7 +261,92 @@ def summarize_selection(items: Sequence[ImageItem], cache: Optional[TagKeyCache]
             for k in order]
 
 
+# 新しいタグの行を入れる場所（番号なら、その位置の前）
+NEW_TAGS_FIRST, NEW_TAGS_LAST = "start", "end"
+# 覚えておく、タグの状態ごとの並びの数（Undo・Redo で戻ったときに、そのときの並びにする。Undo は 30 段）
+ORDER_HISTORY_LIMIT = 32
+
+
+def keep_tag_order(shown: Sequence[str], keys: Sequence[str], position=NEW_TAGS_LAST) -> List[str]:
+    """今の並び shown を保って、keys（今あるタグ）を並べる。
+
+    なくなったタグは外し、残ったタグの順は変えない。新しいタグは、keys の順のまま position
+    （NEW_TAGS_FIRST・NEW_TAGS_LAST・番号）にまとめて入れる。
+    """
+    present = set(keys)
+    kept = [key for key in shown if key in present]
+    known = set(kept)
+    added = [key for key in keys if key not in known]
+    if position == NEW_TAGS_FIRST:
+        index = 0
+    elif position == NEW_TAGS_LAST:
+        index = len(kept)
+    else:
+        index = max(0, min(position, len(kept)))
+    kept[index:index] = added
+    return kept
+
+
+class SelectionOrder:
+    """選んだ画像のタグの行の並びを、同じ画像を選んでいる間は保つ。
+
+    ``summarize_selection`` の並び（画像の順に先に出てきた順）は、タグを足すと行が割り込んだり移ったり
+    するので、2 枚以上を選んでいるときは、前の並びを保って新しいタグだけを入れる。1 枚のときは、
+    いつもキャプションの順。並べ直すのは、画像を選び直したとき・``reset`` のあと（並べ替え）・ほかの画面で
+    タグが変わったとき。前に出したのと同じタグの状態（Undo・Redo）に戻ったら、そのときの並びにする。
+    """
+
+    def __init__(self):
+        self._items: Tuple[ImageItem, ...] = ()
+        self._order: List[str] = []
+        self._signature: Optional[int] = None
+        self._history: Dict[int, List[str]] = {}
+
+    def same_selection(self, items: Sequence[ImageItem]) -> bool:
+        """items が、前に並べたのと同じ画像か。"""
+        return len(items) == len(self._items) and all(a is b for a, b in zip(items, self._items))
+
+    def reset(self) -> None:
+        """次は、並びを保たずに、渡された順にする（Undo で戻る分の記録は残す）。"""
+        self._order, self._signature = [], None
+
+    def replace(self, old: str, new: str) -> None:
+        """タグを書き換える前に呼ぶ: 新しいタグ（キー new）が、old の行の場所に出るようにする。"""
+        if old in self._order and new not in self._order:
+            self._order.insert(self._order.index(old), new)
+
+    def arrange(self, items: Sequence[ImageItem], usages: Sequence[SelectionTag], position=NEW_TAGS_LAST,
+                external: bool = False) -> List[SelectionTag]:
+        """usages を、出す順に並べる。external はほかの画面の変更（Undo を含む）を反映するとき。"""
+        if not self.same_selection(items):
+            self._items = tuple(items)
+            self.reset()
+            self._history.clear()
+        signature = hash(tuple(tuple(item.current_tags) for item in items))
+        keys = [usage.key for usage in usages]
+        if len(items) < 2:
+            order = keys
+        elif signature == self._signature:
+            order = keep_tag_order(self._order, keys)
+        elif self._signature is None:          # 選び直した直後か、並べ替えた直後
+            order = keys
+        elif signature in self._history:
+            order = keep_tag_order(self._history[signature], keys)
+        elif external:
+            order = keys
+        else:
+            order = keep_tag_order(self._order, keys, position)
+        self._order, self._signature = list(order), signature
+        self._history.pop(signature, None)
+        self._history[signature] = list(order)
+        while len(self._history) > ORDER_HISTORY_LIMIT:
+            del self._history[next(iter(self._history))]
+        by_key = {usage.key: usage for usage in usages}
+        return [by_key[key] for key in order]
+
+
 __all__ = [
+    "NEW_TAGS_FIRST", "NEW_TAGS_LAST", "SelectionOrder", "keep_tag_order",
     "FILTER_ALL", "FILTER_ANY", "FILTER_NOT", "FILTER_XOR", "SelectionTag", "TAG_KEY_CACHE_LIMIT", "TagCount", "TagIndex", "TagKeyCache",
     "filter_items", "summarize_selection",
 ]

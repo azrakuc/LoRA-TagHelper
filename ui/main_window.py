@@ -1,3 +1,4 @@
+import logging
 import time
 from pathlib import Path
 
@@ -21,7 +22,7 @@ from core.tag_suggester import TagSuggester
 from ui.views.tag_manager_view import TagManagerView
 from ui.views.tag_cleansing_view import TagCleansingView
 from ui.widgets.translation_ui import request_cancel, set_ai_service, set_translator, translation_running
-from ui.dialogs import confirm_with_unsaved_changes, inform_dataset_not_loaded
+from ui.dialogs import confirm_clear_work_record, confirm_with_unsaved_changes, inform_dataset_not_loaded
 from ui.restore_controller import RestoreController
 from ui.save_controller import SaveController
 from ui.update_controller import UpdateController
@@ -37,6 +38,8 @@ from ui.views import (
     HistoryView,
     SettingsView
 )
+
+logger = logging.getLogger(__name__)
 
 
 class MainWindow(QMainWindow):
@@ -120,6 +123,7 @@ class MainWindow(QMainWindow):
         self.tag_editor_view = self.tag_manager_view.editor_view
         self.tag_editor_view.set_suggester(self.tag_suggester)
         self.tag_editor_view.data_changed.connect(self._on_tag_editor_data_changed)
+        self.tag_editor_view.work_marks_changed.connect(self._save_work_record)
         self.tag_editor_view.save_requested.connect(self._request_save)
         self.tag_editor_view.undo_requested.connect(self._undo)
         self.tag_editor_view.redo_requested.connect(self._redo)
@@ -151,6 +155,7 @@ class MainWindow(QMainWindow):
         self.settings_view = SettingsView(self.config_mgr, parent=self, ai_service=self.ai_service)
         self.settings_view.set_suggester(self.tag_suggester)
         self.settings_view.settings_saved.connect(self._on_settings_saved)
+        self.settings_view.clear_work_record_requested.connect(self._clear_work_record)
         self.settings_view.dictionary_updated.connect(self._on_settings_dictionary_updated)
         self.settings_view.translation_settings_changed.connect(self.tag_check_view.update_translation_controls)
 
@@ -287,8 +292,32 @@ class MainWindow(QMainWindow):
         self.cleaner.update_summaries(self.config_mgr.effective_check_tags())
 
     def _on_dataset_event(self, change):
-        """どの変更のあとも、ステータスバー（未保存の件数・Undo の有無）を更新する。"""
+        """どの変更のあとも、ステータスバー（未保存の件数・Undo の有無）を更新し、作業記録を保存する。"""
         self._update_status_bar()
+        self._save_work_record()     # 確認済の切り替え・Undo などで印が変わっていれば書く
+
+    # ---------------- 作業記録（作業完了の印・確認済） ----------------
+    def _save_work_record(self):
+        try:
+            self.dataset.save_work_record()
+        except OSError as error:
+            # 作業は続けられるので、ダイアログで止めずに知らせる（次の変更で、もう一度書く）
+            logger.warning("作業記録を保存できませんでした: %s", error)
+            self.status_bar.showMessage(tr("作業記録を保存できませんでした: {error}", error=error), 10000)
+
+    def _clear_work_record(self):
+        if not self.dataset.folder_path or self.dataset.total_images == 0:
+            inform_dataset_not_loaded(self)
+            return
+        if not confirm_clear_work_record(self, self.dataset.folder_path.name):
+            return
+        try:
+            self.dataset.clear_work_record()
+        except OSError as error:
+            QMessageBox.critical(self, tr("作業記録"), tr("作業記録を消せませんでした:\n{error}", error=error))
+            return
+        self.events.notify(Change.TAGS)
+        self.status_bar.showMessage(tr("作業記録を消しました。"), 4000)
 
     def _on_folder_loaded(self, folder_path: str):
         self.undo_stack.clear()
@@ -543,4 +572,5 @@ class MainWindow(QMainWindow):
                 QApplication.restoreOverrideCursor()
         if self.tag_cleansing_view.ai_view is not None:
             self.tag_cleansing_view.ai_view.shutdown()
+        self._save_work_record()
         super().closeEvent(event)

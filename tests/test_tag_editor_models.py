@@ -23,6 +23,7 @@ if HAS_QT:
 
     from core.dataset import ImageItem
     from core.tag_index import summarize_selection
+    from core.tag_translation import SOURCE_CSV, SOURCE_MACHINE
     from ui.thumbnails import ThumbnailIconCache, get_thumbnail_loader
     from ui.views.tag_editor_models import (
         COUNT_ORDER_ASC, COUNT_ORDER_DESC, COUNT_ORDER_NAME, ImageListModel, ItemRole, SelectionTagsModel,
@@ -163,6 +164,28 @@ class SelectionTagsModelTest(unittest.TestCase):
         self.assertFalse(model.index(5, 0).isValid())
         self.assertEqual(model.row_of_key("solo"), 0)
         self.assertEqual(model.row_of_key("missing"), -1)
+
+    def test_translation_column_marks_machine_translations(self):
+        model = SelectionTagsModel()
+        table = {"smile": ("笑顔", SOURCE_CSV), "solo": ("ひとり", SOURCE_MACHINE)}
+        model.set_summary(summarize_selection([_item("a", ["solo", "smile", "blush"])]), 1,
+                          translate=lambda key: table.get(key, ("", "")))
+        solo, smile, blush = (model.index(row, SelectionTagsModel.COLUMN_TRANSLATION) for row in range(3))
+        self.assertEqual([model.data(index) for index in (solo, smile, blush)], ["ひとり", "笑顔", ""])
+        self.assertEqual(model.headerData(SelectionTagsModel.COLUMN_TRANSLATION, Qt.Horizontal), "訳")
+        self.assertIn("笑顔", model.data(smile, Qt.ToolTipRole))
+        self.assertTrue(model.data(solo, Qt.FontRole).italic())              # 自動翻訳は色と斜体で分ける
+        self.assertIsNotNone(model.data(solo, Qt.ForegroundRole))
+        self.assertIsNone(model.data(smile, Qt.FontRole))
+        self.assertIsNone(model.data(smile, Qt.ForegroundRole))
+        self.assertEqual(model.data(smile, TagKeyRole), "smile")
+        child = model.index(0, SelectionTagsModel.COLUMN_TRANSLATION, model.index(1, 0))
+        self.assertIsNone(model.data(child))                                 # 画像の行には出さない
+        log = _SignalLog()
+        model.dataChanged.connect(log.on_data_changed)
+        model.set_translate(None)
+        self.assertEqual(model.data(model.index(1, SelectionTagsModel.COLUMN_TRANSLATION)), "")
+        self.assertEqual(len(log.changes), 1)
 
     def test_single_selection_hides_the_count(self):
         model = SelectionTagsModel()

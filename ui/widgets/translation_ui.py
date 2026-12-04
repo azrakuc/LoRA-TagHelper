@@ -55,6 +55,13 @@ def get_ai_service():
 
 
 # ---------------------------------------------------------------- 表のセル
+def translation_tooltip(text: str, source: str) -> str:
+    """訳のツールチップ（訳と出どころ）。訳がなければ、ないことを伝える。"""
+    if not source:
+        return tr("訳はありません")
+    return text + "\n" + tr("訳の出どころ: {source}", source=tr(SOURCE_LABELS[source]))
+
+
 def translation_item(tag: str, tables=None, editable: bool = True) -> QTableWidgetItem:
     """訳のセル。出どころはツールチップに出し、自動翻訳の訳は色を変えて斜体にする（まだ確かめていない訳）。
 
@@ -68,7 +75,7 @@ def translation_item(tag: str, tables=None, editable: bool = True) -> QTableWidg
     if editable:
         flags |= Qt.ItemIsEditable
     item.setFlags(flags)
-    tip = (text + "\n" + tr("訳の出どころ: {source}", source=tr(SOURCE_LABELS[source]))) if source else tr("訳はありません")
+    tip = translation_tooltip(text, source)
     if source == SOURCE_MACHINE:
         tip += "\n" + tr("この色の訳は自動翻訳です。直すと確かめた訳として保存し、通常の色になります。")
     if editable:
@@ -377,5 +384,6 @@ __all__ = [
     "MACHINE_TRANSLATION_COLOR", "SOURCE_LABELS", "TRANSLATION_ROLE", "dictionary_translations", "get_ai_service", "get_translator",
     "make_translate_button", "request_cancel", "run_translation", "run_with_progress", "save_translation",
     "set_ai_service", "set_translator", "translate_missing", "translation_item", "translation_running",
+    "translation_tooltip",
     "update_translate_button", "usage_status", "warn_if_usage_high",
 ]

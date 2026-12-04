@@ -33,6 +33,8 @@ share/python-wheels/
 **/.lora_taghelper_backups/
 # AIタグ補完の会話状態（データセットごと）と使用量・応答キャッシュ
 **/.lora_taghelper_ai/
+# 作業記録（作業完了の印・確認済。データセットごと）
+**/.lora_taghelper_work/
 ai_usage.json
 ai_cache.json
 # 自動翻訳の結果（キャッシュ）と Google翻訳の月ごとの使用文字数

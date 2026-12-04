@@ -93,7 +93,7 @@ The seven tabs along the top are meant to be worked through from left to right.
 | 4. Tag manager | Switches between "Tag copy" (pick tags from a source image by category and add them to several images; integrates with an external editor) and "Edit tags" (edit the tags of the selected images together) |
 | 5. Deletion history | Browse and search the deleted-tag history, and restore from a backup |
 | 6. Tag cleansing | Sub-tabs: "Image comparison", "Statistics & checks", "🤖 AI tag completion" |
-| 7. Settings | Sub-tabs: "Auto-delete / check tags", "Tag sorting & auto-delete", "Dictionaries" (the autocomplete dictionary, the JSON dictionary, strict mode, the category order and the user custom dictionary), "🤖 AI tag completion", "Tag translations". The external editor, display language and app updates are below the tabs |
+| 7. Settings | Sub-tabs: "General" (external editor, display language, app updates, thumbnail cache, work records), "Auto-delete / check tags", "Tag sorting & auto-delete", "Dictionaries" (the autocomplete dictionary, the JSON dictionary, strict mode, the category order and the user custom dictionary), "🤖 AI tag completion", "Tag translations". "Save settings" is below the tabs |
 
 ### Menu and shortcuts
 
@@ -115,7 +115,7 @@ The seven tabs along the top are meant to be worked through from left to right.
 
 - **Images:** `.png` `.jpg` `.jpeg` `.webp` `.bmp` `.gif` files. Extensions match in any case.
   - Subfolders are read down to the "Folder depth" (0–5, default 0). 0 means the folder itself only; 1 adds the subfolders directly inside it. The value is stored in `ui_settings.dataset_scan_depth` in `config.json` (Issue #26).
-  - Hidden folders (names starting with `.`, or with the Windows hidden attribute) and folder links (symbolic links, junctions) are never read. This also excludes the app's own `.lora_taghelper_backups` and `.lora_taghelper_ai`.
+  - Hidden folders (names starting with `.`, or with the Windows hidden attribute) and folder links (symbolic links, junctions) are never read. This also excludes the app's own `.lora_taghelper_backups`, `.lora_taghelper_ai` and `.lora_taghelper_work`.
   - Subfolders that cannot be read are skipped (an unreadable selected folder is an error).
   - Files are listed in natural order, so `2.png` comes before `10.png`. Images in the folder itself come first, then each subfolder in turn.
   - The display name, deletion history and AI tag completion conversations identify an image by its path from the selected folder (`sub/001.png`). Images in the folder itself use the file name only, as before.
@@ -220,10 +220,14 @@ The tab switches between "Tag copy" and "Edit tags" (`ui/views/tag_manager_view.
 
 - **Scope:** images without a `.txt` are shown in gray and are not edited.
 - **Comparison:** adding, removing, renaming, replacing and filtering compare with the normalization in [chapter 5](#5-tag-handling-parsing-matching-notation).
-- **Tags of the selected images:** tags are listed in the order they first appear across the images; several spellings are joined with ` / `. All child rows are opened every time the list is rebuilt (there is no limit on the number of images).
+- **Column widths:** the user can resize every column (no column stretches automatically). If the columns are wider than the table it scrolls sideways; widths and the sideways position survive rebuilding. Widths are not saved.
+- **Translation column:** tag rows show the translation found in the order of [4.10](#410-tag-translations) (view only; not on image rows). Only the visible rows are looked up. It is read again when the selection changes, the dictionary changes or the screen is shown.
+- **Tags of the selected images:** when images are selected, tags are listed in the order they first appear across them; several spellings are joined with ` / `. Child rows are open (there is no limit on the number of images).
+- **Keeping the row order** (`core/tag_index.SelectionOrder`): while two or more images are selected, editing on this screen does not move rows. The row of a new tag goes to the add position (the end for other edits), and the new tag of a rename or replace appears where the old one was. Rows are reordered on a new selection, on "⇅ Sort" and when a change from another screen is applied. Returning to a tag state shown before (undo, redo) restores the order of that state (up to 32 are remembered). With one image, rows follow the caption. Closed rows and the top visible row are also kept while the same images are selected.
+- **Category filter:** limits the middle list to the tags of one chosen category (anything not in tab 3's category order counts as `other`). Data is not changed. It stays across selections and is not saved. Moving ("↑" "↓", `Ctrl+PageUp`, `Ctrl+PageDown`) is disabled while filtering.
 - **Editing:**
   - Add: puts the tags from the input field at the start, the end or a given position. Tags already present are skipped.
-  - Remove: a tag row removes it from all selected images; a child row removes it from that image only.
+  - Remove: a tag row removes it from all selected images; a child row removes it from that image only. If a removal (including one from the right list) takes away every selected row of the middle list, the next row is selected: the next tag for a tag row, the next image of the same tag (otherwise the next tag) for a child row, and the previous row if there is no next one.
   - Rename: replaces one chosen tag in the selected images.
   - Move: one position earlier or later, with one image selected.
   - Sort: sorts the selected images with the same settings as tab 3 (the saved number of fixed leading tags, category order, per-tag positions and dictionary; `sort_options()`).
@@ -239,7 +243,7 @@ The tab switches between "Tag copy" and "Edit tags" (`ui/views/tag_manager_view.
   - The button in use is shown pressed; pressing it again removes the filter. "Clear filter" releases all four buttons.
   - The list is rebuilt only when the filter changes or the data is reloaded.
 - **Preview:** a double click, or `Space` in the image list, opens a separate non-modal window (`image_preview_window.py`) that scales the image to fit. Choosing a row in the left list or an image row in the middle switches it. The previous and next buttons change only what is shown, in list order (not the selection). One window is reused. Its size and position are not saved.
-- **Done mark:** toggles `ImageItem.is_work_done` on the selected images (a mixed selection marks all; if all are marked, the marks are removed). The row in the list gets a green background and "✔" before the name. It is not saved, is not part of undo or unsaved changes and is lost on reload. It is separate from `is_checked` ("Confirmed" in tab 2).
+- **Done mark:** toggles `ImageItem.is_work_done` on the selected images (a mixed selection marks all; if all are marked, the marks are removed). The row in the list gets a green background and "✔" before the name. It is not part of undo or unsaved changes and is saved at once to the work records ([4.12](#412-work-records)). It is separate from `is_checked` ("Confirmed" in tab 2).
 - **Hotkeys:** see [section 7.2 of the user manual](USER_MANUAL.en.md#72-️-edit-tags). They work only while the focus is in the tag editor, and input fields keep their own keys.
 
 ### 4.5 Deletion history (tab 5)
@@ -389,7 +393,7 @@ Without a CSV, only the built-in basic tags are suggested.
 
 ### 4.10 Tag translations
 
-Tab 2's tables (check tags and unwanted-tag removal) and the dictionary editor show a "Translation" column (`core/tag_translation.py`, `ui/widgets/translation_ui.py`).
+Tab 2's tables (check tags and unwanted-tag removal), the middle list of the tag editor in tab 4 (view only) and the dictionary editor show a "Translation" column (`core/tag_translation.py`, `ui/widgets/translation_ui.py`).
 
 - **Lookup order:** the JSON dictionary's `translations` (`{normalized tag: translation}`) → the second column of the Danbooru tag CSV → the JSON dictionary's `machine_translations` (automatic translations) → the automatic translation cache. The last two are shown in amber (`#fbbf24`) italics. Keys are compared after the normalization in chapter 5.
 - **Saving:** translations edited by hand are written to the dictionary's `translations` and the tag is removed from `machine_translations` (empty removes it from both and from the cache). Automatic translations are written to `machine_translations` right after they arrive (not for tags with a hand-edited translation). At startup and when the settings are saved, translations that are only in the cache are copied there too. Writing to the dictionary backs it up once per session. The dictionary editor saves translations together with the categories and keeps automatic translations written to the file while it was open. Merging dictionaries combines `translations` and `machine_translations` separately (the existing translation wins for the same tag) and drops automatic translations for tags that have a hand-edited one.
@@ -406,8 +410,22 @@ Tab 2's tables (check tags and unwanted-tag removal) and the dictionary editor s
 - The key is the absolute path, file size, modification time (ns) and target size of the image. A changed image is made again.
 - Images under 32 KB are not kept. Files are written to a temporary file and then moved into place.
 - When the total exceeds 1 GB, the oldest written files are deleted down to 90%.
-- "Clear cache" at the bottom of the settings deletes everything.
+- "Clear cache" in "General" of the settings deletes everything.
 - It is used only when enabled by the app entry point (`lora-taghelper.py`); tests do not use it.
+
+### 4.12 Work records
+
+`core/work_record.py`. The images' `is_work_done` ("Done" in tab 4) and `is_checked` ("Confirmed" in tab 2) are saved to `<opened folder>/.lora_taghelper_work/state.json`.
+
+```json
+{"version": 1, "images": {"1.png": ["done"], "sub/2.png": ["checked", "done"]}}
+```
+
+- **Keys:** paths relative to the opened folder (separated by `/`). Only images with a mark are written.
+- **Loading:** `DatasetModel.load` sets the marks as it creates the images. Nothing is saved while loading.
+- **Saving:** on a dataset change notification (switching "Confirmed", undo, redo and so on), on the done button and when the app closes, the file is rewritten through a temporary file if its content changed. Records of images that are not loaded are kept. The file is deleted when no mark is left, and the folder is not created while there has never been a mark.
+- **Failures:** a failed write is shown in the status bar and logged, and written again at the next change. An unreadable or broken file is moved aside to `.bak` and the dataset loads without marks.
+- **Clearing:** "Clear the records of the current dataset" in "General" of the settings. After a confirmation (default "No") it deletes the records, including those of images that are not loaded, and removes the marks on screen. The undo history is kept, so undoing an earlier edit returns that image's "Confirmed" mark to its state before the edit.
 
 ---
 
@@ -450,6 +468,7 @@ Tab 2's tables (check tags and unwanted-tag removal) and the dictionary editor s
 | `.lora_taghelper_backups/<timestamp>/` | Each dataset folder | `.txt` backups made before saving, restoring and creating empty files | No |
 | `.lora_taghelper_backups/<name>.<timestamp>.bak` | Next to the JSON dictionary | Dictionary backups made before each update. The newest 30 per dictionary are kept; older ones are deleted at each save | No |
 | `.lora_taghelper_ai/state.json` | Each dataset folder | AI tag completion conversation state | No |
+| `.lora_taghelper_work/state.json` | Each dataset folder | Work records (done and confirmed marks; [4.12](#412-work-records)) | No |
 | `output/` | App folder | Generated dictionaries and CSVs. Default CSV: `output/danbooru-machine-jp.csv`. Recommended dictionary: `output/tag_dictionary_refined.json` | No |
 | `output/thumbnail_cache/` | App folder | Thumbnail cache ([4.11](#411-thumbnail-cache)) | No |
 | `config.example.json` | App folder | Example settings file | Yes |
@@ -646,6 +665,7 @@ core/                    Logic with no Qt dependency
   tag_edit_service.py    Adding, removing and replacing tags (with the choice of comparison)
   tag_index.py           Tag editor counting (all tags, tags of the selected images) and image filtering
   thumbnail_disk_cache.py Thumbnail cache on disk (4.11)
+  work_record.py         Saving and loading work records (done and confirmed marks; 4.12)
   tag_translation.py     Tag translations (lookup in dictionary, CSV, automatic order; saving to the dictionary; AI / Google automatic translation and usage)
   tag_sorter.py          Sorting and categorization
   tag_dictionary.py      JSON dictionary loading, normalization, sort keys
@@ -761,7 +781,7 @@ python -m unittest discover -s tests -t .
 - UI tests are skipped when PySide6 is not installed.
 - AI tests are skipped when pydantic or rapidfuzz is not installed.
 - To run without a display, set `QT_QPA_PLATFORM=offscreen`.
-- With all dependencies installed, 728 tests run (2 of them are skipped without the developer's local notes).
+- With all dependencies installed, 757 tests run (2 of them are skipped without the developer's local notes).
 - The AI tests use a fake LLM. They never connect to a real API.
 
 ---

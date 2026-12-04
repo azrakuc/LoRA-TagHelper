@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import List, Optional, Dict, Any, Union, Callable
 from .i18n import N_
 from .tag_parser import parse_tags, format_tags
+from .work_record import WorkRecord
 
 logger = logging.getLogger(__name__)
 
@@ -223,8 +224,8 @@ class ImageItem:
         self.original_tags: List[str] = []
         self.current_tags: List[str] = []
         self.is_checked: bool = False
-        # タグ編集の「作業完了」の印。表示だけに使い、保存しない（読み込み直すと消える）。Undo の対象にもしない。
-        # is_checked（確認済み。タブ2の「確認済みから削除」の対象）とは別のもの
+        # タグ編集の「作業完了」の印。Undo の対象にしない。is_checked（確認済み。タブ2の「確認済みから削除」の
+        # 対象）とは別のもの。どちらの印も、データセットの作業記録（core/work_record.py）に残る
         self.is_work_done: bool = False
         self.deleted_tags: List[str] = []  # 削除されたタグ一覧
         self.removed_always_tags: List[str] = []  # 問答無用で削除されたタグ
@@ -328,6 +329,7 @@ class DatasetModel:
         self.items: List[ImageItem] = []
         self.created_txt_count = 0
         self.failed_txt_creations: List[tuple[Path, str]] = []
+        self.work_record: Optional[WorkRecord] = None   # 開いているフォルダの作業記録
 
         if self.folder_path and self.folder_path.is_dir():
             self.load()
@@ -343,11 +345,13 @@ class DatasetModel:
         if depth is not None:
             self.depth = clamp_scan_depth(depth)
         
+        self.work_record = None      # 読み込みの途中では保存しない
         self.items = []
         self.created_txt_count = 0
         self.failed_txt_creations = []
         if not self.folder_path or not self.folder_path.is_dir():
             return
+        work_record = WorkRecord(self.folder_path)
 
         image_entries = list_image_files(self.folder_path, self.depth)
         total = len(image_entries)
@@ -362,9 +366,23 @@ class DatasetModel:
                     self.created_txt_count += 1
                 if prepared.create_error:
                     self.failed_txt_creations.append((entry.with_suffix(".txt"), prepared.create_error))
-                self.items.append(ImageItem(entry, self.folder_path, prepared))
+                item = ImageItem(entry, self.folder_path, prepared)
+                work_record.apply(item)
+                self.items.append(item)
                 if progress_callback:
                     progress_callback(PHASE_LOAD_IMAGES, index, total)
+        self.work_record = work_record
+
+    def save_work_record(self) -> bool:
+        """画像の印（作業完了・確認済）を作業記録に保存する。変わっていなければ何もしない。書けなければ OSError。"""
+        return self.work_record is not None and self.work_record.save(self.items)
+
+    def clear_work_record(self) -> None:
+        """開いているデータセットの印をすべて外し、作業記録を消す。消せなければ OSError。"""
+        if self.work_record is not None:
+            self.work_record.clear()
+        for item in self.items:
+            item.is_work_done = item.is_checked = False
 
     @property
     def total_images(self) -> int:
