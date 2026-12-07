@@ -102,7 +102,7 @@ On other operating systems, activate the virtual environment and run `python lor
 | A Danbooru tag CSV (for example `danbooru-machine-jp.csv`) | Tag input assistance, statistics & checks, AI tag completion | Tab 7, "📚 Dictionaries" (辞書設定) |
 | A JSON dictionary (recommended: `output/tag_dictionary_refined.json`) | Tag sorting (categories) | Tab 7, "📚 Dictionaries" (辞書設定) |
 
-You can get a CSV from sources such as [booru-japanese-tag](https://github.com/boorutan/booru-japanese-tag). The app does not include one.
+You can get a CSV from sources such as [booru-japanese-tag](https://github.com/boorutan/booru-japanese-tag). The app does not include one. A CSV is third-party data, so follow the terms of where you get it.
 
 ---
 
@@ -741,7 +741,7 @@ Sets up the AI (LLM) used by AI tag completion in tab 6.
 - **Where API keys are kept:** not in the settings file, but in Windows Credential Manager. You can also set them with the environment variables `GEMINI_API_KEY` / `OPENAI_API_KEY`.
 - **Free-tier limits:** check the actual values in Google AI Studio and enter them as the per-minute and per-day limits.
 - **Carrying over old settings:** settings from the former "AI check" feature (endpoint, model, API key) are carried over to the "OpenAI-compatible" settings the first time the app starts. The API key is moved to Credential Manager and removed from the settings file.
-- **What is sent:** when you use an external service, your current tags and the text you typed are sent. If you attach an image, a shrunk copy is sent too. Check the terms of the service you use.
+- **What is sent:** when you use an external service, your current tags and the text you typed are sent. If you attach an image, a shrunk copy is sent too. Make sure you have the rights to the image. Also check the terms of the service you use (on a free tier, what you send may be used to improve the service).
 
 ### 11.5 Display language (表示言語)
 

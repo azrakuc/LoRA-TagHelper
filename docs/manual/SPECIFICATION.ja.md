@@ -45,7 +45,7 @@ LoRA-TagHelper は、LoRA 学習用データセット（画像と同名のキャ
 | OS | Windows（主対象）。その他の OS でも Python で起動可能 |
 | Python | 3.10 以降 |
 | GUI | PySide6-Essentials 6.8 以降（PySide6 のうち、画面に使う部品だけ） |
-| 依存ライブラリ | `requirements.txt`：PySide6-Essentials, Pillow, google-genai, openai, pydantic, rapidfuzz, keyring |
+| 依存ライブラリ | `requirements.txt`：PySide6-Essentials, Pillow, google-genai, openai, pydantic, rapidfuzz, keyring。リポジトリには含めず、`setup.bat` が pip で入れる（再配布しない）。ライセンスは PySide6 が LGPL-3.0、Pillow が MIT-CMU、google-genai と openai が Apache-2.0、pydantic・rapidfuzz・keyring が MIT。About 画面の一覧（`ui/widgets/about_dialog.py` の `THIRD_PARTY`）は `requirements.txt` と合わせる。exe にまとめるなど再配布する形にするときは、LGPL の義務を確かめる |
 
 ### Windows
 

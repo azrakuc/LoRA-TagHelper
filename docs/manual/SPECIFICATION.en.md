@@ -49,7 +49,7 @@ LoRA-TagHelper is a desktop tool for cleaning up the tags in a LoRA training dat
 | OS | Windows is the main target. The app also runs on other operating systems through Python |
 | Python | 3.10 or later |
 | GUI | PySide6-Essentials 6.8 or later (only the parts of PySide6 the screens use) |
-| Dependencies | `requirements.txt`: PySide6-Essentials, Pillow, google-genai, openai, pydantic, rapidfuzz, keyring |
+| Dependencies | `requirements.txt`: PySide6-Essentials, Pillow, google-genai, openai, pydantic, rapidfuzz, keyring. Not included in the repository; `setup.bat` installs them with pip (they are not redistributed). Licenses: PySide6 LGPL-3.0, Pillow MIT-CMU, google-genai and openai Apache-2.0, pydantic, rapidfuzz and keyring MIT. Keep the list in the About dialog (`THIRD_PARTY` in `ui/widgets/about_dialog.py`) in line with `requirements.txt`. If the app is ever redistributed in a bundled form such as an exe, check the LGPL obligations first |
 
 ### Windows
 
