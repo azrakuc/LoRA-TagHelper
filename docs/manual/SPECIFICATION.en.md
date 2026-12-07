@@ -222,6 +222,8 @@ The tab switches between "Tag copy" and "Edit tags" (`ui/views/tag_manager_view.
 - **Comparison:** adding, removing, renaming, replacing and filtering compare with the normalization in [chapter 5](#5-tag-handling-parsing-matching-notation).
 - **Column widths:** the user can resize every column (no column stretches automatically). If the columns are wider than the table it scrolls sideways; widths and the sideways position survive rebuilding. Widths are not saved.
 - **Translation column:** tag rows show the translation found in the order of [4.10](#410-tag-translations) (view only; not on image rows). Only the visible rows are looked up. It is read again when the selection changes, the dictionary changes or the screen is shown.
+- **Image row colors:** image rows use background `#000080` (navy) and text `#e4e4e7` (`IMAGE_ROW_BACKGROUND` and `IMAGE_ROW_TEXT` in `ui/views/tag_editor_models.py`, via the model's BackgroundRole / ForegroundRole). Tag rows are unchanged. Selected rows keep the selection color.
+- **"🌐 Translate missing":** translates only the untranslated tags currently shown in the middle list, then rebuilds the translation column. Whether it can be pressed follows "Use automatic translation" in the settings (also right after saving them). The confirmations before sending are the same as for tab 2's button ([4.10](#410-tag-translations)).
 - **Tags of the selected images:** when images are selected, tags are listed in the order they first appear across them; several spellings are joined with ` / `. Child rows are open (there is no limit on the number of images).
 - **Keeping the row order** (`core/tag_index.SelectionOrder`): while two or more images are selected, editing on this screen does not move rows. The row of a new tag goes to the add position (the end for other edits), and the new tag of a rename or replace appears where the old one was. Rows are reordered on a new selection, on "⇅ Sort" and when a change from another screen is applied. Returning to a tag state shown before (undo, redo) restores the order of that state (up to 32 are remembered). With one image, rows follow the caption. Closed rows and the top visible row are also kept while the same images are selected.
 - **Category filter:** limits the middle list to the tags of one chosen category (anything not in tab 3's category order counts as `other`). Data is not changed. It stays across selections and is not saved. Moving ("↑" "↓", `Ctrl+PageUp`, `Ctrl+PageDown`) is disabled while filtering.
@@ -397,11 +399,12 @@ Tab 2's tables (check tags and unwanted-tag removal), the middle list of the tag
 
 - **Lookup order:** the JSON dictionary's `translations` (`{normalized tag: translation}`) → the second column of the Danbooru tag CSV → the JSON dictionary's `machine_translations` (automatic translations) → the automatic translation cache. The last two are shown in amber (`#fbbf24`) italics. Keys are compared after the normalization in chapter 5.
 - **Saving:** translations edited by hand are written to the dictionary's `translations` and the tag is removed from `machine_translations` (empty removes it from both and from the cache). Automatic translations are written to `machine_translations` right after they arrive (not for tags with a hand-edited translation). At startup and when the settings are saved, translations that are only in the cache are copied there too. Writing to the dictionary backs it up once per session. The dictionary editor saves translations together with the categories and keeps automatic translations written to the file while it was open. Merging dictionaries combines `translations` and `machine_translations` separately (the existing translation wins for the same tag) and drops automatic translations for tags that have a hand-edited one.
-- **Automatic translation:** settings are `tag_translation` in `config.json` (`enabled`, `service`, `free_chars`, `alert_percent`; defaults off, `ai`, 500,000 characters, 80%). Results are stored in `tag_translation_cache.json` (next to the settings file, not tracked by Git) and in the JSON dictionary's `machine_translations`, so the same tag is not sent again. A corrupt cache is moved to `tag_translation_cache.json.<timestamp>.bak` and the app starts with an empty one (as with the settings and history files).
+- **Automatic translation:** settings are `tag_translation` in `config.json` (`enabled`, `service`, `free_chars`, `alert_percent`, `auto_translate`; defaults off, `ai`, 500,000 characters, 80%, off). Results are stored in `tag_translation_cache.json` (next to the settings file, not tracked by Git) and in the JSON dictionary's `machine_translations`, so the same tag is not sent again. A corrupt cache is moved to `tag_translation_cache.json.<timestamp>.bak` and the app starts with an empty one (as with the settings and history files).
   - `ai`: untranslated tags are sent 30 at a time through the AI tag completion connection (`create_provider()`), and `{"t": [[tag, translation], ...]}` JSON comes back (Gemini receives the response schema via `LLMProvider.generate(schema=...)`). `UsageTracker.check()` runs before and `record()` after each request, so requests are counted in the same record as AI tag completion (`ai_usage.json`). The limit is AI tag completion's `rpd_limit`. It runs on a worker thread with a progress dialog.
   - `google`: Cloud Translation API v2, 100 at a time (progress is shown and "Cancel" is checked before each request). Monthly character counts are kept in the same cache file. The API key lives in Credential Manager (`google_translate`) or the `GOOGLE_TRANSLATE_API_KEY` environment variable, and is sent in the `X-goog-api-key` header, not in the URL.
   - **How it runs:** the requests run on a QThread (`run_with_progress` in `ui/widgets/translation_ui.py`, which uses `start_worker`), so the window does not freeze. Saving what was translated (cache, usage and the JSON dictionary: `TagTranslator.commit`) happens on the GUI thread after the requests end. What was translated is kept when it stops on an error, a limit or "Cancel". When the app is closed, a running translation is stopped before its next request (`request_cancel`) and the app waits for it to end.
-  - Before sending, the number of tags and usage are confirmed; if the limit would be exceeded, a warning defaults to "No". After sending, an alert appears when usage reaches the alert share. Usage counts only what this app sent.
+  - **Translate automatically (`auto_translate`):** works only while `enabled` is also on (`TranslationSettings.runs_automatically`). Once per folder load, the first time tab 2 is shown, the untranslated tags of the whole dataset are translated (`MainWindow._schedule_auto_translation`; right after loading if tab 2 is already the current tab). No count confirmation is shown; only a limit overrun asks ("No" is the default). An error is shown once; nothing is shown when there is nothing to translate or a translation is already running. Afterwards `Change.DICTIONARY` is notified so the translation columns refresh.
+  - With "🌐 Translate missing" (tabs 2 and 4), before sending, the number of tags and usage are confirmed; if the limit would be exceeded, a warning defaults to "No". After sending, an alert appears when usage reaches the alert share. Usage counts only what this app sent.
 
 ### 4.11 Thumbnail cache
 
@@ -426,6 +429,16 @@ Tab 2's tables (check tags and unwanted-tag removal), the middle list of the tag
 - **Saving:** on a dataset change notification (switching "Confirmed", undo, redo and so on), on the done button and when the app closes, the file is rewritten through a temporary file if its content changed. Records of images that are not loaded are kept. The file is deleted when no mark is left, and the folder is not created while there has never been a mark.
 - **Failures:** a failed write is shown in the status bar and logged, and written again at the next change. An unreadable or broken file is moved aside to `.bak` and the dataset loads without marks.
 - **Clearing:** "Clear the records of the current dataset" in "General" of the settings. After a confirmation (default "No") it deletes the records, including those of images that are not loaded, and removes the marks on screen. The undo history is kept, so undoing an earlier edit returns that image's "Confirmed" mark to its state before the edit.
+
+### 4.13 Tag list font size
+
+`ui/style.py`. Set with "Tag list font size" in "General" of the settings (10 to 24 px, default 13).
+
+- **Storage:** `ui_settings.tag_list_font_size` in `config.json` (out-of-range or non-integer values are treated as 13). It is applied without restarting through `apply_tag_list_font_size()` only when "💾 Save settings" changed it, and at startup through the same function (`lora-taghelper.py`).
+- **Scope:** only lists marked with `mark_tag_list(view)` (dynamic property `tagList`). The app stylesheet rule `QAbstractItemView[tagList="true"] { font-size: Npx; }` does the work. Caption fields, buttons and headers are unchanged. Covered: tables and trees in tabs 2-6, the middle and right lists of the tag editor, the dictionary editor and merge tables, and the tag completion popup.
+- **Row height:** table rows are `max(30, text height + 14)` px. Tables that size rows to their contents (the tab 6 comparison) are measured again when the size changes.
+- **Widget lifetime:** it only marks views and keeps no reference to them (see the rules in section 9).
+- One setting for all lists. No shortcut keys.
 
 ---
 
@@ -492,6 +505,7 @@ At startup the file is merged over the defaults. `ui_settings` is merged one lev
 | `ui_settings.strip_weights_on_load` | boolean | `true` | Whether to strip weight syntax on load (change it with "Weight removal" in the settings). A `config.json` without this setting, or with a broken `ui_settings`, is treated as on |
 | `ui_settings.external_editor_path` | string | `""` | External editor executable |
 | `ui_settings.tag_manager_page` | string | `"copy"` | The screen used last in tab 4 (tag copy or edit tags) |
+| `ui_settings.tag_list_font_size` | number | `13` | Text size of tag lists in px (10 to 24; "Tag list font size" in the settings; applied immediately) |
 | `ui_settings.language` | string | `"auto"` | Display language (`auto` = match the OS, `ja`, `en`). Takes effect at the next start |
 | `ui_settings.dataset_scan_depth` | number | `0` | How many levels of subfolders tab 1 loads (0 to 5; 0 = the folder itself only). One setting for the whole app |
 | `ui_settings.check_updates_on_startup` | boolean | `true` | Whether to check for a new version at startup ("App updates" in the settings). Treated as on when missing |
@@ -649,7 +663,7 @@ If you use the app from a GitHub release ZIP, you can update it to a new version
 
 - API keys are never stored in `config.json` (they go to the Credential Manager or an environment variable; the Google Translate key too).
 - With a local LLM such as Ollama, you can use AI tag completion and automatic tag translation (`ai`) without sending anything off the machine.
-- Automatic tag translation shows the number of tags and the usage and asks for confirmation before sending ([4.10](#410-tag-translations)).
+- With "🌐 Translate missing", the number of tags and the usage are shown and confirmed before sending. Only while "Translate automatically" is on in the settings, tags are sent automatically without a count confirmation (a confirmation still appears if usage would exceed the limit) ([4.10](#410-tag-translations)).
 - Before using an external service, check how that provider handles your data.
 
 ---
@@ -719,7 +733,7 @@ ui/                      PySide6 screens
   widgets/               Thumbnail grid, dictionary editor, candidate panel, autocomplete fields, tag list editor (tag_list_editor.py), shared category-order list handling (category_order_list.py, used by tab 3 and the dictionary settings), version, copyright and license (about_dialog.py), translation cells and running automatic translation (translation_ui.py)
   workers.py             Shared background-task helpers (FunctionWorker / start_worker / finished_thread_is_current)
   thumbnails.py          Thumbnail loading (scaled while decoding with QImageReader) and shared caches; the loader that reads the grid's images in parallel on other threads (ThumbnailLoader)
-  style.py               Theme and label styles (check box marks are the SVGs in icons/)
+  style.py               Theme, label styles and tag list font size (check box marks are the SVGs in icons/)
 tools/                   Dictionary build scripts (fetching from Danbooru, generating dictionaries), translation file update (update_locales.py), UI timing (bench_ui.py) and more
 tests/                   unittest
 ```
@@ -781,7 +795,7 @@ python -m unittest discover -s tests -t .
 - UI tests are skipped when PySide6 is not installed.
 - AI tests are skipped when pydantic or rapidfuzz is not installed.
 - To run without a display, set `QT_QPA_PLATFORM=offscreen`.
-- With all dependencies installed, 757 tests run (2 of them are skipped without the developer's local notes).
+- With all dependencies installed, 815 tests run (2 of them are skipped without the developer's local notes).
 - The AI tests use a fake LLM. They never connect to a real API.
 
 ---

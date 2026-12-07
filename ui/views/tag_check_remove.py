@@ -23,6 +23,7 @@ from core.i18n import tr
 from core.tag_dictionary import normalize_tag
 from core.tag_edit_service import remove_tags_with_history, tag_usage, tags_on_every_item
 from core.tag_parser import parse_tags
+from ui.style import mark_tag_list
 from ui.views.tag_cleansing_common import category_classifier, category_labels, make_table, open_image_detail
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from ui.widgets.thumbnail_grid import ThumbnailGrid
@@ -114,6 +115,7 @@ class RemoveTagsTab(QWidget):
         self.target_label = QLabel()
         right_layout.addWidget(self.target_label)
         self.target_list = QListWidget()
+        mark_tag_list(self.target_list)
         self.target_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.target_list.setMaximumHeight(150)
         right_layout.addWidget(self.target_list)

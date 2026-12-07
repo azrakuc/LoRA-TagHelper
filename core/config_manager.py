@@ -27,6 +27,10 @@ logger = logging.getLogger(__name__)
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.json"
 # タブ4「タグマネージャー」の画面（最初のものが、初めて開いたときの画面。v0.15）
 TAG_MANAGER_PAGES = ("copy", "edit")
+# タグを 1 行に 1 つずつ並べる一覧の文字の大きさ（px。設定の「全般」で変える。#8）。標準は、これまでの全体の大きさと同じ
+TAG_LIST_FONT_SIZE_MIN = 10
+TAG_LIST_FONT_SIZE_DEFAULT = 13
+TAG_LIST_FONT_SIZE_MAX = 24
 
 DEFAULT_CONFIG = {
     "always_delete_tags": [
@@ -172,6 +176,8 @@ DEFAULT_CONFIG = {
         "check_updates_on_startup": True,
         # 起動時の確認で「この版は知らせない」を選んだ版（例: 0.14.6）
         "skipped_update_version": "",
+        # タグを 1 行に 1 つずつ並べる一覧の文字の大きさ（px、10〜24）。設定の「全般」で変える（#8）
+        "tag_list_font_size": TAG_LIST_FONT_SIZE_DEFAULT,
     },
     "fixed_tag_count": 1,
     "tag_group_order": list(DEFAULT_GROUP_ORDER),
@@ -359,6 +365,24 @@ class ConfigManager:
     def language(self, value: str) -> None:
         settings = dict(self.ui_settings)
         settings["language"] = str(value or "auto")
+        self.config["ui_settings"] = settings
+
+    @property
+    def tag_list_font_size(self) -> int:
+        """タグの一覧の文字の大きさ（px）。範囲外・数でない値（壊れた config.json など）は標準に戻す。"""
+        settings = self.ui_settings
+        size = settings.get("tag_list_font_size") if isinstance(settings, dict) else None
+        if isinstance(size, int) and not isinstance(size, bool) and TAG_LIST_FONT_SIZE_MIN <= size <= TAG_LIST_FONT_SIZE_MAX:
+            return size
+        return TAG_LIST_FONT_SIZE_DEFAULT
+
+    @tag_list_font_size.setter
+    def tag_list_font_size(self, size: int) -> None:
+        if not (isinstance(size, int) and not isinstance(size, bool)
+                and TAG_LIST_FONT_SIZE_MIN <= size <= TAG_LIST_FONT_SIZE_MAX):
+            raise ValueError(f"tag_list_font_size must be an integer from {TAG_LIST_FONT_SIZE_MIN} to {TAG_LIST_FONT_SIZE_MAX}")
+        settings = dict(self.ui_settings) if isinstance(self.ui_settings, dict) else {}
+        settings["tag_list_font_size"] = size
         self.config["ui_settings"] = settings
 
     @property

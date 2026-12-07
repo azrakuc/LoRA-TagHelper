@@ -25,7 +25,7 @@ from ui.widgets.translation_ui import (
     translate_missing, translation_item, update_translate_button,
 )
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
-from ui.style import LABEL_SECTION_TITLE, set_label_role
+from ui.style import LABEL_SECTION_TITLE, mark_tag_list, set_label_role
 from core.i18n import tr
 
 
@@ -84,6 +84,7 @@ class TagCheckView(QWidget):
 
         # テーブル（「訳」の列だけダブルクリックで編集でき、JSON辞書に保存する）
         self.table_tags = QTableWidget()
+        mark_tag_list(self.table_tags)       # 文字の大きさは、設定の「全般」で変える（#8）
         self.table_tags.setColumnCount(6)
         self.table_tags.setHorizontalHeaderLabels(
             [tr("タグ名"), tr("訳"), tr("該当"), tr("確認済"), tr("未確認"), tr("処理状態")])

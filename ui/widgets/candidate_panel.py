@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QTreeWidget, QTreeWidgetItem
 from core.ai_assist.categories import UNCATEGORIZED
 from core.ai_assist.models import TagCandidate
 from core.i18n import tr
+from ui.style import mark_tag_list
 
 CONF_LABEL = {"high": "High", "medium": "Med", "low": "Low"}
 CONF_COLOR = {"high": "#34d399", "medium": "#fbbf24", "low": "#a1a1aa"}
@@ -17,6 +18,7 @@ ROLE_TAG = Qt.ItemDataRole.UserRole
 class CandidatePanel(QTreeWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
+        mark_tag_list(self)
         self.setHeaderLabels([tr("タグ"), tr("訳語"), tr("信頼度"), tr("備考")])
         self.setColumnWidth(0, 190)
         self.setColumnWidth(1, 120)

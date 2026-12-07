@@ -253,6 +253,7 @@ The tables in "🏷️ Check tags" and "🧽 Remove unwanted tags" have a "Trans
   - Before sending, the number of tags and the usage (requests today for the AI, characters this month for Google Translate) are shown for confirmation. If the limit would be exceeded, you are warned and "No" is the default.
   - With the AI, progress is shown while waiting for responses. "Stop" cancels.
   - After sending, an alert appears if usage is 80% (adjustable) or more of the limit.
+  - If "Translate automatically" is on in the settings, the untranslated tags of the whole dataset are translated once, the first time you open this tab after loading a folder.
   - Automatic translations are saved to the JSON dictionary as soon as they arrive, so you do not need to register them by hand. The dictionary keeps them apart from the translations you edited.
   - Without a JSON dictionary they stay only in the cache (`tag_translation_cache.json`) and are copied into the dictionary once you set one.
 
@@ -380,7 +381,7 @@ Images without a `.txt` are shown in gray and are not edited.
 
 #### Tags of the selected images (middle)
 
-The "Translation" column next to each tag shows the translation found in the same order as in tab 2 ([Viewing and editing tag translations](#viewing-and-editing-tag-translations); automatic ones in amber italics). Translations cannot be edited here; use tab 2 or the dictionary editor.
+The "Translation" column next to each tag shows the translation found in the same order as in tab 2 ([Viewing and editing tag translations](#viewing-and-editing-tag-translations); automatic ones in amber italics). Translations cannot be edited here; use tab 2 or the dictionary editor. "🌐 Translate missing" above the table translates only the untranslated tags currently shown in the middle list and refreshes the column (the button works only while "Use automatic translation" is on in the settings). Image rows have a navy background and light gray text, so they stand apart from tag rows.
 
 Under each tag row are the images that have the tag. They are open from the start; "Expand all" and "Collapse all" switch them all at once. With several images selected, the "Count" column shows values such as `2/3` (two of the three images).
 
@@ -601,7 +602,7 @@ The tag input fields in tabs 2, 4, 6 and 7 show tag suggestions.
 
 ## 11. Tab 7: Settings
 
-Settings are split into sub-tabs. The first one, "🛠️ General" (全般), has the external editor, the display language ([11.5](#115-display-language-表示言語)), app updates, the thumbnail cache (11.7) and the work records. After changing anything, press "💾 Save settings" (設定を保存) at the bottom.
+Settings are split into sub-tabs. The first one, "🛠️ General" (全般), has the external editor, the display language ([11.5](#115-display-language-表示言語)), app updates, the thumbnail cache (11.7), the tag list font size (11.8) and the work records. After changing anything, press "💾 Save settings" (設定を保存) at the bottom.
 
 #### Work records (作業記録)
 
@@ -765,12 +766,13 @@ Settings for automatic translation, used for the "Translation" column in tab 2, 
 - **Service:** choose one of two.
   - **AI (uses the AI tag completion settings and API key)** (default): uses the provider, model and API key from the "🤖 AI tag completion" tab. A Gemini API key can be created in Google AI Studio without billing. "Test connection" translates `smile` once (one request).
   - **Google Translate (Cloud Translation API):** enter an API key. It is stored in Windows Credential Manager (the `GOOGLE_TRANSLATE_API_KEY` environment variable also works). A Google Cloud billing account is required even within the free tier.
+- **Translate automatically:** works only while "Use automatic translation" is on. Off at first. When on, the untranslated tags of the whole dataset are translated once, the first time you open tab 2 after loading a folder. No confirmation of the count is shown, but you are asked if the usage limit would be exceeded ("No" is the default). An error is shown once; nothing is shown when there is nothing to translate.
 - **Alert at:** an alert appears when usage reaches this share of the limit (80% at first).
 - **Usage:**
   - AI: requests today and the share of the "requests per day" limit in "🤖 AI tag completion". **This includes AI tag completion requests.** Once the limit is reached, AI tag completion is also unavailable for the rest of the day. Without a daily limit, no share or alert can be shown (check the actual free-tier values in AI Studio).
   - Google Translate: characters sent this month and the share of the "Free tier" (500,000 characters at first). Setting up "Budgets & alerts" in Google Cloud is also a good idea.
   - Both count only what this app sent.
-- **What is sent:** only the text of tags without a translation, never images. Results are saved to the JSON dictionary as automatic translations (or to `tag_translation_cache.json` next to the settings file when there is no JSON dictionary), so the same tag is not sent again. On the Gemini free tier, what you send may be used to improve Google's services.
+- **What is sent:** only the text of tags without a translation, never images, and only when you press "🌐 Translate missing" or when "Translate automatically" is on. Results are saved to the JSON dictionary as automatic translations (or to `tag_translation_cache.json` next to the settings file when there is no JSON dictionary), so the same tag is not sent again. On the Gemini free tier, what you send may be used to improve Google's services.
 
 ### 11.7 Thumbnail cache (サムネイルのキャッシュ)
 
@@ -781,6 +783,15 @@ The scaled-down thumbnails are kept in `output/thumbnail_cache/` in the app fold
 - When the total exceeds 1 GB, the oldest ones are deleted.
 - "Clear cache" under "Thumbnail cache" in "🛠️ General" of the settings deletes them all. They are made again when needed.
 - This folder holds scaled-down copies of your dataset images. Clear it after working if that matters to you.
+
+### 11.8 Tag list font size
+
+"Tag list font size" in "🛠️ General" of the settings sets the text size of tag lists, from 10 to 24 px (13 px at first).
+
+- It takes effect when you press "💾 Save settings", without restarting.
+- Only tag lists change (tables and trees in tabs 2-6, the dictionary editor tables, tag completion candidates). Caption fields, buttons, headers and the rest of the UI do not.
+- Row heights grow with the text.
+- There is no keyboard shortcut.
 
 ---
 

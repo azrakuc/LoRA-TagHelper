@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest import mock
 
-from tests.helpers import TempDirTestCase
+from tests.helpers import CallRecorder, TempDirTestCase
 
 try:
     import PySide6  # noqa: F401
@@ -32,7 +32,7 @@ if HAS_QT:
     from ui.thumbnails import get_thumbnail_loader
     from ui.widgets import translation_ui
     from ui.views.tag_editor_dialogs import SET_EMPTY_ONLY, SET_REPLACE_ALL, ReplaceTagDialog
-    from ui.views.tag_editor_models import COUNT_ORDERS, WORK_DONE_COLOR
+    from ui.views.tag_editor_models import COUNT_ORDERS, IMAGE_ROW_BACKGROUND, IMAGE_ROW_TEXT, WORK_DONE_COLOR
     from ui.views.tag_editor_view import (
         FILTER_MODES, POSITION_CHOICES, TARGET_ALL, TARGET_FILTERED, TARGETS, TagEditorView,
     )
@@ -574,6 +574,21 @@ class TagEditorViewTest(_EditorTestBase):
         index = model.index(model.row_of(self.item(name)))
         brush = index.data(Qt.BackgroundRole)
         return index.data(Qt.DisplayRole), brush.color().name() if brush is not None else None
+
+    def test_image_rows_in_the_tag_tree_are_colored_apart_from_tag_rows(self):
+        """中央の一覧: 画像の行だけ、背景を navy・文字を明るい色にする（タグの行は今のまま。#5）。"""
+        self.select("a", "b", "c")
+        model = self.view.tags_model
+        tag_index = model.index(model.row_of_key("smile"), 0)
+        image_index = model.index(0, 0, tag_index)
+        self.assertEqual(image_index.data(Qt.BackgroundRole).color().name(), "#000080")
+        self.assertEqual(image_index.data(Qt.ForegroundRole).color().name(), "#e4e4e7")
+        self.assertEqual((IMAGE_ROW_BACKGROUND.name(), IMAGE_ROW_TEXT.name()), ("#000080", "#e4e4e7"))
+        for column in range(model.columnCount()):
+            self.assertIsNone(tag_index.siblingAtColumn(column).data(Qt.BackgroundRole))
+        self.assertIsNone(tag_index.data(Qt.ForegroundRole))
+        # 画像の行は、どの列でも同じ色にする（行全体の帯になる）
+        self.assertEqual(model.index(0, model.COLUMN_COUNT, tag_index).data(Qt.BackgroundRole).color().name(), "#000080")
 
     def pressed(self):
         return [mode for mode, button in self.view.filter_mode_buttons.items() if button.isChecked()]
@@ -1150,6 +1165,59 @@ class TagEditorTranslationTest(_EditorTestBase):
         self.assertEqual(self.translation_of("1girl"), "女の子1人")
         selected = self.view.tree_tags.selectionModel().selectedRows()
         self.assertEqual([self.view.tags_model.usage_at(index).key for index in selected], ["solo"])
+
+    # ---------------------------------------------------------------- 「未翻訳を自動翻訳」のボタン（#6）
+    def enable_auto_translation(self, enabled=True):
+        settings = self.translator.settings
+        settings.enabled = enabled
+        settings.to_config(self.view.config_mgr.config)
+        self.view.update_translation_controls()
+
+    def test_translate_button_follows_the_auto_translation_setting(self):
+        button = self.view.btn_auto_translate
+        self.assertFalse(button.isEnabled())
+        self.assertIn("タブ7", button.toolTip())                       # 使えるようにする方法を案内する
+        self.enable_auto_translation(True)
+        self.assertTrue(button.isEnabled())
+        self.enable_auto_translation(False)
+        self.assertFalse(button.isEnabled())
+
+    def test_translate_button_sends_the_tags_listed_in_the_center_and_redraws_the_translations(self):
+        def translate(_parent, tags):
+            self.translator.store.cache["solo"] = "ひとり"
+            return True
+        recorder = CallRecorder(side_effect=translate)
+        self.enable_auto_translation(True)
+        self.select("a", "b")
+        self.assertEqual(self.translation_of("solo"), "")
+        with mock.patch("ui.views.tag_editor_view.translate_missing", recorder):
+            self.view.btn_auto_translate.click()
+        self.assertEqual(len(recorder.calls), 1)
+        self.assertEqual(recorder.calls[0][0][1], [usage.key for usage in self.view.tags_model.usages()])
+        self.assertEqual(self.translation_of("solo"), "ひとり")       # 訳が増えたら、訳の列を描き直す
+
+    def test_translate_button_sends_only_the_chosen_category(self):
+        self.select("a", "b", "c")
+        category = next(usage.category for usage in self.view.tags_model.usages() if usage.key == "smile")
+        self.view.combo_category.setCurrentIndex(self.view.combo_category.findData(category))
+        shown = [usage.key for usage in self.view.tags_model.usages()]
+        self.assertLess(len(shown), 4)
+        recorder = CallRecorder(return_value=False)
+        self.enable_auto_translation(True)
+        with mock.patch("ui.views.tag_editor_view.translate_missing", recorder):
+            self.view.btn_auto_translate.click()
+        self.assertEqual(recorder.calls[0][0][1], shown)
+
+    def test_translate_button_keeps_the_selection_and_the_open_rows(self):
+        self.enable_auto_translation(True)
+        self.select("a", "b")
+        self.select_tag("smile")
+        recorder = CallRecorder(return_value=True)
+        with mock.patch("ui.views.tag_editor_view.translate_missing", recorder):
+            self.view.btn_auto_translate.click()
+        selected = self.view.tree_tags.selectionModel().selectedRows()
+        self.assertEqual([self.view.tags_model.usage_at(index).key for index in selected], ["smile"])
+        self.assertTrue(self.view.tree_tags.isExpanded(self.view.tags_model.index(0, 0)))
 
 
 if __name__ == "__main__":

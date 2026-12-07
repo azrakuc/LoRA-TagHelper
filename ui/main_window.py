@@ -2,7 +2,7 @@ import logging
 import time
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QEventLoop, QProcess
+from PySide6.QtCore import Qt, QEventLoop, QProcess, QTimer
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QTabWidget,
@@ -21,7 +21,9 @@ from ui.gc_tuning import freeze_long_lived_objects
 from core.tag_suggester import TagSuggester
 from ui.views.tag_manager_view import TagManagerView
 from ui.views.tag_cleansing_view import TagCleansingView
-from ui.widgets.translation_ui import request_cancel, set_ai_service, set_translator, translation_running
+from ui.widgets.translation_ui import (
+    request_cancel, set_ai_service, set_translator, translate_automatically, translation_running,
+)
 from ui.dialogs import confirm_clear_work_record, confirm_with_unsaved_changes, inform_dataset_not_loaded
 from ui.restore_controller import RestoreController
 from ui.save_controller import SaveController
@@ -48,6 +50,7 @@ class MainWindow(QMainWindow):
         （ui/gc_tuning.py。アプリの起動だけが True にする。テストでは回収のしかたを変えない）。"""
         super().__init__()
         self._freeze_heap_after_load = freeze_heap_after_load
+        self._auto_translate_pending = False    # 読み込んだあと、タブ2をまだ開いていない（開いたときに自動翻訳する。#7）
         title = tr("LoRA-TagHelper - LoRAタグ整理・削除支援ツール")
         if IS_DEV_BUILD:
             title += tr(" [開発版 v{version}]", version=__version__)
@@ -158,6 +161,7 @@ class MainWindow(QMainWindow):
         self.settings_view.clear_work_record_requested.connect(self._clear_work_record)
         self.settings_view.dictionary_updated.connect(self._on_settings_dictionary_updated)
         self.settings_view.translation_settings_changed.connect(self.tag_check_view.update_translation_controls)
+        self.settings_view.translation_settings_changed.connect(self.tag_manager_view.editor_view.update_translation_controls)
 
         # タブへの登録
         self.tabs.addTab(self.dataset_view, tr("📂 1. データセット選択"))
@@ -320,6 +324,7 @@ class MainWindow(QMainWindow):
         self.status_bar.showMessage(tr("作業記録を消しました。"), 4000)
 
     def _on_folder_loaded(self, folder_path: str):
+        self._auto_translate_pending = True      # 読み込みにつき 1 回、タブ2を最初に開いたときに訳す
         self.undo_stack.clear()
         self.cleaner.tag_summaries.clear()
         self.cleaner.always_removed_count = 0
@@ -337,6 +342,23 @@ class MainWindow(QMainWindow):
             )
         if self.config_mgr.ui_settings.get("auto_clean_on_load", True):
             self.run_auto_clean()
+        self._schedule_auto_translation()        # すでにタブ2を開いているときのため（切り替えが起きないので）
+
+    def _schedule_auto_translation(self):
+        """読み込んだあとの最初のタブ2の表示で、自動翻訳を 1 回だけ頼む。設定がオフでも、この 1 回は使い切る。"""
+        if not self._auto_translate_pending or self.tabs.currentWidget() is not self.tag_check_view:
+            return
+        self._auto_translate_pending = False
+        # 表示と、自動整理の結果の反映が終わってから動かす（進み具合の画面が、タブの切り替えの途中で出ないように）
+        QTimer.singleShot(0, self._run_auto_translation)
+
+    def _run_auto_translation(self):
+        """「自動で翻訳する」: データセット全体のタグのうち訳のないものを訳す（確認の出し方は translate_automatically）。"""
+        if self.dataset.total_images == 0 or translation_running():
+            return
+        tags = list(dict.fromkeys(tag for item in self.dataset.items for tag in item.current_tags))
+        if translate_automatically(self, tags):
+            self.events.notify(Change.DICTIONARY)       # 訳が増えた: 表示中の画面は描き直し、隠れた画面は表示のときに
 
     def run_auto_clean(self):
         """要件6: 自動整理処理の実行"""
@@ -494,6 +516,7 @@ class MainWindow(QMainWindow):
         # 表示されたタブに、表示していない間の変更をまとめて反映する
         self.events.activate(self.tabs.widget(index))
         self._update_status_bar()
+        self._schedule_auto_translation()
 
     def _undo(self):
         """直前の一括変更を元に戻す (要件17)"""

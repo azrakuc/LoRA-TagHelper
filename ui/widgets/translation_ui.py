@@ -287,22 +287,40 @@ def run_translation(parent, label: str, total: int, translator, fetch):
     return done, error
 
 
-def translate_missing(parent, tags) -> bool:
+def translate_automatically(parent, tags) -> bool:
+    """「自動で翻訳する」: 読み込んだあとに、訳のないタグを、ボタンを押さずに訳す（#7）。
+
+    「自動翻訳を使う」と「自動で翻訳する」の両方がオンのときだけ動く（どちらかがオフなら、何も出さずに False）。
+    ``translate_missing`` と同じ処理で、違いは次のとおり: 件数の確認は出さない（上限を超えそうなときだけ確認する）。
+    訳すものがないときも、何も出さない。エラーは今までどおり画面に出す。訳が増えたら True。
+    """
+    translator = get_translator()
+    if translator is None or not translator.settings.runs_automatically:
+        return False
+    return translate_missing(parent, tags, automatic=True)
+
+
+def translate_missing(parent, tags, automatic: bool = False) -> bool:
     """訳のないタグを、設定した翻訳サービスで訳す。送る前に件数と使用量を見せて確認する。
 
     上限（AI は1日あたりの回数、Google翻訳は無料枠）を超えそうなときは警告して［いいえ］を既定にし、
     送った後に使用量がアラートの割合（既定 80%）以上ならアラートを出す。訳が増えたら True。
+
+    automatic（translate_automatically から呼ぶ）のときは、上限を超えそうなとき以外は確認せずに送り、
+    訳すものがないときは何も出さない。
     """
     translator = get_translator()
     if translator is None:
         return False
     settings = translator.settings
     if not settings.enabled:
-        QMessageBox.information(parent, tr("自動翻訳"), tr("自動翻訳は、タブ7「🌐 タグの訳」で有効にすると使えます"))
+        if not automatic:
+            QMessageBox.information(parent, tr("自動翻訳"), tr("自動翻訳は、タブ7「🌐 タグの訳」で有効にすると使えます"))
         return False
     keys = translator.untranslated(tags)
     if not keys:
-        QMessageBox.information(parent, tr("自動翻訳"), tr("訳のないタグはありません。"))
+        if not automatic:
+            QMessageBox.information(parent, tr("自動翻訳"), tr("訳のないタグはありません。"))
         return False
     if settings.service == SERVICE_AI:
         prepared = _prepare_ai(parent, translator, keys, settings)
@@ -311,11 +329,12 @@ def translate_missing(parent, tags) -> bool:
     if prepared is None:
         return False
     message, over, fetch = prepared
-    box = QMessageBox(QMessageBox.Warning if over else QMessageBox.Question, tr("自動翻訳"), message,
-                      QMessageBox.Yes | QMessageBox.No, parent)
-    box.setDefaultButton(QMessageBox.No if over else QMessageBox.Yes)
-    if box.exec() != QMessageBox.Yes:
-        return False
+    if over or not automatic:       # 自動のときは、上限を超えそうなときだけ確認する
+        box = QMessageBox(QMessageBox.Warning if over else QMessageBox.Question, tr("自動翻訳"), message,
+                          QMessageBox.Yes | QMessageBox.No, parent)
+        box.setDefaultButton(QMessageBox.No if over else QMessageBox.Yes)
+        if box.exec() != QMessageBox.Yes:
+            return False
 
     done, error = run_translation(parent, tr("{count} 個のタグを翻訳しています…", count=len(keys)), len(keys),
                                   translator, fetch)
@@ -383,7 +402,8 @@ def _prepare_google(parent, translator, keys):
 __all__ = [
     "MACHINE_TRANSLATION_COLOR", "SOURCE_LABELS", "TRANSLATION_ROLE", "dictionary_translations", "get_ai_service", "get_translator",
     "make_translate_button", "request_cancel", "run_translation", "run_with_progress", "save_translation",
-    "set_ai_service", "set_translator", "translate_missing", "translation_item", "translation_running",
+    "set_ai_service", "set_translator", "translate_automatically", "translate_missing", "translation_item",
+    "translation_running",
     "translation_tooltip",
     "update_translate_button", "usage_status", "warn_if_usage_high",
 ]

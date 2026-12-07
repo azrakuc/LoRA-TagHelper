@@ -21,7 +21,7 @@ from core.ai_assist import prepare_keyring
 from core.config_manager import ConfigManager
 from ui.i18n_setup import install_translations
 from ui.main_window import MainWindow
-from ui.style import DARK_STYLE
+from ui.style import apply_tag_list_font_size
 from ui.thumbnails import configure_disk_cache
 
 # サムネイルのディスクのキャッシュの置き場所（output は、アプリの更新でも消さないフォルダ）
@@ -43,7 +43,6 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName("LoRA-TagHelper")
     app.setStyle("Fusion")
-    app.setStyleSheet(DARK_STYLE)
 
     # keyring の最初の初期化を、画面部品を作る前の浅い場所で済ませる（部品が消えなくなるのを防ぐ。#25）
     prepare_keyring()
@@ -51,6 +50,8 @@ def main():
     # 表示言語は、画面を作る前に決める（設定の変更は次回の起動から反映）
     config_mgr = ConfigManager()
     install_translations(app, config_mgr.language)
+    # アプリ全体のスタイル。タグの一覧の文字の大きさは、保存した設定で始める（設定の「全般」。#8）
+    apply_tag_list_font_size(config_mgr.tag_list_font_size)
 
     configure_disk_cache(THUMBNAIL_CACHE_DIR)     # 起動のときだけ有効にする（テストでは使わない）
     window = MainWindow(config_mgr, freeze_heap_after_load=True)
