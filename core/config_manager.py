@@ -321,57 +321,55 @@ class ConfigManager:
 
     @property
     def ui_settings(self) -> Dict[str, Any]:
-        return self.config.get("ui_settings", {})
+        """画面の設定。config.json の値が辞書でなければ（手で直したときなど）、空の辞書とみなす。"""
+        settings = self.config.get("ui_settings")
+        return settings if isinstance(settings, dict) else {}
+
+    def _ui_value(self, key: str, default: Any = None) -> Any:
+        return self.ui_settings.get(key, default)
+
+    def _set_ui_value(self, key: str, value: Any) -> None:
+        self.config["ui_settings"] = {**self.ui_settings, key: value}
 
     @property
     def strip_weights_on_load(self) -> bool:
         """読み込み時にタグの重み記号を取り除くか（初期値はオン。値がなければオンとみなす）。"""
-        settings = self.ui_settings
-        return bool(settings.get("strip_weights_on_load", True)) if isinstance(settings, dict) else True
+        return bool(self._ui_value("strip_weights_on_load", True))
 
     @strip_weights_on_load.setter
     def strip_weights_on_load(self, enabled: bool) -> None:
-        settings = dict(self.ui_settings) if isinstance(self.ui_settings, dict) else {}
-        settings["strip_weights_on_load"] = bool(enabled)
-        self.config["ui_settings"] = settings
+        self._set_ui_value("strip_weights_on_load", bool(enabled))
 
     @property
     def dataset_scan_depth(self) -> int:
         """データセットを読み込む階層（0〜MAX_SCAN_DEPTH）。"""
-        return clamp_scan_depth(self.ui_settings.get("dataset_scan_depth", 0))
+        return clamp_scan_depth(self._ui_value("dataset_scan_depth", 0))
 
     @dataset_scan_depth.setter
     def dataset_scan_depth(self, depth: int) -> None:
-        settings = dict(self.ui_settings)
-        settings["dataset_scan_depth"] = clamp_scan_depth(depth)
-        self.config["ui_settings"] = settings
+        self._set_ui_value("dataset_scan_depth", clamp_scan_depth(depth))
 
     @property
     def external_editor_path(self) -> str:
-        return str(self.ui_settings.get("external_editor_path", "") or "")
+        return str(self._ui_value("external_editor_path") or "")
 
     @external_editor_path.setter
     def external_editor_path(self, path: str) -> None:
-        settings = dict(self.ui_settings)
-        settings["external_editor_path"] = str(path or "").strip()
-        self.config["ui_settings"] = settings
+        self._set_ui_value("external_editor_path", str(path or "").strip())
 
     @property
     def language(self) -> str:
         """表示言語の設定値（auto / ja / en …）。実際の言語は起動時に core.i18n で決める。"""
-        return str(self.ui_settings.get("language", "auto") or "auto")
+        return str(self._ui_value("language") or "auto")
 
     @language.setter
     def language(self, value: str) -> None:
-        settings = dict(self.ui_settings)
-        settings["language"] = str(value or "auto")
-        self.config["ui_settings"] = settings
+        self._set_ui_value("language", str(value or "auto"))
 
     @property
     def tag_list_font_size(self) -> int:
         """タグの一覧の文字の大きさ（px）。範囲外・数でない値（壊れた config.json など）は標準に戻す。"""
-        settings = self.ui_settings
-        size = settings.get("tag_list_font_size") if isinstance(settings, dict) else None
+        size = self._ui_value("tag_list_font_size")
         if isinstance(size, int) and not isinstance(size, bool) and TAG_LIST_FONT_SIZE_MIN <= size <= TAG_LIST_FONT_SIZE_MAX:
             return size
         return TAG_LIST_FONT_SIZE_DEFAULT
@@ -381,47 +379,37 @@ class ConfigManager:
         if not (isinstance(size, int) and not isinstance(size, bool)
                 and TAG_LIST_FONT_SIZE_MIN <= size <= TAG_LIST_FONT_SIZE_MAX):
             raise ValueError(f"tag_list_font_size must be an integer from {TAG_LIST_FONT_SIZE_MIN} to {TAG_LIST_FONT_SIZE_MAX}")
-        settings = dict(self.ui_settings) if isinstance(self.ui_settings, dict) else {}
-        settings["tag_list_font_size"] = size
-        self.config["ui_settings"] = settings
+        self._set_ui_value("tag_list_font_size", size)
 
     @property
     def tag_manager_page(self) -> str:
         """タブ4で最後に開いていた画面（TAG_MANAGER_PAGES のどれか。知らない値なら最初のもの）。"""
-        page = self.ui_settings.get("tag_manager_page") if isinstance(self.ui_settings, dict) else None
+        page = self._ui_value("tag_manager_page")
         return page if page in TAG_MANAGER_PAGES else TAG_MANAGER_PAGES[0]
 
     @tag_manager_page.setter
     def tag_manager_page(self, page: str) -> None:
         if page not in TAG_MANAGER_PAGES:
             raise ValueError(tr("不明な画面です: {page!r}", page=page))
-        settings = dict(self.ui_settings) if isinstance(self.ui_settings, dict) else {}
-        settings["tag_manager_page"] = page
-        self.config["ui_settings"] = settings
+        self._set_ui_value("tag_manager_page", page)
 
     @property
     def check_updates_on_startup(self) -> bool:
         """起動時に新しい版を確かめるか（初期値はオン。値がなければオンとみなす）。"""
-        settings = self.ui_settings
-        return bool(settings.get("check_updates_on_startup", True)) if isinstance(settings, dict) else True
+        return bool(self._ui_value("check_updates_on_startup", True))
 
     @check_updates_on_startup.setter
     def check_updates_on_startup(self, enabled: bool) -> None:
-        settings = dict(self.ui_settings) if isinstance(self.ui_settings, dict) else {}
-        settings["check_updates_on_startup"] = bool(enabled)
-        self.config["ui_settings"] = settings
+        self._set_ui_value("check_updates_on_startup", bool(enabled))
 
     @property
     def skipped_update_version(self) -> str:
         """起動時の確認で知らせない版（なければ空）。"""
-        settings = self.ui_settings
-        return str(settings.get("skipped_update_version") or "") if isinstance(settings, dict) else ""
+        return str(self._ui_value("skipped_update_version") or "")
 
     @skipped_update_version.setter
     def skipped_update_version(self, version: str) -> None:
-        settings = dict(self.ui_settings) if isinstance(self.ui_settings, dict) else {}
-        settings["skipped_update_version"] = str(version or "")
-        self.config["ui_settings"] = settings
+        self._set_ui_value("skipped_update_version", str(version or ""))
 
     @property
     def fixed_tag_count(self) -> int:

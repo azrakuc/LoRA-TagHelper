@@ -128,6 +128,29 @@ class ConfigManagerTest(TempDirTestCase):
         self.write_config({"ui_settings": None})
         self.assertIsNone(ConfigManager(self.config_path()).config["ui_settings"])
 
+    def test_every_ui_setting_works_when_ui_settings_is_not_a_dict(self):
+        # 手で直した config.json などで ui_settings が辞書でなくても、どの項目も既定値を返し、書き込める
+        defaults = {
+            "strip_weights_on_load": True, "dataset_scan_depth": 0, "external_editor_path": "", "language": "auto",
+            "tag_list_font_size": 13, "tag_manager_page": "copy", "check_updates_on_startup": True,
+            "skipped_update_version": "",
+        }
+        changed = {
+            "strip_weights_on_load": False, "dataset_scan_depth": 2, "external_editor_path": "editor.exe",
+            "language": "en", "tag_list_font_size": 20, "tag_manager_page": "edit", "check_updates_on_startup": False,
+            "skipped_update_version": "9.9",
+        }
+        for broken in (None, "text", [1], 5):
+            for name, default in defaults.items():
+                with self.subTest(ui_settings=broken, name=name):
+                    self.write_config({"ui_settings": broken})
+                    manager = ConfigManager(self.config_path())
+                    self.assertEqual(manager.ui_settings, {})
+                    self.assertEqual(getattr(manager, name), default)
+                    setattr(manager, name, changed[name])
+                    self.assertEqual(getattr(manager, name), changed[name])
+                    self.assertEqual(manager.config["ui_settings"], {name: changed[name]})
+
     def test_non_object_file_falls_back_to_defaults(self):
         self.write_config(["not", "an", "object"])
         with self.assertLogs("core.config_manager", level="WARNING"):
