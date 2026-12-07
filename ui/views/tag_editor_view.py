@@ -12,9 +12,9 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 from PySide6.QtCore import QItemSelection, QItemSelectionModel, QModelIndex, QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QButtonGroup, QComboBox, QDialog, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QListView, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QSpinBox, QSplitter, QTextEdit,
-    QTreeView, QVBoxLayout, QWidget,
+    QAbstractItemView, QApplication, QButtonGroup, QComboBox, QDialog, QGroupBox, QHBoxLayout, QHeaderView,
+    QLabel, QLineEdit, QListView, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QSpinBox,
+    QSplitter, QTextEdit, QTreeView, QVBoxLayout, QWidget,
 )
 
 from core.config_manager import ConfigManager
@@ -42,6 +42,7 @@ from ui.views.tag_editor_models import (
     COUNT_ORDER_CATEGORY, COUNT_ORDERS, ImageListModel, SelectionTagsModel, TagCountsModel, TagKeyRole,
     arrange_entries, is_editable,
 )
+from ui.widgets.scrollable_panel import scrollable_panel
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from ui.widgets.translation_ui import (
     dictionary_translations, get_translator, make_translate_button, translate_missing, update_translate_button,
@@ -51,6 +52,7 @@ OTHER_CATEGORY = "other"   # カテゴリの順の最後に置く「その他」
 THUMBNAIL_SIZE = 64   # タグコピペ（タブ4）と同じ。サムネイルのキャッシュを共有する
 
 # 中央の一覧の列の、最初の幅（利用者が自由に変えられる）
+PANEL_WIDTHS = (330, 880, 370)     # 左（画像）・中央（タグ）・右（タグの一覧）の、最初の幅
 TAG_COLUMN_WIDTHS = (
     (SelectionTagsModel.COLUMN_TAG, 260),
     (SelectionTagsModel.COLUMN_TRANSLATION, 200),
@@ -128,12 +130,11 @@ class TagEditorView(QWidget):
     def _init_ui(self) -> None:
         layout = QVBoxLayout(self)
         splitter = QSplitter(Qt.Horizontal)
-        splitter.addWidget(self._build_image_panel())
-        splitter.addWidget(self._build_tags_panel())
-        splitter.addWidget(self._build_counts_panel())
-        splitter.setStretchFactor(0, 2)
-        splitter.setStretchFactor(1, 3)
-        splitter.setStretchFactor(2, 2)
+        for panel in (self._build_image_panel(), self._build_tags_panel(), self._build_counts_panel()):
+            splitter.addWidget(scrollable_panel(panel))
+        splitter.setChildrenCollapsible(False)
+        splitter.setStretchFactor(1, 1)     # 画面の幅を変えたら、中央だけが伸び縮みする
+        splitter.setSizes(list(PANEL_WIDTHS))
         layout.addWidget(splitter, stretch=1)
 
         bottom = QHBoxLayout()

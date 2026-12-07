@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.dictionary_io import backup_dictionary_file, save_dictionary_atomic
-from core.tag_dictionary import MANUAL_SUBCATEGORY_ID, build_custom_tag_dict, load_tag_dictionary, normalize_tag
+from core.tag_dictionary import build_custom_tag_dict, load_tag_dictionary, move_tags_to_categories, normalize_tag
 from core.tag_translation import DictionaryTranslations, add_machine_translations, apply_translations
 from core.i18n import tr
 from ui.style import mark_tag_list
@@ -221,56 +221,4 @@ class DictionaryEditorDialog(QDialog):
         self._move_tags([(tag, target_category)])
 
     def _move_tags(self, moves):
-        """タグをまとめて移動する。結果は _move_tag を1件ずつ順に呼んだ場合と同じ。
-
-        1件ごとに辞書全体を作り直すと、処理時間が「総タグ数 × 移動数」に比例し、
-        数千タグの辞書で数十秒かかっていた（#14 のマージと同じ問題）。
-        削除は1回の走査でまとめ、移動先の並べ直しはカテゴリごとに1回だけ行う。
-        """
-        if not moves:
-            return
-        keys = {normalize_tag(tag) for tag, _target in moves}
-        categories = self.dictionary.get("categories", {})
-        for category_data in categories.values():
-            if not isinstance(category_data, dict):
-                continue
-            category_data["tags"] = [
-                existing for existing in category_data.get("tags", [])
-                if normalize_tag(existing) not in keys
-            ]
-            for subcategory in category_data.get("subcategories", {}).values():
-                if isinstance(subcategory, dict):
-                    subcategory["tags"] = [
-                        existing for existing in subcategory.get("tags", [])
-                        if normalize_tag(existing) not in keys
-                    ]
-
-        regrouped = []
-        for tag, target_category in moves:
-            target = categories[target_category]
-            subcategories = target.get("subcategories")
-            if isinstance(subcategories, dict):
-                manual = subcategories.setdefault(MANUAL_SUBCATEGORY_ID, {"label": "手動追加", "tags": []})
-                manual.setdefault("tags", []).append(tag)
-                if target_category not in regrouped:
-                    regrouped.append(target_category)
-            else:
-                target.setdefault("tags", []).append(tag)
-
-        # サブカテゴリを持つ移動先は、サブカテゴリのタグを順に並べ、
-        # どのサブカテゴリにも属さないタグを後ろに残す。
-        for target_category in regrouped:
-            target = categories[target_category]
-            flattened = []
-            for subcategory in target["subcategories"].values():
-                if isinstance(subcategory, dict):
-                    flattened.extend(subcategory.get("tags", []))
-            flattened_keys = {normalize_tag(t) for t in flattened}
-            unattached = [entry for entry in target.get("tags", [])
-                          if normalize_tag(entry) not in flattened_keys]
-            target["tags"] = flattened + unattached
-
-        aliases = self.dictionary.get("aliases", {})
-        for alias in list(aliases):
-            if normalize_tag(alias) in keys:
-                del aliases[alias]
+        move_tags_to_categories(self.dictionary, moves)

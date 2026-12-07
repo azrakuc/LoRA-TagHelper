@@ -7,9 +7,8 @@ from typing import Deque, Dict, List, Optional, Tuple
 from PySide6.QtCore import Qt, QSize, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
-    QAbstractItemView, QGroupBox, QHBoxLayout, QLabel, QListWidget,
-    QListWidgetItem, QPushButton, QTableWidget, QTableWidgetItem,
-    QVBoxLayout, QWidget, QHeaderView, QProgressBar,
+    QAbstractItemView, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QListWidget, QListWidgetItem, QProgressBar,
+    QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from core.undo_stack import UndoStack
@@ -22,6 +21,7 @@ from core.tag_parser import parse_tags
 from core.tag_edit_service import add_tags
 from core.tag_sorter import group_classifier
 from ui.thumbnails import ThumbnailIconCache
+from ui.widgets.scrollable_panel import scrollable_panel
 from ui.widgets.tag_autocomplete_text_edit import TagAutocompleteTextEdit
 from ui.style import LABEL_MUTED, set_label_role
 from core.i18n import tr
@@ -35,6 +35,7 @@ THUMBNAIL_SIZE = 64
 # 画像の列の幅（サムネイル + 余白）。「内容に合わせる」にすると、サムネイルを入れるたびに多数の行を測り直し、
 # 枚数が多いと極端に遅くなる（読み込み中に列の幅が動くのも防ぐ）
 THUMBNAIL_COLUMN_WIDTH = THUMBNAIL_SIZE + 8
+COPY_PANEL_WIDTHS = (640, 640)     # 左（コピー元）・右（適用先）の、最初の幅
 
 
 class TagSetEqualizerView(QWidget):
@@ -113,7 +114,6 @@ class TagSetEqualizerView(QWidget):
         layout.addWidget(self.loading_row)
         self.loading_row.hide()
 
-        columns = QHBoxLayout()
         source_box = QGroupBox(tr("コピー元 (1枚)"))
         source_layout = QVBoxLayout(source_box)
         self.table_source = QTableWidget(0, 2)
@@ -144,7 +144,6 @@ class TagSetEqualizerView(QWidget):
         self.btn_copy.setObjectName("primaryBtn")
         self.btn_copy.clicked.connect(self._copy_source_tags)
         source_layout.addWidget(self.btn_copy)
-        columns.addWidget(source_box, 1)
 
         target_box = QGroupBox(tr("適用先 (複数選択)"))
         target_layout = QVBoxLayout(target_box)
@@ -157,8 +156,13 @@ class TagSetEqualizerView(QWidget):
         self.btn_paste.setObjectName("successBtn")
         self.btn_paste.clicked.connect(self._paste_to_targets)
         target_layout.addWidget(self.btn_paste)
-        columns.addWidget(target_box, 1)
-        layout.addLayout(columns, stretch=1)
+        self.splitter = QSplitter(Qt.Horizontal)
+        for panel in (source_box, target_box):
+            self.splitter.addWidget(scrollable_panel(panel))
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.setStretchFactor(1, 1)     # 画面の幅を変えたら、適用先だけが伸び縮みする
+        self.splitter.setSizes(list(COPY_PANEL_WIDTHS))
+        layout.addWidget(self.splitter, stretch=1)
 
         self.lbl_status = QLabel(tr("データセットを読み込んでください。"))
         set_label_role(self.lbl_status, LABEL_MUTED)

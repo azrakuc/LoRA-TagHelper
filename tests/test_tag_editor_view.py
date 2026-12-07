@@ -1220,5 +1220,89 @@ class TagEditorTranslationTest(_EditorTestBase):
         self.assertTrue(self.view.tree_tags.isExpanded(self.view.tags_model.index(0, 0)))
 
 
+class TagEditorPanelWidthTest(_EditorTestBase):
+    """3 つの枠の境界は、中身の幅に縛られずに動かせる。"""
+
+    def test_boundaries_move_below_the_width_of_the_contents(self):
+        from PySide6.QtWidgets import QSplitter
+        self.view.resize(1500, 800)
+        self.view.show()
+        APP.processEvents()
+        splitter = self.view.findChild(QSplitter)
+        total = sum(splitter.sizes())
+        for wanted in ((200, total - 400, 200), (total - 400, 200, 200), (200, 200, total - 400)):
+            splitter.setSizes(list(wanted))
+            APP.processEvents()
+            self.assertEqual(splitter.sizes(), list(wanted))
+        # 中身は詰めずに、左上を基点にしたまま隠れた分をスクロールする
+        middle = splitter.widget(1)
+        self.assertGreater(middle.widget().width(), middle.viewport().width())
+        self.assertEqual((middle.widget().x(), middle.widget().y()), (0, 0))
+
+    def test_widening_the_window_grows_only_the_middle_panel(self):
+        from PySide6.QtWidgets import QSplitter
+        self.view.resize(1400, 800)
+        self.view.show()
+        APP.processEvents()
+        splitter = self.view.findChild(QSplitter)
+        left, middle, right = splitter.sizes()
+        self.view.resize(1700, 800)
+        APP.processEvents()
+        self.assertEqual(splitter.sizes(), [left, middle + 300, right])
+
+
+class TagCopyPanelWidthTest(_EditorTestBase):
+    """タグコピペの 2 つの枠の境界も、自由に動かせる。"""
+
+    def test_boundary_moves_and_only_the_targets_grow_with_the_window(self):
+        from ui.views.tag_set_equalizer_view import TagSetEqualizerView
+        self.copy = TagSetEqualizerView(self.dataset, self.undo, ConfigManager(self.tmp / "config.json"))
+        self.addCleanup(setattr, self, "copy", None)
+        self.copy.resize(1300, 800)
+        self.copy.show()
+        APP.processEvents()
+        splitter = self.copy.splitter
+        total = sum(splitter.sizes())
+        for wanted in ((200, total - 200), (total - 200, 200)):
+            splitter.setSizes(list(wanted))
+            APP.processEvents()
+            self.assertEqual(splitter.sizes(), list(wanted))
+        splitter.setSizes([400, total - 400])
+        self.copy.resize(1600, 800)
+        APP.processEvents()
+        self.assertEqual(splitter.sizes(), [400, total - 400 + 300])
+
+
+class ImagePreviewTagsAreaTest(_EditorTestBase):
+    """画像プレビューのタグの欄は、タグの数で高さが変わらない（画像の位置が動かない）。"""
+
+    def test_many_tags_scroll_instead_of_moving_the_image(self):
+        from ui.views.image_preview_window import ImagePreviewWindow
+        self.preview = ImagePreviewWindow()
+        self.addCleanup(setattr, self, "preview", None)
+        self.preview.resize(500, 700)
+        self.preview.show()
+        item = self.item("a")
+        self.preview.set_item(item, 1, 1)
+        APP.processEvents()
+        canvas, sizes = self.preview.canvas.geometry(), self.preview.splitter.sizes()
+
+        item.current_tags = [f"very long tag number {index}" for index in range(300)]
+        self.preview.set_item(item, 1, 1)
+        APP.processEvents()
+        self.assertEqual(self.preview.canvas.geometry(), canvas)
+        self.assertEqual(self.preview.splitter.sizes(), sizes)
+        self.assertEqual(self.preview.size().width(), 500)
+        self.assertGreater(self.preview.tags_area.verticalScrollBar().maximum(), 0)
+
+        # 欄の高さは境界で変えられ、ウィンドウを大きくしても画像だけが伸びる
+        self.preview.splitter.setSizes([sum(sizes) - 250, 250])
+        APP.processEvents()
+        self.assertEqual(self.preview.splitter.sizes()[1], 250)
+        self.preview.resize(500, 900)
+        APP.processEvents()
+        self.assertEqual(self.preview.splitter.sizes()[1], 250)
+
+
 if __name__ == "__main__":
     unittest.main()

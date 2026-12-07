@@ -1,7 +1,8 @@
 """画像プレビューのウィンドウ（v0.15 タグ編集）: 画像を大きく見ながら、元のウィンドウでタグを編集するための別ウィンドウ。
 
 モーダルではないので、開いたままタグエディタを操作できる。画像はウィンドウの大きさに合わせて拡大・縮小され
-（アスペクト比は保つ）、ウィンドウの大きさと位置は自由に変えられる。表示する画像は、持ち主（タグエディタ）が
+（アスペクト比は保つ）、ウィンドウの大きさと位置は自由に変えられる。タグは画像の下の欄に出し、欄の高さは
+タグの数では変わらない（多いときは欄の中をスクロールする。画像との境界をドラッグすると高さを変えられる）。表示する画像は、持ち主（タグエディタ）が
 ``set_item`` で渡す。このウィンドウ自身は、タグを編集しない。
 """
 
@@ -9,7 +10,7 @@ from typing import Optional
 
 from PySide6.QtCore import QRect, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPixmap
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QScrollArea, QSplitter, QVBoxLayout, QWidget
 
 from core.dataset import ImageItem
 from core.i18n import tr
@@ -19,6 +20,8 @@ CANVAS_BACKGROUND = "#09090b"
 CANVAS_MESSAGE_COLOR = "#a1a1aa"
 DEFAULT_SIZE = (900, 900)
 MINIMUM_SIZE = (240, 240)
+TAGS_HEIGHT = 110          # タグの欄の最初の高さ（境界をドラッグして変えられる）
+TAGS_MINIMUM_HEIGHT = 32
 
 
 class _ImageCanvas(QWidget):
@@ -94,16 +97,30 @@ class ImagePreviewWindow(QWidget):
         self.btn_next.clicked.connect(self._request_next)
         top_bar.addWidget(self.btn_next)
         layout.addLayout(top_bar)
+        self.splitter = QSplitter(Qt.Vertical)
+        image_area = QWidget()
+        image_layout = QVBoxLayout(image_area)
+        image_layout.setContentsMargins(0, 0, 0, 0)
         self.canvas = _ImageCanvas()
-        layout.addWidget(self.canvas, stretch=1)
+        image_layout.addWidget(self.canvas, stretch=1)
         self.lbl_info = QLabel()
         set_label_role(self.lbl_info, LABEL_HINT)
-        layout.addWidget(self.lbl_info)
+        image_layout.addWidget(self.lbl_info)
+        self.splitter.addWidget(image_area)
         self.lbl_tags = QLabel()
         self.lbl_tags.setWordWrap(True)
         self.lbl_tags.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.lbl_tags.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         set_label_role(self.lbl_tags, LABEL_MUTED)
-        layout.addWidget(self.lbl_tags)
+        self.tags_area = QScrollArea()
+        self.tags_area.setWidgetResizable(True)
+        self.tags_area.setMinimumHeight(TAGS_MINIMUM_HEIGHT)
+        self.tags_area.setWidget(self.lbl_tags)
+        self.splitter.addWidget(self.tags_area)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.setStretchFactor(0, 1)     # ウィンドウの大きさを変えたら、画像だけが伸び縮みする
+        self.splitter.setSizes([DEFAULT_SIZE[1] - TAGS_HEIGHT, TAGS_HEIGHT])
+        layout.addWidget(self.splitter, stretch=1)
 
     def current_item(self) -> Optional[ImageItem]:
         return self._item
@@ -134,6 +151,7 @@ class ImagePreviewWindow(QWidget):
         self.lbl_title.setText(title)
         self.lbl_tags.setText(", ".join(item.current_tags) if item.current_tags else tr("(タグなし)"))
         if self._loaded_path != item.image_path:
+            self.tags_area.verticalScrollBar().setValue(0)     # 別の画像は、タグの先頭から見せる
             self._load_image(item)
 
     def _load_image(self, item: ImageItem) -> None:

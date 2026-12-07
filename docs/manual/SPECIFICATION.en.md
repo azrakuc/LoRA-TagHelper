@@ -223,7 +223,7 @@ The tab switches between "Tag copy" and "Edit tags" (`ui/views/tag_manager_view.
 - **Column widths:** the user can resize every column (no column stretches automatically). If the columns are wider than the table it scrolls sideways; widths and the sideways position survive rebuilding. Widths are not saved.
 - **Translation column:** tag rows show the translation found in the order of [4.10](#410-tag-translations) (view only; not on image rows). Only the visible rows are looked up. It is read again when the selection changes, the dictionary changes or the screen is shown.
 - **Image row colors:** image rows use background `#000080` (navy) and text `#e4e4e7` (`IMAGE_ROW_BACKGROUND` and `IMAGE_ROW_TEXT` in `ui/views/tag_editor_models.py`, via the model's BackgroundRole / ForegroundRole). Tag rows are unchanged. Selected rows keep the selection color.
-- **"🌐 Translate missing":** translates only the untranslated tags currently shown in the middle list, then rebuilds the translation column. Whether it can be pressed follows "Use automatic translation" in the settings (also right after saving them). The confirmations before sending are the same as for tab 2's button ([4.10](#410-tag-translations)).
+- **"🌐 Translate missing":** translates only the untranslated tags currently shown in the middle list, then rebuilds the translation column. Whether it can be pressed follows "Use AI / machine translation" in the settings (also right after saving them). The confirmations before sending are the same as for tab 2's button ([4.10](#410-tag-translations)).
 - **Tags of the selected images:** when images are selected, tags are listed in the order they first appear across them; several spellings are joined with ` / `. Child rows are open (there is no limit on the number of images).
 - **Keeping the row order** (`core/tag_index.SelectionOrder`): while two or more images are selected, editing on this screen does not move rows. The row of a new tag goes to the add position (the end for other edits), and the new tag of a rename or replace appears where the old one was. Rows are reordered on a new selection, on "⇅ Sort" and when a change from another screen is applied. Returning to a tag state shown before (undo, redo) restores the order of that state (up to 32 are remembered). With one image, rows follow the caption. Closed rows and the top visible row are also kept while the same images are selected.
 - **Category filter:** limits the middle list to the tags of one chosen category (anything not in tab 3's category order counts as `other`). Data is not changed. It stays across selections and is not saved. Moving ("↑" "↓", `Ctrl+PageUp`, `Ctrl+PageDown`) is disabled while filtering.
@@ -244,7 +244,7 @@ The tab switches between "Tag copy" and "Edit tags" (`ui/views/tag_manager_view.
   - Typing in the field filters about 0.25 seconds after you stop. The condition is AND when no button is pressed.
   - The button in use is shown pressed; pressing it again removes the filter. "Clear filter" releases all four buttons.
   - The list is rebuilt only when the filter changes or the data is reloaded.
-- **Preview:** a double click, or `Space` in the image list, opens a separate non-modal window (`image_preview_window.py`) that scales the image to fit. Choosing a row in the left list or an image row in the middle switches it. The previous and next buttons change only what is shown, in list order (not the selection). One window is reused. Its size and position are not saved.
+- **Preview:** a double click, or `Space` in the image list, opens a separate non-modal window (`image_preview_window.py`) that scales the image to fit. Choosing a row in the left list or an image row in the middle switches it. The previous and next buttons change only what is shown, in list order (not the selection). One window is reused. Its size and position are not saved. Tags are shown in a box below the image; its height does not depend on the number of tags (it scrolls) and is changed by dragging the boundary.
 - **Done mark:** toggles `ImageItem.is_work_done` on the selected images (a mixed selection marks all; if all are marked, the marks are removed). The row in the list gets a green background and "✔" before the name. It is not part of undo or unsaved changes and is saved at once to the work records ([4.12](#412-work-records)). It is separate from `is_checked` ("Confirmed" in tab 2).
 - **Hotkeys:** see [section 7.2 of the user manual](USER_MANUAL.en.md#72-️-edit-tags). They work only while the focus is in the tag editor, and input fields keep their own keys.
 
@@ -557,6 +557,10 @@ At startup the file is merged over the defaults. `ui_settings` is merged one lev
 
 **Dictionaries in a ZIP** (v0.14.5): choosing the JSON dictionary in use and merging also accept a ZIP that holds exactly one JSON (folders and the `__MACOSX/` and `._` files added by macOS are not counted; with no JSON, two or more, or a JSON that cannot be read, the app explains why and stops). When choosing the dictionary, the JSON is extracted next to the ZIP under the same name and used. If a file with that name exists, the app asks before overwriting it and backs it up first (written through a temporary file). When merging, the JSON is read directly and no file is created.
 
+**Editing tag categories** ("🗂 Edit tag categories..." in settings, `ui/widgets/dictionary_category_dialog.py`):
+- Shows every tag listed in the dictionary's categories (not aliases). Categories are not added, renamed or removed.
+- On save the dictionary is read again, tags are moved with `core.tag_dictionary.move_tags_to_categories` (the same code as the dictionary editor), a backup is made and the file is replaced.
+
 **Merging** ("Merge updates from another JSON..." in settings):
 - New categories, tags and aliases are added.
 - Existing category definitions and rules keep the current dictionary's values.
@@ -795,7 +799,7 @@ python -m unittest discover -s tests -t .
 - UI tests are skipped when PySide6 is not installed.
 - AI tests are skipped when pydantic or rapidfuzz is not installed.
 - To run without a display, set `QT_QPA_PLATFORM=offscreen`.
-- With all dependencies installed, 827 tests run (2 of them are skipped without the developer's local notes).
+- With all dependencies installed, 837 tests run (2 of them are skipped without the developer's local notes).
 - The AI tests use a fake LLM. They never connect to a real API.
 
 ---

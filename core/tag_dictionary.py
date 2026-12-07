@@ -193,6 +193,62 @@ def build_legacy_group_map(dictionary: Dict[str, Any]) -> Dict[str, str]:
     return result
 
 
+def move_tags_to_categories(dictionary: Dict[str, Any], moves) -> None:
+    """(タグ, カテゴリID) の組のとおりに、辞書のタグをまとめて移す。結果は 1 件ずつ順に移した場合と同じ。
+
+    1件ごとに辞書全体を作り直すと、処理時間が「総タグ数 × 移動数」に比例し、
+    数千タグの辞書で数十秒かかっていた（#14 のマージと同じ問題）。
+    削除は1回の走査でまとめ、移動先の並べ直しはカテゴリごとに1回だけ行う。
+    """
+    if not moves:
+        return
+    keys = {normalize_tag(tag) for tag, _target in moves}
+    categories = dictionary.get("categories", {})
+    for category_data in categories.values():
+        if not isinstance(category_data, dict):
+            continue
+        category_data["tags"] = [
+            existing for existing in category_data.get("tags", [])
+            if normalize_tag(existing) not in keys
+        ]
+        for subcategory in category_data.get("subcategories", {}).values():
+            if isinstance(subcategory, dict):
+                subcategory["tags"] = [
+                    existing for existing in subcategory.get("tags", [])
+                    if normalize_tag(existing) not in keys
+                ]
+
+    regrouped = []
+    for tag, target_category in moves:
+        target = categories[target_category]
+        subcategories = target.get("subcategories")
+        if isinstance(subcategories, dict):
+            manual = subcategories.setdefault(MANUAL_SUBCATEGORY_ID, {"label": "手動追加", "tags": []})
+            manual.setdefault("tags", []).append(tag)
+            if target_category not in regrouped:
+                regrouped.append(target_category)
+        else:
+            target.setdefault("tags", []).append(tag)
+
+    # サブカテゴリを持つ移動先は、サブカテゴリのタグを順に並べ、
+    # どのサブカテゴリにも属さないタグを後ろに残す。
+    for target_category in regrouped:
+        target = categories[target_category]
+        flattened = []
+        for subcategory in target["subcategories"].values():
+            if isinstance(subcategory, dict):
+                flattened.extend(subcategory.get("tags", []))
+        flattened_keys = {normalize_tag(t) for t in flattened}
+        unattached = [entry for entry in target.get("tags", [])
+                      if normalize_tag(entry) not in flattened_keys]
+        target["tags"] = flattened + unattached
+
+    aliases = dictionary.get("aliases", {})
+    for alias in list(aliases):
+        if normalize_tag(alias) in keys:
+            del aliases[alias]
+
+
 def build_custom_tag_dict(dictionary: Dict[str, Any]) -> Dict[str, str]:
     result: Dict[str, str] = {}
 
@@ -298,5 +354,6 @@ __all__ = [
     "build_group_order",
     "build_legacy_group_map",
     "build_custom_tag_dict",
+    "move_tags_to_categories",
     "build_tag_dict_index",
 ]

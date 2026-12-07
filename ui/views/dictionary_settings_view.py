@@ -29,6 +29,7 @@ from core.i18n import tr
 from core.tag_dictionary import build_category_labels, build_group_order, load_tag_dictionary
 from ui.style import LABEL_HINT, STATUS_ERROR, STATUS_INFO, STATUS_OK, STATUS_WARNING, set_label_role, set_label_status
 from ui.widgets.category_order_list import category_order, fill_category_order, move_category
+from ui.widgets.dictionary_category_dialog import DictionaryCategoryDialog
 from ui.widgets.dictionary_merge_dialog import DictionaryMergeDialog
 from ui.widgets.tag_list_editor import TagListEditor
 
@@ -111,7 +112,13 @@ class DictionarySettingsWidget(QWidget):
             tr("現在選択中の辞書を残し、別のJSON辞書からタグ分類や新しいタグを取り込みます。")
         )
         self.btn_merge_dictionary.clicked.connect(self._merge_dictionary)
-        dictionary_layout.addWidget(self.btn_merge_dictionary)
+        edit_row = QHBoxLayout()
+        self.btn_edit_categories = QPushButton(tr("🗂 タグの分類を編集..."))
+        self.btn_edit_categories.setToolTip(tr("選択中のJSON辞書の全タグを一覧にして、分類先のカテゴリを付け替えます。"))
+        self.btn_edit_categories.clicked.connect(self._edit_categories)
+        edit_row.addWidget(self.btn_edit_categories, stretch=1)
+        edit_row.addWidget(self.btn_merge_dictionary, stretch=1)
+        dictionary_layout.addLayout(edit_row)
 
         self.lbl_dictionary_status = QLabel()
         self.lbl_dictionary_status.setWordWrap(True)
@@ -330,6 +337,20 @@ class DictionarySettingsWidget(QWidget):
     def _clear_dictionary(self):
         legacy_order = self.config_mgr.config.get("tag_group_order", DEFAULT_GROUP_ORDER)
         self._select("", legacy_order)
+
+    def _edit_categories(self):
+        path = self.dictionary_path()
+        if not path or not Path(path).is_file():
+            QMessageBox.information(
+                self, tr("JSON辞書が利用できません"), tr("先に現在使用するJSON辞書を選択または作成してください。"))
+            return
+        try:
+            dialog = DictionaryCategoryDialog(path, self)
+        except Exception as error:  # noqa: BLE001 - 読めない理由をそのまま表示する
+            QMessageBox.critical(self, tr("辞書を読み込めません"), tr("辞書を読み込めません: {error}", error=error))
+            return
+        if dialog.exec() == QDialog.Accepted and dialog.model.moves():
+            self.dictionary_updated.emit(path)
 
     def _merge_dictionary(self):
         target_text = self.dictionary_path()

@@ -49,13 +49,13 @@ class TranslationSettingsWidget(QWidget):
 
         common = QGroupBox(tr("自動翻訳"))
         common_form = QFormLayout(common)
-        self.enabled = QCheckBox(tr("自動翻訳を使う"))
+        self.enabled = QCheckBox(tr("AI翻訳・機械翻訳を使う"))
         common_form.addRow(self.enabled)
         self.auto_translate = QCheckBox(tr("自動で翻訳する"))
         self.auto_translate.setToolTip(tr(
             "データセットを読み込んだあと、タブ2を最初に開いたときに、訳のないタグを自動で訳します（ボタンは押さなくてよくなります）。"
             "送る前の確認は出しません。ただし、上限を超えそうなときだけ確認します"))
-        self.enabled.toggled.connect(self.auto_translate.setEnabled)   # 「自動翻訳を使う」がオフの間は押せない
+        self.enabled.toggled.connect(self.auto_translate.setEnabled)   # 「AI翻訳・機械翻訳を使う」がオフの間は押せない
         common_form.addRow(self.auto_translate)
         common_form.addRow(_note(tr("この枠の設定は、変えるとすぐに保存されます（［💾 設定を保存］を押さなくても反映されます）。")))
         self.service = QComboBox()
@@ -81,10 +81,11 @@ class TranslationSettingsWidget(QWidget):
         ai_layout = QVBoxLayout(self.ai_group)
         ai_row = QHBoxLayout()
         self.ai_model_label = QLabel()
-        ai_row.addWidget(self.ai_model_label, 1)
-        self.ai_test_button = QPushButton(tr("接続テスト"))
+        ai_row.addWidget(self.ai_model_label)
+        self.ai_test_button = QPushButton(tr("API接続テスト"))
         self.ai_test_button.clicked.connect(self._test_ai)
         ai_row.addWidget(self.ai_test_button)
+        ai_row.addStretch()     # ボタンは、モデル名のすぐ右に置く（画面を広げても離れない）
         ai_layout.addLayout(ai_row)
         ai_layout.addWidget(_note(tr(
             "・接続先・モデル・APIキー・「1日あたりの上限」は、タブ「🤖 AIタグ補完」の設定を使います"
@@ -105,7 +106,7 @@ class TranslationSettingsWidget(QWidget):
         self.api_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.api_key.setPlaceholderText(tr("APIキー（Windows の資格情報マネージャーに保存します）"))
         key_row.addWidget(self.api_key, 1)
-        self.test_button = QPushButton(tr("接続テスト"))
+        self.test_button = QPushButton(tr("API接続テスト"))
         self.test_button.clicked.connect(self._test_google)
         key_row.addWidget(self.test_button)
         form.addRow(tr("APIキー:"), key_row)
@@ -217,7 +218,7 @@ class TranslationSettingsWidget(QWidget):
         try:
             provider = create_provider(service.settings)
         except LLMError as error:
-            QMessageBox.critical(self, tr("接続テスト"), tr("接続できませんでした:\n{error}", error=error))
+            QMessageBox.critical(self, tr("API接続テスト"), tr("接続できませんでした:\n{error}", error=error))
             return
         translator.store.cache.pop("smile", None)
 
@@ -226,9 +227,9 @@ class TranslationSettingsWidget(QWidget):
         _done, error = run_translation(self, tr("接続を確かめています…"), 1, translator, fetch)
         self.update_usage()
         if error is not None:
-            QMessageBox.critical(self, tr("接続テスト"), tr("接続できませんでした:\n{error}", error=error))
+            QMessageBox.critical(self, tr("API接続テスト"), tr("接続できませんでした:\n{error}", error=error))
             return
-        QMessageBox.information(self, tr("接続テスト"),
+        QMessageBox.information(self, tr("API接続テスト"),
                                 tr("接続できました（smile → {result}）。", result=translator.store.cache.get("smile", "")))
         self._offer_to_enable()
 
@@ -243,7 +244,7 @@ class TranslationSettingsWidget(QWidget):
         """入力中のキーで「hello」を1件だけ訳してみる（5文字。成功したら使用量に足す）。"""
         key = self.api_key.text().strip()
         if not key:
-            QMessageBox.information(self, tr("接続テスト"), tr("APIキーを入力してください。"))
+            QMessageBox.information(self, tr("API接続テスト"), tr("APIキーを入力してください。"))
             return
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
@@ -254,14 +255,14 @@ class TranslationSettingsWidget(QWidget):
         finally:
             QApplication.restoreOverrideCursor()
         if error is not None:
-            QMessageBox.critical(self, tr("接続テスト"), tr("接続できませんでした:\n{error}", error=error))
+            QMessageBox.critical(self, tr("API接続テスト"), tr("接続できませんでした:\n{error}", error=error))
             return
         translator = get_translator()
         if translator is not None:
             translator.store.add_usage(len("hello"))
             translator.store.save()
         self.update_usage()
-        QMessageBox.information(self, tr("接続テスト"), tr("接続できました（hello → {result}）。", result=result[0] if result else ""))
+        QMessageBox.information(self, tr("API接続テスト"), tr("接続できました（hello → {result}）。", result=result[0] if result else ""))
         self._offer_to_enable()
 
 

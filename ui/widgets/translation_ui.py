@@ -291,7 +291,7 @@ def run_translation(parent, label: str, total: int, translator, fetch):
 def translate_automatically(parent, tags) -> bool:
     """「自動で翻訳する」: 読み込んだあとに、訳のないタグを、ボタンを押さずに訳す（#7）。
 
-    「自動翻訳を使う」と「自動で翻訳する」の両方がオンのときだけ動く（どちらかがオフなら、何も出さずに False）。
+    「AI翻訳・機械翻訳を使う」と「自動で翻訳する」の両方がオンのときだけ動く（どちらかがオフなら、何も出さずに False）。
     ``translate_missing`` と同じ処理で、違いは次のとおり: 件数の確認は出さない（上限を超えそうなときだけ確認する）。
     訳すものがないときも、何も出さない。エラーは今までどおり画面に出す。訳が増えたら True。
     """

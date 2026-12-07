@@ -108,12 +108,12 @@ class TranslationSettings:
     free_chars: int = DEFAULT_FREE_CHARS    # Google翻訳の無料枠（文字/月）
     alert_percent: int = DEFAULT_ALERT_PERCENT
     # データセットを読み込んだあと、タブ2を最初に開いたときに、訳のないタグを自動で訳す。
-    # enabled（自動翻訳を使う）がオンのときだけ効く。後ろに足した項目なので、位置引数で作る今までの呼び出しを壊さない
+    # enabled（AI翻訳・機械翻訳を使う）がオンのときだけ効く。後ろに足した項目なので、位置引数で作る今までの呼び出しを壊さない
     auto_translate: bool = False
 
     @property
     def runs_automatically(self) -> bool:
-        """読み込んだあとに自動で訳すか（「自動翻訳を使う」と「自動で翻訳する」の両方がオンのとき）。"""
+        """読み込んだあとに自動で訳すか（「AI翻訳・機械翻訳を使う」と「自動で翻訳する」の両方がオンのとき）。"""
         return self.enabled and self.auto_translate
 
     @classmethod

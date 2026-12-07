@@ -342,6 +342,8 @@ Use this with a series of images that share an outfit or character, when you wan
 
 **Loading thumbnails:** this screen lists every image. With many images, the rows appear first and the thumbnails load a little at a time. While they load, a progress line such as "🖼 Loading thumbnails… 120 / 1000" appears above the list, and you can start working right away. Loading pauses while you look at another tab and continues when you come back. A thumbnail that has been loaded once is not loaded again for the same image.
 
+Drag the boundary between the two sides freely. When a side is narrower than its contents, scroll it with the bar below. Resizing the window changes only the width of the targets (right).
+
 #### Steps
 
 1. **Source (left):** select one reference image.
@@ -377,11 +379,13 @@ Use this with a series of images that share an outfit or character, when you wan
 | Right, "Tag list" (タグの一覧) | The tags of the whole dataset ("All tags"), or the tags every selected image has ("Common tags") |
 | Bottom | Counts, "↩️ Undo", "↪️ Redo", "💾 Save to txt" (txtに保存) |
 
+Drag the boundaries between the left, middle and right areas freely. When an area is narrower than its contents, scroll it with the bar below. Resizing the window changes only the width of the middle area.
+
 Images without a `.txt` are shown in gray and are not edited.
 
 #### Tags of the selected images (middle)
 
-The "Translation" column next to each tag shows the translation found in the same order as in tab 2 ([Viewing and editing tag translations](#viewing-and-editing-tag-translations); automatic ones in amber italics). Translations cannot be edited here; use tab 2 or the dictionary editor. "🌐 Translate missing" above the table translates only the untranslated tags currently shown in the middle list and refreshes the column (the button works only while "Use automatic translation" is on in the settings). Image rows have a navy background and light gray text, so they stand apart from tag rows.
+The "Translation" column next to each tag shows the translation found in the same order as in tab 2 ([Viewing and editing tag translations](#viewing-and-editing-tag-translations); automatic ones in amber italics). Translations cannot be edited here; use tab 2 or the dictionary editor. "🌐 Translate missing" above the table translates only the untranslated tags currently shown in the middle list and refreshes the column (the button works only while "Use AI / machine translation" is on in the settings). Image rows have a navy background and light gray text, so they stand apart from tag rows.
 
 Under each tag row are the images that have the tag. They are open from the start; "Expand all" and "Collapse all" switch them all at once. With several images selected, the "Count" column shows values such as `2/3` (two of the three images).
 
@@ -436,6 +440,7 @@ Double-click an image in the left list, or press `Space` in the image list, to o
 
 - You can edit tags while the window is open. Resize and move it as you like; the image scales to the window.
 - It shows the image, the file name, its position in the list, the resolution and its tags.
+- The height of the tag box does not change with the number of tags; scroll inside it when they do not fit. Drag the boundary below the image to change its height.
 - Selecting an image on the left, or an image row in the middle, switches the preview to it.
 - "◀ Previous image" and "Next image ▶" step through the images in the order of the left list. Only the view changes, not the selection.
 - Close it with `Esc` or ×. Its size and position are kept until you quit the app.
@@ -692,6 +697,7 @@ This tab sets the CSV used for tag input suggestions, and the JSON dictionary us
   - You can also choose a ZIP that holds exactly one JSON. The JSON is extracted next to the ZIP and used. If a file with the same name exists, you are asked whether to overwrite it (the old file is backed up to `.lora_taghelper_backups`).
 - "Create new dictionary...": creates a dictionary with only the frame of 8 categories (people & subject, appearance, attire, expression, pose & held items, NSFW, composition & background, other) and their subcategories, with no tags. The names of the categories and subcategories are written in the display language you create it in (create it with the English display and the names are in English). The dictionary does not change when you change the display language later. Add tags by sorting them in the dictionary editor or by merging another dictionary.
 - "Merge updates from another JSON...": brings the contents of another dictionary into the current one.
+- "🗂 Edit tag categories...": lists every tag of the current dictionary so you can change its category. Search by tag or translation, filter by the current category, select several rows, choose the target and press "Move". The dictionary does not change until you press "Save", and a backup is made before saving.
   - You can also choose a ZIP that holds exactly one JSON (the JSON is read directly; nothing is extracted).
   - The current dictionary is backed up to `.lora_taghelper_backups` first (the newest 30 per dictionary are kept; older ones are deleted automatically).
   - New categories, tags and aliases are added. Existing category definitions and rules stay as they are in the current dictionary.
@@ -762,11 +768,11 @@ The screens can be shown in Japanese or English.
 
 Settings for automatic translation, used for the "Translation" column in tab 2, the tag editor of tab 4 and the dictionary editor. Translations from the JSON dictionary and the Danbooru tag CSV work without any setup.
 
-- **Use automatic translation:** turns on "🌐 Translate missing". It is off at first.
+- **Use AI / machine translation:** turns on "🌐 Translate missing". It is off at first.
 - **Service:** choose one of two.
   - **AI (uses the AI tag completion settings and API key)** (default): uses the provider, model and API key from the "🤖 AI tag completion" tab. A Gemini API key can be created in Google AI Studio without billing. "Test connection" translates `smile` once (one request).
   - **Google Translate (Cloud Translation API):** enter an API key. It is stored in Windows Credential Manager (the `GOOGLE_TRANSLATE_API_KEY` environment variable also works). A Google Cloud billing account is required even within the free tier.
-- **Translate automatically:** works only while "Use automatic translation" is on. Off at first. When on, the untranslated tags of the whole dataset are translated once, the first time you open tab 2 after loading a folder. No confirmation of the count is shown, but you are asked if the usage limit would be exceeded ("No" is the default). An error is shown once; nothing is shown when there is nothing to translate.
+- **Translate automatically:** works only while "Use AI / machine translation" is on. Off at first. When on, the untranslated tags of the whole dataset are translated once, the first time you open tab 2 after loading a folder. No confirmation of the count is shown, but you are asked if the usage limit would be exceeded ("No" is the default). An error is shown once; nothing is shown when there is nothing to translate.
 - **Alert at:** an alert appears when usage reaches this share of the limit (80% at first).
 - **Usage:**
   - AI: requests today and the share of the "requests per day" limit in "🤖 AI tag completion". **This includes AI tag completion requests.** Once the limit is reached, AI tag completion is also unavailable for the rest of the day. Without a daily limit, no share or alert can be shown (check the actual free-tier values in AI Studio).
