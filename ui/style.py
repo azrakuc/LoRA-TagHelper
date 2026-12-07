@@ -4,6 +4,11 @@
 
 from pathlib import Path
 
+from PySide6.QtGui import QFontMetrics
+from PySide6.QtWidgets import QApplication, QTableView
+
+from core.config_manager import TAG_LIST_FONT_SIZE_DEFAULT, TAG_LIST_FONT_SIZE_MAX, TAG_LIST_FONT_SIZE_MIN
+
 # チェック印の画像（QSS の url() は区切りに / を使う）
 _ICON_DIR = (Path(__file__).resolve().parent / "icons").as_posix()
 
@@ -335,6 +340,80 @@ QCheckBox::indicator:checked:disabled, QGroupBox::indicator:checked:disabled {
     background-color: #3f3f46;
 }
 """.replace("@ICONS@", _ICON_DIR)
+
+# ---- タグの一覧の文字の大きさ（#8） ----
+# タグを 1 行に 1 つずつ並べる一覧には、目印（プロパティ tagList）を付ける。大きさは、目印のある一覧だけに効く
+# アプリ全体のスタイルの規則で決める（ボタン・入力欄・キャプションの文の欄・表の見出しは変えない）。
+# 大きさは数値で持つだけで、一覧の部品は持たない（持つと、部品が消えなくなる。#23・#24）。
+TAG_LIST_PROPERTY = "tagList"
+ROWS_BY_CONTENTS_PROPERTY = "tagListRowsByContents"   # 行の高さを中身（複数行の文など）から決める表
+STANDARD_ROW_HEIGHT = 30                             # 表の行の高さ（標準の大きさでは、これまでと同じ）
+ROW_PADDING = 14                                     # 文字の高さに足す、表のセルの余白（QSS の padding 6px × 2 と枠）
+
+_tag_list_px = TAG_LIST_FONT_SIZE_DEFAULT
+
+
+def _clamp_tag_list_size(size) -> int:
+    try:
+        size = int(size)
+    except (TypeError, ValueError):
+        return TAG_LIST_FONT_SIZE_DEFAULT
+    return min(TAG_LIST_FONT_SIZE_MAX, max(TAG_LIST_FONT_SIZE_MIN, size))
+
+
+def build_style(tag_list_px: int = TAG_LIST_FONT_SIZE_DEFAULT) -> str:
+    """アプリ全体のスタイル。タグの一覧（目印 tagList のある一覧）の文字の大きさだけを指定できる。"""
+    px = _clamp_tag_list_size(tag_list_px)
+    return DARK_STYLE + (
+        "\n/* タグの一覧（mark_tag_list で目印を付けたもの）の文字の大きさ */\n"
+        f'QAbstractItemView[{TAG_LIST_PROPERTY}="true"] {{\n    font-size: {px}px;\n}}\n'
+    )
+
+
+def tag_list_font_size() -> int:
+    """今のタグの一覧の文字の大きさ（px）。"""
+    return _tag_list_px
+
+
+def tag_list_row_height(table) -> int:
+    """タグの一覧の表の、1 行の高さ。標準の大きさでは、これまでと同じ 30 px。"""
+    table.ensurePolished()      # スタイル（目印の規則）を当ててから、文字の高さを測る
+    return max(STANDARD_ROW_HEIGHT, QFontMetrics(table.font()).height() + ROW_PADDING)
+
+
+def _fit_table_rows(table: QTableView) -> None:
+    """表の行の高さを、今の文字の大きさに合わせる（表の行の高さは、文字が変わっても自動では変わらない）。"""
+    if table.property(ROWS_BY_CONTENTS_PROPERTY) is True:
+        table.resizeRowsToContents()            # 行ごとに高さが違う（複数行のセルがある）表は、測り直す
+    else:
+        table.verticalHeader().setDefaultSectionSize(tag_list_row_height(table))
+
+
+def mark_tag_list(view, rows_by_contents: bool = False) -> None:
+    """view を「タグを 1 行に 1 つずつ並べる一覧」にする（文字の大きさの設定が効くようになる）。
+
+    表（QTableView）は、行の高さも今の大きさに合わせる。行の高さを中身から決める表は rows_by_contents=True。
+    """
+    view.setProperty(TAG_LIST_PROPERTY, True)
+    if rows_by_contents:
+        view.setProperty(ROWS_BY_CONTENTS_PROPERTY, True)
+    _repolish(view)
+    if isinstance(view, QTableView):
+        _fit_table_rows(view)
+
+
+def apply_tag_list_font_size(size) -> int:
+    """タグの一覧の文字の大きさを変える（アプリ全体のスタイルを作り直し、表の行の高さを合わせる）。決めた大きさを返す。"""
+    global _tag_list_px
+    _tag_list_px = _clamp_tag_list_size(size)
+    app = QApplication.instance()
+    if app is not None:
+        app.setStyleSheet(build_style(_tag_list_px))
+        for widget in app.allWidgets():
+            if isinstance(widget, QTableView) and widget.property(TAG_LIST_PROPERTY) is True:
+                _fit_table_rows(widget)
+    return _tag_list_px
+
 
 # ---- ラベルの役割・状態（DARK_STYLE の QLabel[role=...] / [status=...] に対応） ----
 LABEL_HINT = "hint"                  # 補足説明（灰色・小さめ）

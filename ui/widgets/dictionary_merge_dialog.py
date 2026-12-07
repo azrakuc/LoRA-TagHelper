@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 
 from core.dictionary_merger import find_dictionary_conflicts
 from core.i18n import tr
+from ui.style import mark_tag_list
 
 
 class DictionaryMergeDialog(QDialog):
@@ -35,6 +36,7 @@ class DictionaryMergeDialog(QDialog):
         layout.addLayout(shortcuts)
 
         self.table = QTableWidget(len(self.conflicts), 5)
+        mark_tag_list(self.table)
         self.table.setHorizontalHeaderLabels([tr("種類"), tr("タグ / 別名"), tr("現在の辞書"), tr("取り込み側"), tr("採用")])
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
@@ -64,7 +66,6 @@ class DictionaryMergeDialog(QDialog):
             selector.setToolTip(tr("競合した情報のどちらをマージ結果に残すか選択します"))
             self.table.setCellWidget(row, 4, selector)
             self.choice_widgets[(conflict["kind"], conflict["key"])] = selector
-            self.table.setRowHeight(row, 30)
         layout.addWidget(self.table, 1)
 
         buttons = QDialogButtonBox()

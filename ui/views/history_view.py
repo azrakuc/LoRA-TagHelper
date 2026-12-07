@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 from core.history_manager import HistoryManager, HistoryRecord
 from core.dataset import DatasetModel
 from core.backup_manager import BACKUP_TIMESTAMP_FORMAT, BackupManager
-from ui.style import LABEL_HINT, LABEL_SECTION_TITLE, set_label_role
+from ui.style import LABEL_HINT, LABEL_SECTION_TITLE, mark_tag_list, set_label_role
 from core.i18n import tr
 
 
@@ -124,6 +124,7 @@ class HistoryView(QWidget):
         splitter = QSplitter(Qt.Vertical)
 
         self.table_history = QTableWidget()
+        mark_tag_list(self.table_history)
         self.table_history.setColumnCount(5)
         self.table_history.setHorizontalHeaderLabels([tr("日時"), tr("ファイル名"), tr("削除タグ"), tr("確認状態"), tr("削除前キャプション")])
         self.table_history.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
@@ -153,6 +154,7 @@ class HistoryView(QWidget):
         tab2_layout.setContentsMargins(0, 4, 0, 0)
 
         self.tree_summary = QTreeWidget()
+        mark_tag_list(self.tree_summary)
         self.tree_summary.setHeaderLabels([tr("タグ名 / ファイル名"), tr("確認状態"), tr("削除日時"), tr("削除前キャプション")])
         self.tree_summary.header().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.tree_summary.header().setSectionResizeMode(1, QHeaderView.ResizeToContents)

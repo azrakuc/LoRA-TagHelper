@@ -8,7 +8,9 @@
    画面では色を変えて出し、手で直すと 1 へ移る（自動翻訳の印が消える）。
 4. 自動翻訳のキャッシュファイル。JSON辞書がないときの置き場所。辞書を設定したら 3 へ写す。
 
-自動翻訳は、設定でオンにした人だけが使う（最初はオフ）。翻訳サービスは2つから選ぶ:
+自動翻訳は、設定でオンにした人だけが使う（最初はオフ）。さらに「自動で翻訳する」をオンにすると、データセットを
+読み込んだあと、タブ2を最初に開いたときに、訳のないタグを自動で訳す（オフなら、ボタンを押したときだけ）。
+翻訳サービスは2つから選ぶ:
 
 - ``ai``（既定）: AIタグ補完の設定（Gemini / OpenAI互換）をそのまま使う。APIキーも同じ。
   使用回数は AIタグ補完と同じ記録（ai_usage.json）に数え、「1日あたりの上限」に対する割合でアラートを出す。
@@ -105,6 +107,14 @@ class TranslationSettings:
     service: str = SERVICE_AI
     free_chars: int = DEFAULT_FREE_CHARS    # Google翻訳の無料枠（文字/月）
     alert_percent: int = DEFAULT_ALERT_PERCENT
+    # データセットを読み込んだあと、タブ2を最初に開いたときに、訳のないタグを自動で訳す。
+    # enabled（自動翻訳を使う）がオンのときだけ効く。後ろに足した項目なので、位置引数で作る今までの呼び出しを壊さない
+    auto_translate: bool = False
+
+    @property
+    def runs_automatically(self) -> bool:
+        """読み込んだあとに自動で訳すか（「自動翻訳を使う」と「自動で翻訳する」の両方がオンのとき）。"""
+        return self.enabled and self.auto_translate
 
     @classmethod
     def from_config(cls, config: dict) -> "TranslationSettings":
@@ -114,6 +124,7 @@ class TranslationSettings:
         data = data or {}
         settings = cls()
         settings.enabled = bool(data.get("enabled", False))
+        settings.auto_translate = bool(data.get("auto_translate", False))
         if data.get("service") in SERVICES:
             settings.service = data["service"]
         try:
@@ -125,7 +136,7 @@ class TranslationSettings:
 
     def to_config(self, config: dict) -> None:
         config[CONFIG_KEY] = {"enabled": self.enabled, "service": self.service, "free_chars": self.free_chars,
-                              "alert_percent": self.alert_percent}
+                              "alert_percent": self.alert_percent, "auto_translate": self.auto_translate}
         config.pop(LEGACY_CONFIG_KEY, None)
 
 
@@ -317,10 +328,13 @@ class TagTranslator:
         """訳がないタグ（正規化したキー、重複なし、順序は保つ）。"""
         tables = self.dictionary_translations()
         result = []
+        seen = set()     # list の in は、タグの種類が数万になると 2 乗で遅くなる（データセット全体を渡すため）
         for tag in tags:
             key = normalize_tag(tag)
-            if key and key not in result and not self.lookup(key, tables)[0]:
-                result.append(key)
+            if key and key not in seen:
+                seen.add(key)
+                if not self.lookup(key, tables)[0]:
+                    result.append(key)
         return result
 
     # 辞書への保存

@@ -11,7 +11,7 @@ try:
 except ImportError:
     HAS_QT = False
 
-from tests.helpers import DUMMY_IMAGE_BYTES, TempDirTestCase, caller_is_released_without_gc
+from tests.helpers import CallRecorder, DUMMY_IMAGE_BYTES, TempDirTestCase, caller_is_released_without_gc
 
 if HAS_QT:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -25,6 +25,7 @@ if HAS_QT:
     from core.ai_assist.llm.usage import UsageTracker
     from core.tag_translation import TagTranslator, TranslationSettings, TranslationStore
     from tests.test_tag_translation import FakeProvider
+    from ui.dataset_events import Change
     from ui.widgets import translation_ui
 
 
@@ -344,6 +345,84 @@ class BackgroundRunTest(TranslationUITestBase):
         self.wait_until_idle()
 
 
+class AutomaticTranslationTest(BackgroundRunTest):
+    """「自動で翻訳する」（#7）: 読み込んだあとに、ボタンを押さずに、確認を省いて訳す。"""
+
+    def enable_auto_ai(self, used_requests=0, *, use=True, auto=True):
+        TranslationSettings(enabled=use, service="ai", alert_percent=80, auto_translate=auto).to_config(self.config.config)
+        if used_requests:
+            self.ai_service.tracker.record(None, used_requests)
+
+    def test_does_nothing_unless_both_settings_are_on(self):
+        for use, auto in ((False, False), (True, False), (False, True)):
+            self.enable_auto_ai(use=use, auto=auto)
+            self.assertFalse(translation_ui.translate_automatically(None, ["zxzx"]))
+        self.assertEqual(self.provider.calls, [])
+        self.assertEqual((self.dialogs, self.infos, self.warnings), ([], [], []))    # 画面も出さない
+
+    def test_translates_without_asking_when_below_the_limit(self):
+        self.enable_auto_ai(used_requests=3)
+        self.assertTrue(translation_ui.translate_automatically(None, ["hat", "smile", "zxzx", "my_memo"]))
+        self.assertEqual([tags for tags, _ in self.provider.calls], [["zxzx", "my memo"]])      # 訳のないタグだけ
+        self.assertEqual(self.translator.lookup("zxzx")[0], "AI:zxzx")
+        self.assertEqual(self.dialogs, [])                       # 件数の確認は出さない
+        self.assertEqual(self.warnings, [])                      # 4 / 10 回。アラートの割合より下
+        self.wait_until_idle()
+
+    def test_alerts_about_high_usage_after_translating(self):
+        self.enable_auto_ai(used_requests=7)                     # 送信後 8 回 / 10 回 = 80%
+        self.assertTrue(translation_ui.translate_automatically(None, ["zxzx"]))
+        self.assertEqual(self.dialogs, [])
+        self.assertEqual(len(self.warnings), 1)
+        self.assertIn("80.0", self.warnings[0])
+        self.wait_until_idle()
+
+    def test_stays_silent_when_nothing_needs_translating(self):
+        self.enable_auto_ai()
+        self.assertFalse(translation_ui.translate_automatically(None, ["hat", "smile"]))     # 辞書と CSV に訳がある
+        self.assertFalse(translation_ui.translate_automatically(None, []))
+        self.assertEqual((self.provider.calls, self.dialogs, self.infos), ([], [], []))      # 「訳のないタグはありません」も出さない
+        # ボタンで押したときは、今までどおり知らせる
+        self.assertFalse(translation_ui.translate_missing(None, ["hat"]))
+        self.assertEqual(len(self.infos), 1)
+
+    def test_asks_only_when_the_limit_would_be_exceeded_and_defaults_to_no(self):
+        self.enable_auto_ai(used_requests=10)
+        self.answer = QMessageBox.No
+        self.assertFalse(translation_ui.translate_automatically(None, ["zxzx"]))
+        icon, text, default = self.dialogs[-1]
+        self.assertEqual((icon, default), (QMessageBox.Warning, QMessageBox.No))
+        self.assertIn("上限", text)
+        self.assertEqual(self.provider.calls, [])
+        self.wait_until_idle()
+
+    def test_google_also_translates_without_asking_below_the_free_tier(self):
+        TranslationSettings(enabled=True, service="google", free_chars=1000, alert_percent=80,
+                            auto_translate=True).to_config(self.config.config)
+        with mock.patch("ui.widgets.translation_ui.get_google_api_key", return_value="KEY"):
+            self.assertTrue(translation_ui.translate_automatically(None, ["zxzx", "hat"]))
+            self.assertEqual(self.sent, [["zxzx"]])
+            self.assertEqual(self.dialogs, [])
+            self.answer = QMessageBox.No
+            self.translator.store.add_usage(998)                 # 無料枠の上限に近づけると、確認が出る
+            self.assertFalse(translation_ui.translate_automatically(None, ["new_tag"]))
+            self.assertEqual(self.dialogs[-1][0], QMessageBox.Warning)
+            self.assertEqual(self.sent, [["zxzx"]])              # 「いいえ」なら送らない
+            self.answer = QMessageBox.Yes                        # 「はい」なら、今までどおり送る（無料枠は目安で、止まらない）
+            self.assertTrue(translation_ui.translate_automatically(None, ["new_tag"]))
+            self.assertEqual(self.sent, [["zxzx"], ["new tag"]])
+        self.wait_until_idle()
+
+    def test_a_failure_is_reported_once_and_the_button_still_asks(self):
+        from core.ai_assist.llm.base import LLMError
+        self.enable_auto_ai()
+        with mock.patch("core.ai_assist.llm.create_provider", side_effect=LLMError("Gemini APIキーが未設定です")):
+            self.assertFalse(translation_ui.translate_automatically(None, ["zxzx"]))
+        self.assertEqual(len(self.infos), 1)
+        self.assertIn("Gemini APIキーが未設定です", self.infos[-1])
+        self.wait_until_idle()
+
+
 class TagCheckTableTest(TranslationUITestBase):
     def test_translation_column_and_edit_saves_to_dictionary(self):
         from core.dataset import DatasetModel
@@ -502,6 +581,26 @@ class SettingsWidgetTest(TranslationUITestBase):
         self.assertEqual(TranslationSettings.from_config(self.config.config),
                          TranslationSettings(enabled=True, service="google", free_chars=1000, alert_percent=80))
 
+    def test_auto_translate_check_is_saved_and_works_only_with_the_use_check(self):
+        from ui.views.translation_settings import TranslationSettingsWidget
+        changes = CallRecorder()   # lambda で widget を持たない（#23）
+        with mock.patch("ui.views.translation_settings.get_google_api_key", return_value=""):
+            widget = TranslationSettingsWidget()
+            widget.settings_changed.connect(changes)
+            TranslationSettings(enabled=False, auto_translate=True).to_config(self.config.config)
+            widget.load(self.config.config)
+            self.assertEqual(len(changes.calls), 0)              # 読み込みでは「変えた」にならない
+            self.assertTrue(widget.auto_translate.isChecked())   # 値は残す
+            self.assertFalse(widget.auto_translate.isEnabled())  # 「自動翻訳を使う」がオフの間は押せない
+            widget.enabled.setChecked(True)
+            self.assertTrue(widget.auto_translate.isEnabled())
+            self.assertEqual(len(changes.calls), 1)
+            widget.auto_translate.setChecked(False)
+            self.assertEqual(len(changes.calls), 2)              # 変えたらすぐ保存の合図が出る
+            self.assertEqual(widget.apply(self.config.config), "")
+        saved = TranslationSettings.from_config(self.config.config)
+        self.assertEqual((saved.enabled, saved.auto_translate), (True, False))
+
     def test_ai_without_daily_limit_shows_count_only(self):
         from ui.views.translation_settings import TranslationSettingsWidget
         self.ai_service.settings.rpd_limit = 0
@@ -514,7 +613,7 @@ class SettingsWidgetTest(TranslationUITestBase):
 class ImmediateSaveTest(TempDirTestCase):
     """自動翻訳のオン/オフは、変えたらすぐ保存し、タブ2のボタンにすぐ反映する（保存し忘れでボタンが押せない問題）。"""
 
-    def test_checking_enable_saves_config_and_enables_tab2_buttons(self):
+    def test_checking_enable_saves_config_and_enables_tab2_and_tab4_buttons(self):
         from ui.main_window import MainWindow
         with mock.patch("core.history_manager.DEFAULT_HISTORY_FILE", self.tmp / "history.json"),                 mock.patch("ui.views.translation_settings.get_google_api_key", return_value=""):
             config = ConfigManager(self.tmp / "config.json")
@@ -525,12 +624,118 @@ class ImmediateSaveTest(TempDirTestCase):
             widget.load(config.config)  # 読み込みでは保存しない
             self.assertNotIn("tag_translation", json.loads((self.tmp / "config.json").read_text(encoding="utf-8")))
             self.assertFalse(window.tag_check_view.btn_auto_translate.isEnabled())
+            self.assertFalse(window.tag_manager_view.editor_view.btn_auto_translate.isEnabled())
             widget.enabled.setChecked(True)  # ［設定を保存］は押さない
         saved = json.loads((self.tmp / "config.json").read_text(encoding="utf-8"))
         self.assertEqual(saved["tag_translation"]["enabled"], True)
         self.assertEqual(saved["tag_translation"]["service"], "ai")
         self.assertTrue(window.tag_check_view.btn_auto_translate.isEnabled())
         self.assertTrue(window.tag_check_view.remove_tab.translate_button.isEnabled())
+        self.assertTrue(window.tag_manager_view.editor_view.btn_auto_translate.isEnabled())     # タブ4（#6）
+
+
+class AutoTranslateWhenTab2OpensTest(TempDirTestCase):
+    """「自動で翻訳する」（#7）: データセットを読み込んだあと、タブ2を最初に開いたときに 1 回だけ訳す。"""
+
+    def setUp(self):
+        super().setUp()
+        from ui.main_window import MainWindow
+        patcher = mock.patch("core.history_manager.DEFAULT_HISTORY_FILE", self.tmp / "history.json")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.data = self.tmp / "data"
+        self.data.mkdir()
+        for name, caption in {"a": "1girl, zxzx, Long_Hair", "b": "1girl, zxzx, hat, long hair"}.items():
+            (self.data / f"{name}.png").write_bytes(DUMMY_IMAGE_BYTES)
+            (self.data / f"{name}.txt").write_text(caption, encoding="utf-8")
+        self.config = ConfigManager(self.tmp / "config.json")
+        self.config.always_delete_tags = []
+        self.config.check_before_delete_tags = []
+        self.window = MainWindow(self.config)
+        self.addCleanup(translation_ui.set_translator, None)
+        self.addCleanup(translation_ui.set_ai_service, None)
+        self.addCleanup(setattr, self, "window", None)
+        self.translate = CallRecorder(return_value=False)
+        patcher = mock.patch("ui.widgets.translation_ui.translate_missing", self.translate)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.changes = CallRecorder()
+        self.window.events.changed.connect(self.changes)
+
+    def turn_on(self, use=True, auto=True):
+        TranslationSettings(enabled=use, auto_translate=auto).to_config(self.config.config)
+
+    def load(self):
+        self.window.dataset.load(str(self.data))
+        self.window._on_folder_loaded(str(self.data))     # 読み込みの終わり: 自動整理 → タブ2へ
+        APP.processEvents()                              # 表示してから動く（イベントループに戻ったあと）
+
+    def go_to(self, widget):
+        self.window.tabs.setCurrentWidget(widget)
+        APP.processEvents()
+
+    def sent_tags(self):
+        return [call[0][1] for call in self.translate.calls]
+
+    def test_translates_the_dataset_tags_once_when_tab2_opens_after_loading(self):
+        self.turn_on()
+        self.assertEqual(self.translate.calls, [])            # 読み込む前は何もしない
+        self.load()
+        self.assertEqual(len(self.translate.calls), 1)
+        self.assertTrue(self.translate.calls[0][1]["automatic"])
+        # データセット全体のタグを、重複なく（表記の違いは別々のまま。訳のないものを選ぶのは翻訳側）
+        self.assertEqual(sorted(self.sent_tags()[0]), sorted({"1girl", "zxzx", "Long_Hair", "hat", "long hair"}))
+        self.assertIs(self.window.tabs.currentWidget(), self.window.tag_check_view)
+
+    def test_opening_tab2_again_does_not_translate_again_but_a_reload_does(self):
+        self.turn_on()
+        self.load()
+        self.go_to(self.window.settings_view)
+        self.go_to(self.window.tag_check_view)
+        self.go_to(self.window.tag_manager_view)
+        self.go_to(self.window.tag_check_view)
+        self.assertEqual(len(self.translate.calls), 1)
+        self.go_to(self.window.dataset_view)
+        self.load()                                           # 読み込み直し
+        self.assertEqual(len(self.translate.calls), 2)
+
+    def test_does_nothing_unless_both_settings_are_on(self):
+        for use, auto in ((False, False), (True, False), (False, True)):
+            self.turn_on(use, auto)
+            self.go_to(self.window.dataset_view)
+            self.load()
+        self.assertEqual(self.translate.calls, [])
+
+    def test_setting_turned_on_after_the_first_opening_waits_for_the_next_load(self):
+        self.turn_on(use=True, auto=False)
+        self.load()
+        self.turn_on()
+        self.go_to(self.window.settings_view)
+        self.go_to(self.window.tag_check_view)
+        self.assertEqual(self.translate.calls, [])            # 1 回の読み込みにつき 1 回（初めて開いたときに済んでいる）
+        self.go_to(self.window.dataset_view)
+        self.load()
+        self.assertEqual(len(self.translate.calls), 1)
+
+    def test_without_auto_clean_it_waits_until_tab2_is_opened(self):
+        self.turn_on()
+        self.config.ui_settings["auto_clean_on_load"] = False
+        self.load()
+        self.assertEqual(self.translate.calls, [])
+        self.assertIsNot(self.window.tabs.currentWidget(), self.window.tag_check_view)
+        self.go_to(self.window.tag_check_view)
+        self.assertEqual(len(self.translate.calls), 1)
+
+    def test_tabs_are_told_when_translations_were_added(self):
+        self.turn_on()
+        self.translate.return_value = True
+        self.load()
+        self.assertTrue(any(call[0][0].has(Change.DICTIONARY) for call in self.changes.calls))
+
+    def test_no_notice_when_nothing_was_translated(self):
+        self.turn_on()
+        self.load()
+        self.assertFalse(any(call[0][0].has(Change.DICTIONARY) for call in self.changes.calls))
 
 
 if __name__ == "__main__":

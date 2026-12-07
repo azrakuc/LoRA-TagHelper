@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QMessageBox, QPushButton, QVBoxLayout,
 )
 
-from ui.style import LABEL_HINT, set_label_role
+from ui.style import LABEL_HINT, mark_tag_list, set_label_role
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from core.i18n import tr
 
@@ -46,6 +46,7 @@ class TagListEditor(QGroupBox):
 
         # タグリスト
         self.list_tags = QListWidget()
+        mark_tag_list(self.list_tags)
         self.list_tags.itemDoubleClicked.connect(self._edit_tag)
         layout.addWidget(self.list_tags)
 

@@ -42,7 +42,7 @@ class TranslationSettingsWidget(QWidget):
             "タブ2の表と辞書編集の「訳」は、次の順に探します。\n"
             "1. JSON辞書（表の「訳」をダブルクリックして直した訳）\n"
             "2. Danbooru タグ CSV（「🔤 オートコンプリート辞書」で設定したもの）\n"
-            "3. 自動翻訳の結果（下で設定した人だけ。ボタンを押したときだけ送ります）"
+            "3. 自動翻訳の結果（下で設定した人だけ。ボタンを押したとき、または「自動で翻訳する」をオンにしたときだけ送ります）"
         ))
         about.setWordWrap(True)
         layout.addWidget(about)
@@ -51,6 +51,12 @@ class TranslationSettingsWidget(QWidget):
         common_form = QFormLayout(common)
         self.enabled = QCheckBox(tr("自動翻訳を使う"))
         common_form.addRow(self.enabled)
+        self.auto_translate = QCheckBox(tr("自動で翻訳する"))
+        self.auto_translate.setToolTip(tr(
+            "データセットを読み込んだあと、タブ2を最初に開いたときに、訳のないタグを自動で訳します（ボタンは押さなくてよくなります）。"
+            "送る前の確認は出しません。ただし、上限を超えそうなときだけ確認します"))
+        self.enabled.toggled.connect(self.auto_translate.setEnabled)   # 「自動翻訳を使う」がオフの間は押せない
+        common_form.addRow(self.auto_translate)
         common_form.addRow(_note(tr("この枠の設定は、変えるとすぐに保存されます（［💾 設定を保存］を押さなくても反映されます）。")))
         self.service = QComboBox()
         self.service.addItem(tr("AI（AIタグ補完の設定と APIキーを使う）"), SERVICE_AI)
@@ -120,8 +126,8 @@ class TranslationSettingsWidget(QWidget):
         self.service.currentIndexChanged.connect(self._on_service_changed)
         self.free_chars.valueChanged.connect(self.update_usage)
         self.alert_percent.valueChanged.connect(self.update_usage)
-        for signal in (self.enabled.toggled, self.service.currentIndexChanged, self.free_chars.valueChanged,
-                       self.alert_percent.valueChanged):
+        for signal in (self.enabled.toggled, self.auto_translate.toggled, self.service.currentIndexChanged,
+                       self.free_chars.valueChanged, self.alert_percent.valueChanged):
             signal.connect(self._emit_changed)
 
     def _emit_changed(self, *_args):
@@ -134,6 +140,8 @@ class TranslationSettingsWidget(QWidget):
         self._loading = True  # 読み込みでは「変えた」として保存しない
         try:
             self.enabled.setChecked(settings.enabled)
+            self.auto_translate.setChecked(settings.auto_translate)
+            self.auto_translate.setEnabled(settings.enabled)
             self.service.setCurrentIndex(max(0, self.service.findData(settings.service)))
             self.free_chars.setValue(settings.free_chars)
             self.alert_percent.setValue(settings.alert_percent)
@@ -144,7 +152,7 @@ class TranslationSettingsWidget(QWidget):
 
     def settings(self) -> TranslationSettings:
         return TranslationSettings(self.enabled.isChecked(), self.service.currentData(), self.free_chars.value(),
-                                   self.alert_percent.value())
+                                   self.alert_percent.value(), auto_translate=self.auto_translate.isChecked())
 
     def apply(self, config: dict) -> str:
         """設定を config に書き、Google翻訳の APIキーを資格情報マネージャーに保存する。失敗したらメッセージを返す。"""

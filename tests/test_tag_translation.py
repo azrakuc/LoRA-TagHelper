@@ -441,6 +441,35 @@ class AITranslationTest(TranslatorTestBase):
         self.assertNotIn("google_translate", legacy)
         self.assertEqual(legacy["tag_translation"]["service"], "google")
 
+    # ---------------------------------------------------------------- 「自動で翻訳する」の設定（#7）
+    def test_auto_translate_is_off_by_default_and_for_old_config_files(self):
+        self.assertFalse(TranslationSettings().auto_translate)
+        self.assertFalse(TranslationSettings.from_config({}).auto_translate)
+        old = {"tag_translation": {"enabled": True, "service": "ai", "free_chars": 1000, "alert_percent": 70}}
+        settings = TranslationSettings.from_config(old)          # 値のない古い設定ファイル
+        self.assertEqual((settings.enabled, settings.auto_translate), (True, False))
+        self.assertFalse(settings.runs_automatically)
+
+    def test_auto_translate_is_saved_and_read_back(self):
+        config = {}
+        TranslationSettings(enabled=True, auto_translate=True).to_config(config)
+        self.assertIs(config["tag_translation"]["auto_translate"], True)
+        read = TranslationSettings.from_config(config)
+        self.assertEqual((read.enabled, read.auto_translate), (True, True))
+        # 既存の項目を、これまでの並びのまま（位置引数で）作っても、新しい項目はオフのまま
+        self.assertFalse(TranslationSettings(True, "ai", 1000, 70).auto_translate)
+
+    def test_auto_translate_works_only_together_with_the_use_setting(self):
+        self.assertTrue(TranslationSettings(enabled=True, auto_translate=True).runs_automatically)
+        self.assertFalse(TranslationSettings(enabled=False, auto_translate=True).runs_automatically)
+        self.assertFalse(TranslationSettings(enabled=True, auto_translate=False).runs_automatically)
+
+    def test_untranslated_keeps_the_first_order_and_drops_duplicates_among_many_tags(self):
+        tags = ["zz", "Long_Hair", "aa", "ZZ", "smile", "new_tag", "new tag", "aa", "blush"]
+        self.assertEqual(self.translator.untranslated(tags), ["zz", "aa", "new tag", "blush"])
+        many = [f"tag_{i % 3000}" for i in range(30000)]         # 同じタグがたくさんあっても、1 回ずつだけ
+        self.assertEqual(self.translator.untranslated(many), [f"tag {i}" for i in range(3000)])
+
 
 if __name__ == "__main__":
     unittest.main()

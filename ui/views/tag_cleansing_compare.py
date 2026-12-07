@@ -76,7 +76,7 @@ class CompareTab(QWidget):
         right = QWidget(); right_layout = QVBoxLayout(right)
         self.compare_hint = QLabel(tr("複数画像を選ぶと、タグの共通・差分を表示します。"))
         self.compare_hint.setWordWrap(True); right_layout.addWidget(self.compare_hint)
-        self.compare_table = make_table([tr("タグ"), tr("比較"), tr("付与画像")])
+        self.compare_table = make_table([tr("タグ"), tr("比較"), tr("付与画像")], rows_by_contents=True)   # 画像名が複数行
         self.compare_table.setWordWrap(True)
         self.compare_table.setColumnWidth(0, 150)
         self.compare_table.setColumnWidth(1, 72)

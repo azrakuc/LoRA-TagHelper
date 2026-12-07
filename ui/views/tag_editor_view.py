@@ -34,7 +34,7 @@ from core.tag_parser import parse_tags
 from core.tag_sorter import TagSorter, sort_options
 from core.undo_stack import UndoStack
 from ui.dataset_events import Change
-from ui.style import LABEL_MUTED, set_label_role
+from ui.style import LABEL_MUTED, mark_tag_list, set_label_role
 from ui.thumbnails import ThumbnailIconCache
 from ui.views.image_preview_window import ImagePreviewWindow
 from ui.views.tag_editor_dialogs import SET_EMPTY_ONLY, ReplaceTagDialog, ask_set_to_all_mode
@@ -43,7 +43,9 @@ from ui.views.tag_editor_models import (
     arrange_entries, is_editable,
 )
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
-from ui.widgets.translation_ui import dictionary_translations, get_translator
+from ui.widgets.translation_ui import (
+    dictionary_translations, get_translator, make_translate_button, translate_missing, update_translate_button,
+)
 
 OTHER_CATEGORY = "other"   # カテゴリの順の最後に置く「その他」
 THUMBNAIL_SIZE = 64   # タグコピペ（タブ4）と同じ。サムネイルのキャッシュを共有する
@@ -200,10 +202,15 @@ class TagEditorView(QWidget):
         self.lbl_category_count = QLabel()
         set_label_role(self.lbl_category_count, LABEL_MUTED)
         category_row.addWidget(self.lbl_category_count)
+        # 中央に出ているタグのうち、訳のないものを訳す（タブ2の「不要タグ削除」と同じ。押せるかは設定に合わせる）
+        self.btn_auto_translate = make_translate_button()
+        self.btn_auto_translate.clicked.connect(self._auto_translate)
+        category_row.addWidget(self.btn_auto_translate)
         layout.addLayout(category_row)
         self._populate_category_filter()
         self.combo_category.currentIndexChanged.connect(self._show_selection_tags)
         self.tree_tags = QTreeView()
+        mark_tag_list(self.tree_tags)
         self.tree_tags.setModel(self.tags_model)
         self.tree_tags.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.tree_tags.setUniformRowHeights(True)
@@ -336,6 +343,7 @@ class TagEditorView(QWidget):
         arrange.addWidget(self.combo_count_order)
         layout.addLayout(arrange)
         self.list_counts = QListView()
+        mark_tag_list(self.list_counts)
         self.list_counts.setModel(self.counts_model)
         self.list_counts.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.list_counts.setUniformItemSizes(True)
@@ -497,6 +505,16 @@ class TagEditorView(QWidget):
         super().showEvent(event)
         # 隠れている間に、タブ2の自動翻訳などで訳が増えていることがある（データセットの変更ではないので届かない）
         self.tags_model.set_translate(_translation_lookup())
+        self.update_translation_controls()
+
+    def update_translation_controls(self) -> None:
+        """自動翻訳の設定が変わった: ボタンの押せる・押せないを合わせる（一覧の作り直しはしない）。"""
+        update_translate_button(self.btn_auto_translate)
+
+    def _auto_translate(self) -> None:
+        """中央の一覧に出ているタグ（選んだ画像のタグを、カテゴリで絞り込んだもの）のうち、訳のないものを訳す。"""
+        if translate_missing(self, [usage.key for usage in self.tags_model.usages()]):
+            self.tags_model.set_translate(_translation_lookup())     # 行の開閉と選択は変えず、訳の列だけ描き直す
 
     def _reload_categories(self) -> None:
         """カテゴリの分け方と名前を、設定の辞書から読み直す（壊れていれば組み込みの分け方）。"""

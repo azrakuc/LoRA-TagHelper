@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.ai_assist import AssistResult, ImageSession, Question
-from ui.style import LABEL_HINT, set_label_role
+from ui.style import LABEL_HINT, mark_tag_list, set_label_role
 from ui.widgets.candidate_panel import CandidatePanel
 from core.i18n import tr
 
@@ -186,6 +186,7 @@ class TagsPanel(QSplitter):
         self.existing_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         set_label_role(self.existing_label, LABEL_HINT)
         self.added_list = QListWidget()
+        mark_tag_list(self.added_list)
         self.added_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.remove_btn = QPushButton(tr("選択したタグを外す (Delete)"))
         self.save_btn = QPushButton(tr("💾 txtに保存（バックアップ後）"))

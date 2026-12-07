@@ -4,11 +4,15 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit, QFileDialog,
     QMessageBox, QGroupBox, QSplitter, QFrame, QTabWidget, QScrollArea, QComboBox, QCheckBox,
+    QSpinBox,
 )
 
-from core.config_manager import ConfigManager
+from core.config_manager import (
+    TAG_LIST_FONT_SIZE_DEFAULT, TAG_LIST_FONT_SIZE_MAX, TAG_LIST_FONT_SIZE_MIN, ConfigManager,
+)
 from core.i18n import AUTO, available_languages, language_name, tr
 from core.tag_dictionary import normalize_tag
+from ui.style import apply_tag_list_font_size, tag_list_font_size
 from ui.views.ai_assist_settings import AIAssistSettingsWidget
 from ui.views.dictionary_settings_view import DictionarySettingsWidget
 from ui.views.sort_settings_view import TagSortSettingsWidget
@@ -169,6 +173,19 @@ class SettingsView(QWidget):
         language_layout.addStretch(1)
         layout.addWidget(language_box)
 
+        # タグの一覧の文字の大きさ（#8）。タグを 1 行に 1 つずつ並べる一覧だけが変わる（ボタンや入力欄は変わらない）
+        font_box = QGroupBox(tr("タグの一覧の文字の大きさ"))
+        font_layout = QHBoxLayout(font_box)
+        self.spin_tag_list_font_size = QSpinBox()
+        self.spin_tag_list_font_size.setRange(TAG_LIST_FONT_SIZE_MIN, TAG_LIST_FONT_SIZE_MAX)
+        self.spin_tag_list_font_size.setSuffix(" px")
+        font_layout.addWidget(self.spin_tag_list_font_size)
+        font_layout.addWidget(QLabel(tr(
+            "タグを 1 行に 1 つずつ並べる一覧の文字の大きさです（標準は {default} px）。［💾 設定を保存］で、すぐ反映されます。",
+            default=TAG_LIST_FONT_SIZE_DEFAULT)))
+        font_layout.addStretch(1)
+        layout.addWidget(font_box)
+
         # アプリの更新（v0.14.5）。確認では GitHub に問い合わせる（送るのはアプリの名前と版だけ）
         update_box = QGroupBox(tr("アプリの更新"))
         update_layout = QHBoxLayout(update_box)
@@ -224,6 +241,7 @@ class SettingsView(QWidget):
         self.external_editor_path_edit.setText(self.config_mgr.external_editor_path)
         index = self.language_combo.findData(self.config_mgr.language)
         self.language_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.spin_tag_list_font_size.setValue(self.config_mgr.tag_list_font_size)
         self.chk_check_updates.setChecked(self.config_mgr.check_updates_on_startup)
         if self.ai_settings_tab:
             self.ai_settings_tab.load(self.ai_service.settings)
@@ -332,6 +350,8 @@ class SettingsView(QWidget):
         self.config_mgr.external_editor_path = self.external_editor_path_edit.text()
         language_changed = self.language_combo.currentData() != self.config_mgr.language
         self.config_mgr.language = self.language_combo.currentData()
+        tag_list_size = self.spin_tag_list_font_size.value()
+        self.config_mgr.tag_list_font_size = tag_list_size
         self.config_mgr.check_updates_on_startup = self.chk_check_updates.isChecked()
         key_error = ""
         if self.ai_settings_tab:
@@ -340,6 +360,8 @@ class SettingsView(QWidget):
         translation_key_error = self.translation_settings_tab.apply(self.config_mgr.config)
         key_error = "\n".join(error for error in (key_error, translation_key_error) if error)
         self.config_mgr.save()
+        if tag_list_size != tag_list_font_size():
+            apply_tag_list_font_size(tag_list_size)      # 起動し直さなくても、すぐ反映する（#8）
         self._check_duplicates()
 
         if key_error:

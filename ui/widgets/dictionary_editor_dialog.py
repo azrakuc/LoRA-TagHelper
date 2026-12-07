@@ -14,6 +14,7 @@ from core.dictionary_io import backup_dictionary_file, save_dictionary_atomic
 from core.tag_dictionary import MANUAL_SUBCATEGORY_ID, build_custom_tag_dict, load_tag_dictionary, normalize_tag
 from core.tag_translation import DictionaryTranslations, add_machine_translations, apply_translations
 from core.i18n import tr
+from ui.style import mark_tag_list
 from ui.widgets.translation_ui import get_translator, make_translate_button, translate_missing, translation_item
 
 
@@ -63,6 +64,7 @@ class DictionaryEditorDialog(QDialog):
         layout.addLayout(filter_row)
 
         self.table = QTableWidget(0, 3)
+        mark_tag_list(self.table)
         self.table.setHorizontalHeaderLabels([tr("タグ"), tr("訳"), tr("分類先")])
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setColumnWidth(0, 240)

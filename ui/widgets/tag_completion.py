@@ -6,9 +6,12 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QCompleter
 
+from ui.style import mark_tag_list
+
+# 文字の大きさは、ここでは決めない（設定の「全般」のタグの一覧の大きさに従う。#8。mark_tag_list）
 COMPLETION_POPUP_STYLE = """
             QListView { background-color: #18181b; border: 1px solid #3f3f46;
-                border-radius: 6px; padding: 4px; color: #f4f4f5; font-size: 12px; outline: none; }
+                border-radius: 6px; padding: 4px; color: #f4f4f5; outline: none; }
             QListView::item { padding: 5px 8px; border-radius: 4px; }
             QListView::item:hover { background-color: #27272a; color: #ffffff; }
             QListView::item:selected { background-color: #2563eb; color: #ffffff; }
@@ -56,6 +59,7 @@ class TagCompletionMixin:
         self._completer.setWidget(self)
         self._completer.activated[str].connect(self._complete_tag)
         self._completer.popup().setStyleSheet(COMPLETION_POPUP_STYLE)
+        mark_tag_list(self._completer.popup())     # 候補の文字の大きさも、設定の「全般」に合わせる（#8）
 
     def set_suggester(self, suggester) -> None:
         self.suggester = suggester

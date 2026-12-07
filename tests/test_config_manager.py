@@ -4,7 +4,9 @@ import json
 import os
 
 from tests.helpers import TempDirTestCase
-from core.config_manager import DEFAULT_CONFIG, ConfigManager
+from core.config_manager import (
+    DEFAULT_CONFIG, TAG_LIST_FONT_SIZE_DEFAULT, TAG_LIST_FONT_SIZE_MAX, TAG_LIST_FONT_SIZE_MIN, ConfigManager,
+)
 from core.default_tag_dict import DEFAULT_GROUP_ORDER
 
 
@@ -78,6 +80,37 @@ class ConfigManagerTest(TempDirTestCase):
         self.assertEqual(ConfigManager(self.config_path()).tag_manager_page, "copy")
         self.write_config({"ui_settings": None})
         self.assertEqual(ConfigManager(self.config_path()).tag_manager_page, "copy")
+
+    def test_tag_list_font_size_defaults_to_13_and_is_remembered(self):
+        # タグを 1 行ずつ並べる一覧の文字の大きさ（px。設定の「全般」で変える。#8）
+        manager = ConfigManager(self.config_path())
+        self.assertEqual((TAG_LIST_FONT_SIZE_MIN, TAG_LIST_FONT_SIZE_DEFAULT, TAG_LIST_FONT_SIZE_MAX), (10, 13, 24))
+        self.assertEqual(manager.tag_list_font_size, 13)
+        self.assertEqual(DEFAULT_CONFIG["ui_settings"]["tag_list_font_size"], 13)
+        manager.tag_list_font_size = 20
+        manager.save()
+        self.assertEqual(self.read_config()["ui_settings"]["tag_list_font_size"], 20)
+        self.assertEqual(ConfigManager(self.config_path()).tag_list_font_size, 20)
+        self.assertEqual(self.read_config()["ui_settings"]["dataset_scan_depth"], 0)    # ほかの値は変えない
+        for edge in (TAG_LIST_FONT_SIZE_MIN, TAG_LIST_FONT_SIZE_MAX):
+            manager.tag_list_font_size = edge
+            self.assertEqual(manager.tag_list_font_size, edge)
+
+    def test_tag_list_font_size_rejects_values_outside_the_range(self):
+        manager = ConfigManager(self.config_path())
+        for bad in (9, 25, 0, -13, "20", 13.5, True, None):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                manager.tag_list_font_size = bad
+        self.assertEqual(manager.tag_list_font_size, 13)
+
+    def test_broken_tag_list_font_size_in_the_file_falls_back_to_13(self):
+        for broken in (5, 99, "big", None, True, 15.5, [18]):
+            self.write_config({"ui_settings": {"tag_list_font_size": broken}})
+            self.assertEqual(ConfigManager(self.config_path()).tag_list_font_size, 13, repr(broken))
+        self.write_config({"ui_settings": {"theme": "dark"}})                      # 以前の config.json（この設定がない）
+        self.assertEqual(ConfigManager(self.config_path()).tag_list_font_size, 13)
+        self.write_config({"ui_settings": None})
+        self.assertEqual(ConfigManager(self.config_path()).tag_list_font_size, 13)
 
     def test_existing_file_is_merged_with_defaults(self):
         self.write_config({"fixed_tag_count": 3, "ui_settings": {"theme": "light"}, "extra": 1})

@@ -25,6 +25,10 @@ DISABLED_TEXT_COLOR = QColor(128, 128, 128)
 # 作業完了の印をつけた画像の行の背景色。選んでいる行は選択の色になるので、文字の「✔」でも分かるようにする
 WORK_DONE_COLOR = QColor("#166534")
 WORK_DONE_MARK = "✔ "
+# 中央の一覧（選んだ画像のタグ）の、画像の行の色。タグの行と見分けられるように、背景を navy にして文字を明るくする。
+# 選んでいる行は、モデルの背景より選択の色が優先される
+IMAGE_ROW_BACKGROUND = QColor("#000080")
+IMAGE_ROW_TEXT = QColor("#e4e4e7")
 
 # 描画で求められたサムネイルを、少し待ってからまとめて 1 回で頼む。0 だと、スクロール 1 回の描き直しが
 # 2 回に分かれ（1 行と残り）、読み込みも 2 回になる。読み込みが終わるたびに GUI スレッドでごみの回収が走る
@@ -257,6 +261,10 @@ class SelectionTagsModel(QAbstractItemModel):
                 return None
             if role == Qt.DisplayRole and index.column() == self.COLUMN_TAG:
                 return item.filename
+            if role == Qt.BackgroundRole:
+                return QBrush(IMAGE_ROW_BACKGROUND)
+            if role == Qt.ForegroundRole:
+                return QBrush(IMAGE_ROW_TEXT)
             if role == ItemRole:
                 return item
             if role == TagKeyRole:
