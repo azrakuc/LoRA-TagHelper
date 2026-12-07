@@ -155,7 +155,8 @@ class MainWindow(QMainWindow):
         self.tag_cleansing_view.save_requested.connect(self._request_save)
         self.tag_cleansing_view.dictionary_saved.connect(self._on_cleansing_dictionary_saved)
 
-        self.settings_view = SettingsView(self.config_mgr, parent=self, ai_service=self.ai_service)
+        self.settings_view = SettingsView(
+            self.config_mgr, parent=self, ai_service=self.ai_service, dataset=self.dataset)
         self.settings_view.set_suggester(self.tag_suggester)
         self.settings_view.settings_saved.connect(self._on_settings_saved)
         self.settings_view.clear_work_record_requested.connect(self._clear_work_record)

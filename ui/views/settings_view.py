@@ -27,9 +27,10 @@ class SettingsView(QWidget):
     clear_work_record_requested = Signal()   # 開いているデータセットの作業記録を消す
     translation_settings_changed = Signal()  # 「🌐 タグの訳」の自動翻訳の設定をすぐ保存した
 
-    def __init__(self, config_mgr: ConfigManager, parent=None, ai_service=None):
+    def __init__(self, config_mgr: ConfigManager, parent=None, ai_service=None, dataset=None):
         super().__init__(parent)
         self.config_mgr = config_mgr
+        self.dataset = dataset
         self.ai_service = ai_service
         self._init_ui()
         self.dictionary_settings_tab.dictionary_updated.connect(self.dictionary_updated.emit)
@@ -104,7 +105,7 @@ class SettingsView(QWidget):
         tabs.addTab(self.sort_settings_scroll, tr("🏷️ タグ自動整列・自動削除設定"))
 
         # ---- タブ3: 辞書設定（オートコンプリート辞書・JSON辞書・厳密モード・カテゴリ順・ユーザーカスタム辞書） ----
-        self.dictionary_settings_tab = DictionarySettingsWidget(self.config_mgr)
+        self.dictionary_settings_tab = DictionarySettingsWidget(self.config_mgr, dataset=self.dataset)
         self.dictionary_settings_scroll = QScrollArea()
         self.dictionary_settings_scroll.setWidgetResizable(True)
         self.dictionary_settings_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)

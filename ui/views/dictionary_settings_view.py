@@ -44,9 +44,10 @@ class DictionarySettingsWidget(QWidget):
     # 選択中の辞書ファイルの中身を書き換えた（マージ）。開いている画面に辞書の読み直しを知らせる
     dictionary_updated = Signal(str)
 
-    def __init__(self, config_mgr: ConfigManager, parent=None):
+    def __init__(self, config_mgr: ConfigManager, parent=None, dataset=None):
         super().__init__(parent)
         self.config_mgr = config_mgr
+        self.dataset = dataset     # 分類の編集で、画像にある未登録のタグを出すために読む
         self.custom_groups_data: Dict[str, List[str]] = {}
         self._init_ui()
 
@@ -114,7 +115,7 @@ class DictionarySettingsWidget(QWidget):
         self.btn_merge_dictionary.clicked.connect(self._merge_dictionary)
         edit_row = QHBoxLayout()
         self.btn_edit_categories = QPushButton(tr("🗂 タグの分類を編集..."))
-        self.btn_edit_categories.setToolTip(tr("選択中のJSON辞書の全タグを一覧にして、分類先のカテゴリを付け替えます。"))
+        self.btn_edit_categories.setToolTip(tr("辞書のタグと未登録のタグを一覧にして、分類先のカテゴリを指定します。"))
         self.btn_edit_categories.clicked.connect(self._edit_categories)
         edit_row.addWidget(self.btn_edit_categories, stretch=1)
         edit_row.addWidget(self.btn_merge_dictionary, stretch=1)
@@ -344,8 +345,9 @@ class DictionarySettingsWidget(QWidget):
             QMessageBox.information(
                 self, tr("JSON辞書が利用できません"), tr("先に現在使用するJSON辞書を選択または作成してください。"))
             return
+        items = self.dataset.items if self.dataset is not None else []
         try:
-            dialog = DictionaryCategoryDialog(path, self)
+            dialog = DictionaryCategoryDialog(path, self, [tag for item in items for tag in item.current_tags])
         except Exception as error:  # noqa: BLE001 - 読めない理由をそのまま表示する
             QMessageBox.critical(self, tr("辞書を読み込めません"), tr("辞書を読み込めません: {error}", error=error))
             return

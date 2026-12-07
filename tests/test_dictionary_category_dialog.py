@@ -51,9 +51,9 @@ class DictionaryCategoryDialogTest(TempDirTestCase):
         self.path = self.tmp / "dict.json"
         self.path.write_text(json.dumps(sample(), ensure_ascii=False), encoding="utf-8")
 
-    def dialog(self):
+    def dialog(self, dataset_tags=()):
         from ui.widgets.dictionary_category_dialog import DictionaryCategoryDialog
-        self.view = DictionaryCategoryDialog(str(self.path))
+        self.view = DictionaryCategoryDialog(str(self.path), dataset_tags=dataset_tags)
         self.addCleanup(setattr, self, "view", None)
         return self.view
 
@@ -109,6 +109,42 @@ class DictionaryCategoryDialogTest(TempDirTestCase):
             dialog.reject()
         self.assertFalse(dialog.isVisible())
         self.assertEqual(self.saved(), sample())
+
+    def test_unregistered_tags_are_listed_and_registered(self):
+        dictionary = sample()
+        dictionary["machine_translations"] = {"torn shoes": "破れた靴"}     # 訳だけがあるタグ
+        self.path.write_text(json.dumps(dictionary, ensure_ascii=False), encoding="utf-8")
+        # 登録済み（表記違いを含む）とエイリアスは、未登録にしない。同じタグの表記違いは 1 行にまとめる
+        dialog = self.dialog(["Long_Hair", "pony tail", "torn_skirt", "torn skirt", ""])
+        dialog.combo_filter.setCurrentIndex(dialog.combo_filter.findData(""))
+        self.assertEqual(self.shown(dialog), ["torn shoes", "torn_skirt"])
+        self.assertEqual(dialog.model.index(0, 2).data(), "未登録")
+        self.assertEqual(dialog.combo_target.findData(""), -1)         # 未登録には移せない
+        self.assertEqual(dialog.model.moves(), [])
+        dialog.table.selectAll()
+        dialog.combo_target.setCurrentIndex(dialog.combo_target.findData("other"))     # 「その他」にも登録できる
+        dialog.btn_move.click()
+        self.assertEqual(dialog.model.index(0, 2).data(), "未登録 → その他")
+        dialog._save()
+        self.assertEqual(self.saved()["categories"]["other"]["tags"], ["torn shoes", "torn_skirt"])
+        self.assertEqual(build_custom_tag_dict(self.saved())["torn skirt"], "other")
+
+    def test_settings_tab_passes_the_tags_of_the_loaded_images(self):
+        from types import SimpleNamespace
+        from core.config_manager import ConfigManager
+        from ui.views import dictionary_settings_view
+        dataset = SimpleNamespace(items=[SimpleNamespace(current_tags=["torn skirt", "skirt"])])
+        tab = dictionary_settings_view.DictionarySettingsWidget(ConfigManager(self.tmp / "config.json"), dataset=dataset)
+        tab.dictionary_path_edit.setText(str(self.path))
+        listed = []
+
+        def fake_exec(dialog):
+            listed.extend(self.shown(dialog))
+            return QDialog.Rejected
+
+        with mock.patch.object(dictionary_settings_view.DictionaryCategoryDialog, "exec", fake_exec):
+            tab._edit_categories()
+        self.assertIn("torn skirt", listed)
 
     def test_settings_tab_button_needs_a_readable_dictionary(self):
         from core.config_manager import ConfigManager

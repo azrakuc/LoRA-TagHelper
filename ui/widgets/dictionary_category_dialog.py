@@ -1,10 +1,11 @@
 """JSON辞書の全タグの分類先（カテゴリ）を付け替える画面（設定の「辞書設定」タブから開く）。
 
 タグは数千〜数万になるので、行ごとの部品は作らず、モデルで表示する。行を選んで、まとめて移す。
+辞書にないタグ（読み込み中の画像のタグと、訳だけがあるタグ）は「未登録」として出し、移すと辞書に登録される。
 """
 
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, Iterable, List
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
 from PySide6.QtGui import QBrush, QColor
@@ -16,12 +17,13 @@ from PySide6.QtWidgets import (
 from core.dictionary_io import backup_dictionary_file, save_dictionary_atomic
 from core.i18n import tr
 from core.tag_dictionary import build_custom_tag_dict, load_tag_dictionary, move_tags_to_categories, normalize_tag
-from core.tag_translation import DictionaryTranslations
+from core.tag_translation import MACHINE_TRANSLATIONS_KEY, TRANSLATIONS_KEY, DictionaryTranslations
 from ui.style import mark_tag_list
 from ui.widgets.translation_ui import get_translator
 
 COLUMN_TAG, COLUMN_TRANSLATION, COLUMN_CATEGORY = range(3)
 CHANGED_ROW_COLOR = "#14532d"
+UNREGISTERED = ""     # 辞書のどのカテゴリにもないタグの分類先（カテゴリIDは空にならない）
 
 
 class DictionaryTagsModel(QAbstractTableModel):
@@ -93,7 +95,7 @@ class DictionaryTagsModel(QAbstractTableModel):
 class DictionaryCategoryDialog(QDialog):
     dictionary_saved = Signal()
 
-    def __init__(self, dictionary_path: str, parent=None):
+    def __init__(self, dictionary_path: str, parent=None, dataset_tags: Iterable[str] = ()):
         super().__init__(parent)
         self.dictionary_path = Path(dictionary_path)
         dictionary = load_tag_dictionary(self.dictionary_path)     # 読めなければ例外（呼び出し側で知らせる）
@@ -109,12 +111,19 @@ class DictionaryCategoryDialog(QDialog):
             for tag in categories[category_id].get("tags", []):
                 if isinstance(tag, str) and normalize_tag(tag):
                     spellings.setdefault(normalize_tag(tag), tag)
+        # 未登録のタグ。画像の表記を先に使う（custom_dict はエイリアスも含むので、エイリアスは出ない）
+        translation_only = [tag for key in (TRANSLATIONS_KEY, MACHINE_TRANSLATIONS_KEY) for tag in dictionary.get(key, {})]
+        for tag in [*dataset_tags, *translation_only]:
+            key = normalize_tag(tag)
+            if key and key not in custom_dict:
+                spellings.setdefault(key, tag)
         tags = sorted(spellings.values(), key=str.casefold)
         translator = get_translator()
         tables = DictionaryTranslations.from_dictionary(dictionary)
         translations = [translator.lookup(tag, tables)[0] if translator else "" for tag in tags]
         self.model = DictionaryTagsModel(
-            tags, {tag: custom_dict[normalize_tag(tag)] for tag in tags}, translations, labels, self)
+            tags, {tag: custom_dict.get(normalize_tag(tag), UNREGISTERED) for tag in tags}, translations,
+            {**labels, UNREGISTERED: tr("未登録")}, self)
         self._init_ui(labels)
 
     def _init_ui(self, labels: Dict[str, str]) -> None:
@@ -122,6 +131,7 @@ class DictionaryCategoryDialog(QDialog):
         self.resize(760, 640)
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(tr("タグを選んで移し先のカテゴリを指定し、［移す］を押してください。保存するまで辞書は変わりません。")))
+        layout.addWidget(QLabel(tr("「未登録」は、読み込み中の画像のタグと訳だけがあるタグです。移すと辞書に登録されます。")))
 
         filter_row = QHBoxLayout()
         self.edit_search = QLineEdit()
@@ -132,6 +142,7 @@ class DictionaryCategoryDialog(QDialog):
         filter_row.addWidget(QLabel(tr("現在の分類で絞り込み:")))
         self.combo_filter = QComboBox()
         self.combo_filter.addItem(tr("すべてのカテゴリ"), None)
+        self.combo_filter.addItem(tr("未登録"), UNREGISTERED)
         for category in self.category_ids:
             self.combo_filter.addItem(labels[category], category)
         self.combo_filter.currentIndexChanged.connect(self._apply_filter)

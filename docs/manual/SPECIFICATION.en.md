@@ -559,6 +559,7 @@ At startup the file is merged over the defaults. `ui_settings` is merged one lev
 
 **Editing tag categories** ("🗂 Edit tag categories..." in settings, `ui/widgets/dictionary_category_dialog.py`):
 - Shows every tag listed in the dictionary's categories (not aliases). Categories are not added, renamed or removed.
+- Tags of the loaded images and of `translations` / `machine_translations` that are not in the dictionary (aliases excluded) are shown as "Unregistered". Moving and saving registers them with the spelling used in the images.
 - On save the dictionary is read again, tags are moved with `core.tag_dictionary.move_tags_to_categories` (the same code as the dictionary editor), a backup is made and the file is replaced.
 
 **Merging** ("Merge updates from another JSON..." in settings):
@@ -799,7 +800,7 @@ python -m unittest discover -s tests -t .
 - UI tests are skipped when PySide6 is not installed.
 - AI tests are skipped when pydantic or rapidfuzz is not installed.
 - To run without a display, set `QT_QPA_PLATFORM=offscreen`.
-- With all dependencies installed, 837 tests run (2 of them are skipped without the developer's local notes).
+- With all dependencies installed, 839 tests run (2 of them are skipped without the developer's local notes).
 - The AI tests use a fake LLM. They never connect to a real API.
 
 ---
