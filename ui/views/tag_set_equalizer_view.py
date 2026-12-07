@@ -20,7 +20,7 @@ from core.default_tag_dict import DEFAULT_TAG_GROUPS
 from core.tag_dictionary import build_category_labels, normalize_tag
 from core.tag_parser import parse_tags
 from core.tag_edit_service import add_tags
-from core.tag_sorter import TagSorter
+from core.tag_sorter import group_classifier
 from ui.thumbnails import ThumbnailIconCache
 from ui.widgets.tag_autocomplete_text_edit import TagAutocompleteTextEdit
 from ui.style import LABEL_MUTED, set_label_role
@@ -398,26 +398,12 @@ class TagSetEqualizerView(QWidget):
 
     def _get_category_definitions(self):
         default_order = [group_id for group_id, _, _ in DEFAULT_TAG_GROUPS]
-        # 辞書JSONが壊れている場合は組み込みグループにフォールバックする（従来どおり）
-        try:
-            labels = self.config_mgr.get_category_labels() if self.config_mgr else build_category_labels()
-        except Exception:
-            labels = build_category_labels()
-        try:
-            order = self.config_mgr.get_tag_dictionary_group_order() if self.config_mgr else default_order
-        except Exception:
-            order = default_order
+        labels = self.config_mgr.get_category_labels() if self.config_mgr else build_category_labels()
+        order = self.config_mgr.get_tag_dictionary_group_order() if self.config_mgr else default_order
         return [(category_id, labels.get(category_id, category_id)) for category_id in order]
 
     def _reload_dictionary_categories(self):
-        try:
-            custom_dict = self.config_mgr.get_tag_dictionary_custom_dict() if self.config_mgr else None
-            legacy_group_map = self.config_mgr.get_tag_dictionary_legacy_group_map() if self.config_mgr else None
-            strict_mode = self.config_mgr.sort_strict_mode if self.config_mgr else False
-        except Exception:
-            custom_dict, legacy_group_map, strict_mode = None, None, False
-        # 辞書の正規化は再読み込み時に一度だけ行い、タグごとの判定は辞書引きにする
-        self._classify_tag = TagSorter.build_group_classifier(custom_dict, legacy_group_map, strict_mode)
+        self._classify_tag = group_classifier(self.config_mgr)
         self._category_definitions = self._get_category_definitions()
 
     def _category_for_tag(self, tag: str) -> str:

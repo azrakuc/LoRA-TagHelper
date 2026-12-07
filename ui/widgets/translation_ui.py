@@ -18,6 +18,7 @@ from core.tag_translation import (
     SERVICE_AI, SOURCE_CSV, SOURCE_DICTIONARY, SOURCE_MACHINE, DictionaryTranslations, TranslationBatch,
     TranslationError, ai_usage_status, get_google_api_key,
 )
+from ui.widgets.dictionary_warning import warn_unreadable_dictionary
 from ui.workers import FunctionWorker, start_worker
 
 logger = logging.getLogger(__name__)
@@ -98,7 +99,7 @@ def dictionary_translations():
 def save_translation(parent, tag: str, text: str) -> bool:
     """手で直した訳を JSON辞書に保存する。保存できたら True。"""
     translator = get_translator()
-    if translator is None:
+    if translator is None or warn_unreadable_dictionary(parent, translator.config_mgr):
         return False
     try:
         translator.set_dictionary_translation(tag, text)
@@ -296,6 +297,9 @@ def translate_automatically(parent, tags) -> bool:
     """
     translator = get_translator()
     if translator is None or not translator.settings.runs_automatically:
+        return False
+    # 辞書が読めないあいだは、辞書にある訳も「訳なし」に見えるので、確認なしでは送らない
+    if translator.config_mgr and translator.config_mgr.tag_dictionary_error():
         return False
     return translate_missing(parent, tags, automatic=True)
 

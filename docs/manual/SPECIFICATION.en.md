@@ -265,7 +265,7 @@ The tab switches between "Tag copy" and "Edit tags" (`ui/views/tag_manager_view.
 **Categories:** the "Compare category" filter in image comparison, the "Category" filter in tab 2's unwanted-tag removal and the "Category" column in statistics & checks use the same rules and labels as tab 3's sorting ("How a tag's category is decided" in [4.3](#43-sort--save-tab-3)).
 - A tag classified into a category that is not in the category order is treated as "other", just as sorting puts it last.
 - Subcategories are not shown.
-- The logic lives in `ConfigManager.get_sort_category_classifier()`.
+- The logic lives in `ConfigManager.get_sort_category_classifier()`, which adds the "other" rule above to the result of `ConfigManager.get_tag_group_classifier()`. Tab 3's highlighting, tab 4 and AI tag completion use `get_tag_group_classifier()`. When the JSON dictionary cannot be read, both fall back to the built-in classification (built-in dictionary, then rules; the user custom dictionary is not used). The application still starts in this state and explains at startup how to fix it. Category names and order, translations and statistics are shown as they are without a dictionary. Sorting, the dictionary editor, saving the category order and saving a translation report an error and change nothing, and nothing is sent for automatic translation without being asked.
 
 **Image comparison:**
 - You can add tags to all selected images.
@@ -795,7 +795,7 @@ python -m unittest discover -s tests -t .
 - UI tests are skipped when PySide6 is not installed.
 - AI tests are skipped when pydantic or rapidfuzz is not installed.
 - To run without a display, set `QT_QPA_PLATFORM=offscreen`.
-- With all dependencies installed, 816 tests run (2 of them are skipped without the developer's local notes).
+- With all dependencies installed, 827 tests run (2 of them are skipped without the developer's local notes).
 - The AI tests use a fake LLM. They never connect to a real API.
 
 ---

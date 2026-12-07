@@ -197,6 +197,18 @@ class CategoryMapTest(TempDirTestCase):
         self.assertEqual(c.display_categories("twintails"), ["髪"])
         self.assertEqual(c.all_categories(), ["hair"])
 
+    def test_from_config_uses_builtin_categories_when_dictionary_is_unreadable(self):
+        dictionary = self.tmp / "dict.json"
+        dictionary.write_text("{ broken", encoding="utf-8")
+        manager = ConfigManager(self.tmp / "config.json")
+        manager.tag_dictionary_path = str(dictionary)
+        manager.custom_tag_groups = {"clothing": ["my original tag"]}
+        with self.assertLogs("core.config_manager", "WARNING"):
+            c = CategoryMap.from_config(manager)
+        self.assertEqual(c.categories("blonde_hair"), ["face_hair"])
+        self.assertEqual(c.categories("my original tag"), [])  # same as the other screens: no user custom dictionary
+        self.assertEqual(c.all_categories(), ["face_hair", "clothing", "pose_action", "expression", "background_scene"])
+
     def test_missing_categories(self):
         c = make_categories()
         self.assertEqual(missing_categories(["classroom", "studying"], c,

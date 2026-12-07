@@ -306,10 +306,10 @@ class TagTranslator:
                 self.csv_translations[key] = text
 
     def dictionary_translations(self) -> "DictionaryTranslations":
-        """設定中の JSON辞書の訳（手で書いた訳と自動翻訳の訳）。辞書がなければ空。"""
+        """設定中の JSON辞書の訳（手で書いた訳と自動翻訳の訳）。辞書がない・読めないときは空。"""
         if not self.config_mgr or not self.config_mgr.tag_dictionary_available:
             return DictionaryTranslations()
-        return DictionaryTranslations.from_dictionary(self.config_mgr.load_tag_dictionary_data())
+        return DictionaryTranslations.from_dictionary(self.config_mgr.tag_dictionary_for_display())
 
     def lookup(self, tag: str, tables: Optional["DictionaryTranslations"] = None) -> Tuple[str, str]:
         """(訳, 出どころ)。見つからなければ ("", "")。多数を引くときは tables を渡すと速い。"""

@@ -220,6 +220,14 @@ def _merge_with_defaults(data: Dict[str, Any]) -> Dict[str, Any]:
     return config
 
 
+def _check_dictionary_shape(dictionary: Any) -> None:
+    """読み込んだ JSON が、JSON辞書として扱える形でなければ ValueError。"""
+    if not (isinstance(dictionary, dict)
+            and isinstance(dictionary.get("categories") or {}, dict)
+            and isinstance(dictionary.get("category_order") or [], list)):
+        raise ValueError(tr("JSON辞書の形が正しくありません"))
+
+
 class ConfigManager:
     def __init__(self, config_path: Path = None):
         self.config_path = Path(config_path) if config_path else DEFAULT_CONFIG_PATH
@@ -227,7 +235,8 @@ class ConfigManager:
         # JSON辞書の読み込み結果と派生データのキャッシュ（ファイルの更新を検知して破棄）
         self._dictionary_cache_signature: Optional[tuple] = None
         self._dictionary_cache: Dict[str, Any] = {}
-        # get_sort_category_classifier の結果（判定に使う設定が同じ間は使い回す）
+        # get_tag_group_classifier / get_sort_category_classifier の結果（判定に使う設定が同じ間は使い回す）
+        self._group_classifier_cache: Optional[tuple] = None
         self._sort_category_cache: Optional[tuple] = None
         self.load()
 
@@ -443,10 +452,7 @@ class ConfigManager:
     @property
     def tag_group_order(self) -> List[str]:
         if self.tag_dictionary_path:
-            try:
-                return self.get_tag_dictionary_group_order()
-            except Exception as error:  # noqa: BLE001 - 辞書が読めなくても組み込みの順で動かす
-                logger.warning("JSON辞書のカテゴリ順を読めないため、組み込みの順を使います: %s", error)
+            return self.get_tag_dictionary_group_order()
         return list(self.config.get("tag_group_order", DEFAULT_GROUP_ORDER))
 
     @tag_group_order.setter
@@ -514,6 +520,7 @@ class ConfigManager:
         読み込み結果はファイルのパス・更新時刻・サイズをキーにキャッシュし、
         ファイルが変わったときだけ読み直す。戻り値は共有オブジェクトなので
         呼び出し側で書き換えないこと（編集する場合は load_tag_dictionary で別途読む）。
+        読めないときは例外を出す。表示や集計には tag_dictionary_for_display を使う。
         """
         path = self.tag_dictionary_path
         if not path or not Path(path).is_file():
@@ -523,12 +530,35 @@ class ConfigManager:
             signature = _file_signature(Path(path))
             if signature != self._dictionary_cache_signature:
                 dictionary = load_tag_dictionary(Path(path))
+                _check_dictionary_shape(dictionary)
                 self._dictionary_cache = {"dictionary": dictionary}
                 self._dictionary_cache_signature = signature
             return self._dictionary_cache["dictionary"]
         except FileNotFoundError:
             # The file may have been removed after the existence check.
             return {}
+
+    def tag_dictionary_for_display(self) -> Dict[str, Any]:
+        """表示や集計に使う JSON辞書。辞書がない・読めないときは空（組み込みの名前と順で表示する）。
+
+        タグや辞書を書き換える処理には使わない（読めないことを、エラーとして知らせる）。
+        """
+        # 一部だけが使えない辞書（aliases の形が違うなど）も、画面ごとに分かれないよう、全体を使わない
+        error = self.tag_dictionary_error()
+        if error:
+            logger.warning("JSON辞書を読めないため、組み込みの内容で表示します: %s", error)
+            return {}
+        return self.load_tag_dictionary_data()
+
+    def tag_dictionary_error(self) -> str:
+        """設定中の JSON辞書が使えない理由。辞書がない・使えるときは空文字。"""
+        try:
+            self.get_tag_dictionary_custom_dict()
+            self.get_tag_dictionary_legacy_group_map()
+            self.get_tag_dictionary_index()
+        except Exception as error:  # noqa: BLE001 - 理由をそのまま画面に出す
+            return str(error) or type(error).__name__
+        return ""
 
     def _cached_dictionary_value(self, name: str, builder, dictionary: Dict[str, Any]):
         """load_tag_dictionary_data 直後に呼び、辞書から作る派生データをキャッシュする。"""
@@ -549,9 +579,7 @@ class ConfigManager:
         return self._cached_dictionary_value("custom_dict", build_custom_tag_dict, dictionary)
 
     def get_tag_dictionary_group_order(self) -> List[str]:
-        if not self.tag_dictionary_available:
-            return list(self.config.get("tag_group_order", DEFAULT_GROUP_ORDER))
-        dictionary = self.load_tag_dictionary_data()
+        dictionary = self.tag_dictionary_for_display()
         if not dictionary:
             return list(self.config.get("tag_group_order", DEFAULT_GROUP_ORDER))
 
@@ -613,37 +641,55 @@ class ConfigManager:
             return None
         return self._cached_dictionary_value("tag_dict_index", build_tag_dict_index, dictionary)
 
+    def get_tag_group_classifier(self) -> Callable[[str], str]:
+        """タグ → カテゴリID を返す判定関数。カテゴリを判定する画面と処理は、これを使う。
+
+        TagSorter と同じ判定（JSON辞書 / カスタム辞書 → 組み込み辞書 → ルール推定、legacy_group_map と
+        厳密モードを反映）。判定に使う設定が同じ間は、同じ関数を返す。JSON辞書が読めないときは、
+        組み込みの分け方（組み込み辞書 → ルール推定）にする。
+        """
+        try:
+            custom_dict = self.get_tag_dictionary_custom_dict()
+            legacy_group_map = self.get_tag_dictionary_legacy_group_map()
+            strict_mode = self.sort_strict_mode
+        except Exception as error:  # noqa: BLE001 - 辞書が読めなくても組み込みの分け方で動かす
+            logger.warning("JSON辞書を読めないため、組み込みの分け方を使います: %s", error)
+            custom_dict, legacy_group_map, strict_mode = None, None, False
+        # JSON辞書の派生データはキャッシュ済みの同一オブジェクトなので同一性で比較できる。
+        # 組み込み分類のカスタム辞書は毎回作られるため、内容で比較する。
+        cache = self._group_classifier_cache
+        if (cache and (cache[0] is custom_dict or cache[0] == custom_dict)
+                and (cache[1] is legacy_group_map or cache[1] == legacy_group_map)
+                and cache[2] == strict_mode):
+            return cache[3]
+
+        classify = TagSorter.build_group_classifier(custom_dict, legacy_group_map, strict_mode)
+        self._group_classifier_cache = (custom_dict, legacy_group_map, strict_mode, classify)
+        return classify
+
     def get_sort_category_classifier(self) -> Callable[[str], str]:
         """タグ → タブ3の整列で入るカテゴリID を返す判定関数。
 
-        TagSorter と同じ判定（JSON辞書 / カスタム辞書 → 組み込み辞書 → ルール推定、
-        legacy_group_map と厳密モードを反映）を使う。カテゴリ順にないカテゴリは、整列でも
-        末尾（other）に並ぶため "other" を返す。
+        get_tag_group_classifier の結果のうち、カテゴリ順にないカテゴリは、整列でも末尾（other）に
+        並ぶため "other" を返す。
         """
-        custom_dict = self.get_tag_dictionary_custom_dict()
-        legacy_group_map = self.get_tag_dictionary_legacy_group_map()
-        strict_mode = self.sort_strict_mode
+        classify_group = self.get_tag_group_classifier()
+        # tag_group_order と違い、JSON辞書を使わないときもカテゴリ順の設定を見る
         order = tuple(self.get_tag_dictionary_group_order())
-        # JSON辞書の派生データはキャッシュ済みの同一オブジェクトなので同一性で比較できる。
-        # 組み込み分類のカスタム辞書は毎回作られるため、内容で比較する。
         cache = self._sort_category_cache
-        if (cache and (cache[0] is custom_dict or cache[0] == custom_dict)
-                and (cache[1] is legacy_group_map or cache[1] == legacy_group_map)
-                and cache[2] == strict_mode and cache[3] == order):
-            return cache[4]
+        if cache and cache[0] is classify_group and cache[1] == order:
+            return cache[2]
 
-        classify_group = TagSorter.build_group_classifier(custom_dict, legacy_group_map, strict_mode)
         known = frozenset(order)
 
         def classify(tag: str) -> str:
             group = classify_group(tag)
             return group if group in known else "other"
 
-        self._sort_category_cache = (custom_dict, legacy_group_map, strict_mode, order, classify)
+        self._sort_category_cache = (classify_group, order, classify)
         return classify
 
     def get_category_labels(self) -> Dict[str, str]:
         """カテゴリID→表示名。JSON辞書のラベルを優先し、なければ組み込みグループ名。"""
-        dictionary = self.load_tag_dictionary_data() if self.tag_dictionary_available else None
-        return build_category_labels(dictionary)
+        return build_category_labels(self.tag_dictionary_for_display())
 

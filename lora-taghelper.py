@@ -23,6 +23,7 @@ from ui.i18n_setup import install_translations
 from ui.main_window import MainWindow
 from ui.style import apply_tag_list_font_size
 from ui.thumbnails import configure_disk_cache
+from ui.widgets.dictionary_warning import warn_unreadable_dictionary
 
 # サムネイルのディスクのキャッシュの置き場所（output は、アプリの更新でも消さないフォルダ）
 THUMBNAIL_CACHE_DIR = ROOT_DIR / "output" / "thumbnail_cache"
@@ -65,6 +66,7 @@ def main():
     window.show()
     # 新しい版があるかを裏で確かめる（設定でオフ・開発版なら何もしない。v0.14.5）
     window.update_controller.check_on_startup()
+    warn_unreadable_dictionary(window, config_mgr)   # 選んでいる JSON辞書が壊れていれば知らせる
     sys.exit(app.exec())
 
 

@@ -31,7 +31,7 @@ from core.tag_index import (
     NEW_TAGS_LAST, SelectionOrder, summarize_selection,
 )
 from core.tag_parser import parse_tags
-from core.tag_sorter import TagSorter, sort_options
+from core.tag_sorter import TagSorter, group_classifier, sort_options
 from core.undo_stack import UndoStack
 from ui.dataset_events import Change
 from ui.style import LABEL_MUTED, mark_tag_list, set_label_role
@@ -518,18 +518,9 @@ class TagEditorView(QWidget):
 
     def _reload_categories(self) -> None:
         """カテゴリの分け方と名前を、設定の辞書から読み直す（壊れていれば組み込みの分け方）。"""
-        try:
-            custom_dict = self.config_mgr.get_tag_dictionary_custom_dict() if self.config_mgr else None
-            legacy_group_map = self.config_mgr.get_tag_dictionary_legacy_group_map() if self.config_mgr else None
-            strict_mode = self.config_mgr.sort_strict_mode if self.config_mgr else False
-        except Exception:
-            custom_dict, legacy_group_map, strict_mode = None, None, False
         # 同じタグのカテゴリは 1 回だけ求める（選び直すたびに数千のタグを分け直さない）
-        self._category_of = _KeyMemo(TagSorter.build_group_classifier(custom_dict, legacy_group_map, strict_mode))
-        try:
-            self._category_labels = self.config_mgr.get_category_labels() if self.config_mgr else build_category_labels()
-        except Exception:
-            self._category_labels = build_category_labels()
+        self._category_of = _KeyMemo(group_classifier(self.config_mgr))
+        self._category_labels = self.config_mgr.get_category_labels() if self.config_mgr else build_category_labels()
         self._shown_arrangement = ()     # カテゴリ順の右の一覧を、新しい分け方で作り直す
 
     # ================================================================ 選択
@@ -663,10 +654,7 @@ class TagEditorView(QWidget):
 
     def _category_order(self) -> tuple:
         """タブ3「タグソート・保存」のカテゴリの順（「その他」は最後）。読めなければ組み込みの順。"""
-        try:
-            order = self.config_mgr.get_tag_dictionary_group_order() if self.config_mgr else None
-        except Exception:
-            order = None
+        order = self.config_mgr.get_tag_dictionary_group_order() if self.config_mgr else None
         return tuple(group for group in (order or DEFAULT_GROUP_ORDER) if group != OTHER_CATEGORY) + (OTHER_CATEGORY,)
 
     def _show_count_entries(self, entries: Sequence[tuple], text: str, order: str, groups: tuple) -> None:

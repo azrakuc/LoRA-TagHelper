@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from typing import Callable, Iterable
 
-from ..tag_sorter import TagSorter
 from .booru_dictionary import normalize_tag as booru_normalize
 from ..i18n import N_, tr
 
@@ -33,19 +32,8 @@ class CategoryMap:
     @classmethod
     def from_config(cls, config_mgr) -> "CategoryMap":
         """設定中の辞書・カテゴリ順・問答無用の削除タグから作る（辞書が壊れていれば組み込み分類）."""
-        try:
-            custom = config_mgr.get_tag_dictionary_custom_dict()
-            legacy = config_mgr.get_tag_dictionary_legacy_group_map()
-            strict = config_mgr.sort_strict_mode
-            order = config_mgr.get_tag_dictionary_group_order()
-            labels = config_mgr.get_category_labels()
-        except Exception:  # noqa: BLE001 - JSON辞書が読めなくても組み込み分類で動かす
-            custom, legacy, strict = config_mgr.get_custom_tag_dict(), None, False
-            from ..default_tag_dict import DEFAULT_GROUP_ORDER, DEFAULT_TAG_GROUPS
-            order = list(DEFAULT_GROUP_ORDER)
-            labels = {gid: tr(label) for gid, label, _ in DEFAULT_TAG_GROUPS}
-        classify = TagSorter.build_group_classifier(custom, legacy, strict)
-        return cls(classify, order, labels, config_mgr.effective_always_delete_tags())
+        return cls(config_mgr.get_tag_group_classifier(), config_mgr.get_tag_dictionary_group_order(),
+                   config_mgr.get_category_labels(), config_mgr.effective_always_delete_tags())
 
     @property
     def is_empty(self) -> bool:

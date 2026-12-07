@@ -174,10 +174,7 @@ class RemoveTagsTab(QWidget):
         # タブ3・4・画像比較と同じ判定と表示名
         self._classify = category_classifier(self.config_mgr)
         self._labels = category_labels(self.config_mgr)
-        try:
-            order = self.config_mgr.get_tag_dictionary_group_order() if self.config_mgr else list(DEFAULT_GROUP_ORDER)
-        except Exception:
-            order = list(DEFAULT_GROUP_ORDER)
+        order = self.config_mgr.get_tag_dictionary_group_order() if self.config_mgr else list(DEFAULT_GROUP_ORDER)
         if DEFAULT_CATEGORY not in order:
             order = list(order) + [DEFAULT_CATEGORY]
         self.category_combo.blockSignals(True)

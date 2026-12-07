@@ -16,7 +16,7 @@ try:
 except ImportError:
     HAS_QT = False
 
-from tests.helpers import TempDirTestCase
+from tests.helpers import CallRecorder, TempDirTestCase
 
 if HAS_QT:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -99,7 +99,7 @@ class SettingsAndTab3ShowTheSameOrderTest(TempDirTestCase):
         self.addCleanup(setattr, self, "settings", None)
         self.addCleanup(setattr, self, "tab3", None)
         for name in ("information", "warning", "critical"):
-            patcher = mock.patch.object(QMessageBox, name)
+            patcher = mock.patch.object(QMessageBox, name, CallRecorder())
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -134,7 +134,7 @@ class SettingsAndTab3ShowTheSameOrderTest(TempDirTestCase):
         other_path.write_text(json.dumps(other, ensure_ascii=False), encoding="utf-8")
         tab = self.settings.dictionary_settings_tab
         with mock.patch("ui.views.dictionary_settings_view.QFileDialog.getOpenFileName",
-                        return_value=(str(other_path), "")):
+                        CallRecorder((str(other_path), ""))):
             tab._browse_dictionary()
         # 保存する前でも、選んだ辞書のカテゴリ名で出す
         self.assertEqual(texts(tab.list_group_order), ["1. Scene", "2. Subject", "3. Other"])

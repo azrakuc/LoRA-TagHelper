@@ -25,6 +25,7 @@ from core.tag_quality_checker import (
 from ui.thumbnails import ThumbnailIconCache, is_grayscale16
 from ui.views.tag_cleansing_common import category_classifier, category_labels, make_table, open_image_detail
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
+from ui.widgets.dictionary_warning import warn_unreadable_dictionary
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from core.i18n import N_, tr
 
@@ -220,7 +221,7 @@ class FindingsTab(QWidget):
     def refresh_findings(self):
         if not hasattr(self, "findings_table"):
             return
-        dictionary = self.config_mgr.load_tag_dictionary_data() if self.config_mgr else {}
+        dictionary = self.config_mgr.tag_dictionary_for_display() if self.config_mgr else {}
         stats = self.checker.get_statistics(self.dataset, parse_dictionary_category_map(dictionary))
         classify_category = category_classifier(self.config_mgr)
         labels = category_labels(self.config_mgr)
@@ -461,6 +462,8 @@ class FindingsTab(QWidget):
     def _edit_finding_dictionary(self):
         entry, _targets = self._finding_targets()
         if not entry or not self.config_mgr.tag_dictionary_available:
+            return
+        if warn_unreadable_dictionary(self, self.config_mgr):
             return
         dialog = DictionaryEditorDialog(self.config_mgr.tag_dictionary_path, [entry["tag"]], self)
         # 表示の更新は、辞書変更の通知（apply_dataset_change）で各タブが行う

@@ -25,6 +25,7 @@ from ui.widgets.translation_ui import (
     translate_missing, translation_item, update_translate_button,
 )
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
+from ui.widgets.dictionary_warning import warn_unreadable_dictionary
 from ui.style import LABEL_SECTION_TITLE, mark_tag_list, set_label_role
 from core.i18n import tr
 
@@ -389,6 +390,8 @@ class TagCheckView(QWidget):
                 self, tr("JSON辞書が利用できません"),
                 tr("設定画面でJSON辞書を作成または選択してから編集してください。"),
             )
+            return
+        if warn_unreadable_dictionary(self, self.config_mgr):
             return
         tags = self.other_category_tags()
         if not tags:

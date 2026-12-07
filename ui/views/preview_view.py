@@ -16,9 +16,10 @@ from ui.dataset_events import Change
 from core.config_manager import ConfigManager
 from core.default_tag_dict import DEFAULT_GROUP_ORDER
 from core.tag_dictionary import build_category_labels, build_group_order, normalize_tag
-from core.tag_sorter import TagSorter, sort_options
+from core.tag_sorter import TagSorter, group_classifier, sort_options
 from ui.widgets.category_order_list import category_order, fill_category_order, move_category
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
+from ui.widgets.dictionary_warning import warn_unreadable_dictionary
 from ui.style import LABEL_HINT, LABEL_SUBTITLE, set_label_role
 from core.i18n import tr
 
@@ -45,7 +46,6 @@ class PreviewView(QWidget):
         self._last_sorted_tags: dict[str, List[str]] = {}
         self._current_diff_item: Optional[ImageItem] = None
         self._visible_paths: List[str] = []
-        self._classifier_cache = None
 
         self._init_ui()
 
@@ -202,7 +202,10 @@ class PreviewView(QWidget):
         self.list_category_order.blockSignals(True)
         self._populate_category_list(order)
         self.list_category_order.blockSignals(False)
-        self.lbl_category_order_status.setText(tr("{order_count}カテゴリ", order_count=len(order)))
+        self.lbl_category_order_status.setText(
+            tr("辞書を読み込めないため、組み込みの順を表示しています")
+            if self.config_mgr and self.config_mgr.tag_dictionary_error()
+            else tr("{order_count}カテゴリ", order_count=len(order)))
 
     def _category_labels(self) -> dict:
         return self.config_mgr.get_category_labels() if self.config_mgr else build_category_labels()
@@ -227,7 +230,8 @@ class PreviewView(QWidget):
         self.lbl_category_order_status.setText(tr("順序を保存しました。『タグを整列』で適用できます"))
 
     def _save_category_order(self):
-        if not self.config_mgr:
+        # 読めない辞書のあいだは組み込みの順を表示しているので、辞書用のカテゴリ順を上書きしない
+        if not self.config_mgr or self.config_mgr.tag_dictionary_error():
             return
         order = self.get_category_order()
         if self.config_mgr.tag_dictionary_available:
@@ -237,6 +241,8 @@ class PreviewView(QWidget):
         self.config_mgr.save()
 
     def _reset_category_order(self):
+        if warn_unreadable_dictionary(self, self.config_mgr):
+            return
         if self.config_mgr and self.config_mgr.tag_dictionary_available:
             dictionary = self.config_mgr.load_tag_dictionary_data()
             self.config_mgr.tag_dictionary_group_order = []
@@ -356,7 +362,7 @@ class PreviewView(QWidget):
 
         selected_category = self._selected_category()
         # オートソートと同じ判定（TagSorter）でハイライト対象カテゴリを決める
-        category_for_tag = self._group_classifier()
+        category_for_tag = group_classifier(self.config_mgr)
 
         tag_groups = {}
         if selected_category:
@@ -429,23 +435,6 @@ class PreviewView(QWidget):
         """
         self.browser_diff.setHtml(html)
 
-    def _group_classifier(self):
-        """現在の辞書設定に対応する TagSorter の判定関数（設定が同じ間は使い回す）。"""
-        if self.config_mgr:
-            custom_dict = self.config_mgr.get_tag_dictionary_custom_dict()
-            legacy_group_map = self.config_mgr.get_tag_dictionary_legacy_group_map()
-            strict_mode = self.config_mgr.sort_strict_mode
-        else:
-            custom_dict, legacy_group_map, strict_mode = None, None, False
-        # JSON辞書の派生データは ConfigManager がキャッシュした同一オブジェクトを返すため、
-        # 同一性で比較すれば辞書が変わったときだけ判定関数を作り直せる。
-        cache = self._classifier_cache
-        if cache and cache[0] is custom_dict and cache[1] is legacy_group_map and cache[2] == strict_mode:
-            return cache[3]
-        classifier = TagSorter.build_group_classifier(custom_dict, legacy_group_map, strict_mode)
-        self._classifier_cache = (custom_dict, legacy_group_map, strict_mode, classifier)
-        return classifier
-
     def _selected_category(self) -> Optional[str]:
         item = self.list_category_order.currentItem()
         return item.data(Qt.UserRole) if item else None
@@ -465,6 +454,8 @@ class PreviewView(QWidget):
             QMessageBox.information(self, tr("画像が未選択です"), tr("一覧から画像を選択してください。"))
             return
 
+        if warn_unreadable_dictionary(self, self.config_mgr):
+            return
         dialog = DictionaryEditorDialog(
             self.config_mgr.tag_dictionary_path,
             self._current_diff_item.current_tags,

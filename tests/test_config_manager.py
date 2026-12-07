@@ -427,6 +427,45 @@ class SortCategoryClassifierTest(TempDirTestCase):
         builtin.custom_tag_groups = {"expression": ["my face"]}
         self.assertEqual(builtin.get_sort_category_classifier()("my face"), "expression")
 
+    def test_group_classifier_is_shared_until_settings_change(self):
+        manager = self.manager(self.DICTIONARY)
+        first = manager.get_tag_group_classifier()
+        self.assertIs(manager.get_tag_group_classifier(), first)
+        self.assertEqual(first("long hair"), "hair")
+        self.assertEqual(first("sitting"), "pose_action")  # unlike the sort classifier, kept outside the order
+
+        manager.config["sort_strict_mode"] = True
+        strict = manager.get_tag_group_classifier()
+        self.assertIsNot(strict, first)
+        self.assertEqual(strict("sitting"), "other")
+
+        builtin = self.manager()
+        classifier = builtin.get_tag_group_classifier()
+        self.assertIs(builtin.get_tag_group_classifier(), classifier)
+        builtin.custom_tag_groups = {"expression": ["my original tag"]}
+        self.assertEqual(builtin.get_tag_group_classifier()("my original tag"), "expression")
+
+    def test_group_classifier_is_rebuilt_when_the_dictionary_file_changes(self):
+        manager = self.manager(self.DICTIONARY)
+        first = manager.get_tag_group_classifier()
+        changed = {"category_order": ["hair", "other"], "categories": {"hair": {"tags": ["long hair", "sitting"]}}}
+        (self.tmp / "dict.json").write_text(json.dumps(changed), encoding="utf-8")
+        self.assertIsNot(manager.get_tag_group_classifier(), first)
+        self.assertEqual(manager.get_tag_group_classifier()("sitting"), "hair")
+
+    def test_unreadable_dictionary_uses_builtin_categories(self):
+        manager = self.manager(self.DICTIONARY, strict=True)
+        manager.custom_tag_groups = {"expression": ["my original tag"]}
+        (self.tmp / "dict.json").write_text("{ broken", encoding="utf-8")
+        with self.assertLogs("core.config_manager", "WARNING"):
+            classify = manager.get_tag_group_classifier()
+        self.assertEqual(classify("long hair"), "face_hair")
+        self.assertEqual(classify("my original tag"), "other")  # the user custom dictionary is not used
+        with self.assertLogs("core.config_manager", "WARNING"):
+            sort_classify = manager.get_sort_category_classifier()
+        self.assertEqual(sort_classify("long hair"), "face_hair")
+        self.assertEqual(sort_classify("sitting"), "pose_action")
+
     def test_matches_tab3_sort_order(self):
         from core.tag_sorter import TagSorter
 

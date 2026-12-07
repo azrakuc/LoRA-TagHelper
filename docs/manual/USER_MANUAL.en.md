@@ -881,6 +881,10 @@ The app automatically resends up to twice, after 2 and 4 seconds. This message a
 **A. Delete the `.venv` folder, then run `setup.bat` again.**
 `setup.bat` removes the Qt files the app does not use (Qt Quick/QML, Designer and so on) to make `.venv` smaller (from v0.14.6). If anything goes wrong, making `.venv` again restores everything. Your settings, dictionaries and history are outside `.venv`, so they are kept.
 
+### Q10. At startup the app says "The JSON dictionary cannot be read".
+
+**A. The selected JSON dictionary file is broken.** Fix the file shown in the message, or choose another dictionary (or clear the selection) in "📚 Dictionaries" of tab 7 and save. If there is a backup made when the dictionary was saved, you can also go back to it. Until then, categories are shown with the built-in classification, and sorting and dictionary editing are not available.
+
 ---
 
 *LoRA-TagHelper User Manual Version 1.4*

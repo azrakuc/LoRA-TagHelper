@@ -15,6 +15,7 @@ from core.tag_edit_service import add_tags, remove_tags, tags_on_every_item, uni
 from core.tag_parser import parse_tags
 from ui.views.tag_cleansing_common import category_classifier, category_labels, make_table, open_image_detail
 from ui.widgets.dictionary_editor_dialog import DictionaryEditorDialog
+from ui.widgets.dictionary_warning import warn_unreadable_dictionary
 from ui.widgets.tag_autocomplete_line_edit import TagAutocompleteLineEdit
 from ui.widgets.thumbnail_grid import ThumbnailGrid
 from core.i18n import tr
@@ -129,10 +130,7 @@ class CompareTab(QWidget):
         self.compare_category.blockSignals(True)
         self.compare_category.clear()
         self.compare_category.addItem(tr("全カテゴリ"), "__all__")
-        try:
-            order = self.config_mgr.get_tag_dictionary_group_order() if self.config_mgr else list(DEFAULT_GROUP_ORDER)
-        except Exception:
-            order = []
+        order = self.config_mgr.get_tag_dictionary_group_order() if self.config_mgr else list(DEFAULT_GROUP_ORDER)
         # Match tab 3: show only its configured top-level ordering, never the
         # dictionary's nested/subcategory entries.
         for category in order:
@@ -282,6 +280,8 @@ class CompareTab(QWidget):
                 self, tr("JSON辞書が利用できません"),
                 tr("タブ3と同様に、設定画面でJSON辞書を作成または選択してから編集してください。"),
             )
+            return
+        if warn_unreadable_dictionary(self, self.config_mgr):
             return
         selected_rows = self.compare_table.selectionModel().selectedRows()
         rows = sorted(index.row() for index in selected_rows)

@@ -358,6 +358,11 @@ class TagSorter:
         return modified_count
 
 
+def group_classifier(config_mgr=None) -> Callable[[str], str]:
+    """タグ → カテゴリID を返す判定関数。config_mgr が None なら、辞書を使わない組み込みの分け方。"""
+    return config_mgr.get_tag_group_classifier() if config_mgr else TagSorter.build_group_classifier()
+
+
 def sort_options(config_mgr=None, fixed_count: Optional[int] = None,
                  group_order: Optional[List[str]] = None) -> Dict[str, object]:
     """``TagSorter.sort_caption_tags`` / ``sort_dataset`` に渡す並べ替えの設定を、設定（ConfigManager）から組み立てる。

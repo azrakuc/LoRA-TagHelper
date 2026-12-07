@@ -151,8 +151,8 @@ def build_category_labels(dictionary: Optional[Dict[str, Any]] = None) -> Dict[s
     カテゴリはそのラベル（label がなければカテゴリID）で上書きする。
     """
     labels = {group_id: tr(label) for group_id, label, _ in DEFAULT_TAG_GROUPS}
-    categories = dictionary.get("categories", {}) if isinstance(dictionary, dict) else {}
-    for category_id, data in categories.items():
+    categories = dictionary.get("categories") if isinstance(dictionary, dict) else None
+    for category_id, data in (categories.items() if isinstance(categories, dict) else ()):
         if isinstance(data, dict):
             labels[category_id] = str(data.get("label", category_id))
     return labels
