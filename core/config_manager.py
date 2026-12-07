@@ -19,12 +19,13 @@ from .tag_dictionary import (
     build_category_labels,
     normalize_tag,
 )
+from core.app_paths import data_dir
 from core.file_safety import backup_corrupt_file
 from core.i18n import tr
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.json"
+DEFAULT_CONFIG_PATH = data_dir() / "config.json"
 # タブ4「タグマネージャー」の画面（最初のものが、初めて開いたときの画面。v0.15）
 TAG_MANAGER_PAGES = ("copy", "edit")
 # タグを 1 行に 1 つずつ並べる一覧の文字の大きさ（px。設定の「全般」で変える。#8）。標準は、これまでの全体の大きさと同じ

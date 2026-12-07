@@ -4,6 +4,7 @@ import csv
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional
 
+from core.app_paths import data_dir
 from core.default_tag_dict import BUILTIN_TAG_DICT
 from core.tag_dictionary import normalize_tag
 
@@ -40,7 +41,7 @@ class TagSuggester:
 
     @staticmethod
     def default_csv_path() -> Path:
-        return Path(__file__).resolve().parent.parent / "output" / "danbooru-machine-jp.csv"
+        return data_dir() / "output" / "danbooru-machine-jp.csv"
 
     def _load_csv(self, path: Path) -> int:
         if not path.is_file():

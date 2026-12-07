@@ -1,12 +1,11 @@
 """「ヘルプ → LoRA-TagHelper について」の画面。バージョン、著作権表示とライセンス、使っているライブラリを表示する。"""
 
-from pathlib import Path
-
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QLabel, QPlainTextEdit, QTabWidget, QVBoxLayout,
 )
 
+from core.app_paths import resource_dir
 from core.i18n import N_, tr
 from core.version import __version__
 from ui.style import LABEL_HINT, LABEL_SECTION_TITLE, set_label_role
@@ -16,7 +15,7 @@ APP_DESCRIPTION = N_("LoRA 学習用画像のキャプション（.txt）のタ�
 COPYRIGHT = "Copyright (c) 2026 azrakuc"
 LICENSE_NAME = "MIT License"
 REPOSITORY_URL = "https://github.com/azrakuc/LoRA-TagHelper"
-LICENSE_PATH = Path(__file__).resolve().parent.parent.parent / "LICENSE"
+LICENSE_PATH = resource_dir() / "LICENSE"
 
 # (名前, ライセンス, 用途)。requirements.txt と合わせる
 THIRD_PARTY = [
@@ -31,7 +30,7 @@ THIRD_PARTY = [
 
 
 def license_text() -> str:
-    """リポジトリ直下の LICENSE の本文。読めなければ、著作権表示とライセンス名だけを返す。"""
+    """同梱の LICENSE の本文。読めなければ、著作権表示とライセンス名だけを返す。"""
     try:
         return LICENSE_PATH.read_text(encoding="utf-8")
     except OSError:

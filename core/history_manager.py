@@ -5,12 +5,13 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import List, Dict, Any, Optional
+from core.app_paths import data_dir
 from core.file_safety import backup_corrupt_file
 from core.i18n import tr
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_HISTORY_FILE = Path(__file__).resolve().parent.parent / "history.json"
+DEFAULT_HISTORY_FILE = data_dir() / "history.json"
 
 
 class HistoryRecord:

@@ -2,15 +2,14 @@
 モダンなダークテーマスタイルシート (QSS)
 """
 
-from pathlib import Path
-
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import QApplication, QTableView
 
+from core.app_paths import resource_dir
 from core.config_manager import TAG_LIST_FONT_SIZE_DEFAULT, TAG_LIST_FONT_SIZE_MAX, TAG_LIST_FONT_SIZE_MIN
 
 # チェック印の画像（QSS の url() は区切りに / を使う）
-_ICON_DIR = (Path(__file__).resolve().parent / "icons").as_posix()
+_ICON_DIR = (resource_dir() / "ui" / "icons").as_posix()
 
 DARK_STYLE = """
 /* 全体基本スタイル */

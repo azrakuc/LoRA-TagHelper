@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QMessageBox, QPushButton, QSplitter, QVBoxLayout, QWidget,
 )
 
+from core.app_paths import data_dir
 from core.config_manager import ConfigManager
 from core.default_tag_dict import DEFAULT_GROUP_ORDER, DEFAULT_TAG_GROUPS
 from core.dictionary_io import (
@@ -293,7 +294,7 @@ class DictionarySettingsWidget(QWidget):
 
     def _create_dictionary_template(self):
         current = self.dictionary_path()
-        default_path = Path(__file__).resolve().parents[2] / "output" / "tag_dictionary.json"
+        default_path = data_dir() / "output" / "tag_dictionary.json"
         if current:
             current_path = Path(current)
             initial_path = str(

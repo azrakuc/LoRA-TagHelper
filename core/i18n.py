@@ -16,9 +16,11 @@ import logging
 from pathlib import Path
 from typing import Dict, List
 
+from core.app_paths import resource_dir
+
 logger = logging.getLogger(__name__)
 
-LOCALES_DIR = Path(__file__).resolve().parent.parent / "locales"
+LOCALES_DIR = resource_dir() / "locales"
 SOURCE_LANGUAGE = "ja"
 AUTO = "auto"
 # OS の言語に対応する翻訳がないときに使う言語

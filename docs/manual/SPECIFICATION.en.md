@@ -473,6 +473,8 @@ Tab 2's tables (check tags and unwanted-tag removal), the middle list of the tag
 
 ### 6.1 Where files are stored
 
+Locations are decided in one place, `core/app_paths.py`. "App folder" in the table is the source folder when run from source, and the folder of the exe in the packaged build (in preparation), so the packaged build must be placed in a writable folder (not `Program Files`). Bundled files (`locales/`, `ui/icons/`, `LICENSE`) are never written; a PyInstaller build reads them from `_internal/`, and missing ones are logged at startup.
+
 | File | Location | Contents | In Git |
 |---|---|---|---|
 | `config.json` | App folder | Settings | No |
@@ -695,6 +697,7 @@ core/                    Logic with no Qt dependency
   dictionary_merger.py   Dictionary merging and conflict detection
   tag_quality_checker.py Statistics and problem detection
   tag_suggester.py       Autocomplete candidates
+  app_paths.py           Folders of user files and bundled files
   config_manager.py      Settings and dictionary cache
   backup_manager.py      Saving, backups, restore
   undo_stack.py          Undo and redo (recording and restoring the state of changed images)
@@ -800,7 +803,7 @@ python -m unittest discover -s tests -t .
 - UI tests are skipped when PySide6 is not installed.
 - AI tests are skipped when pydantic or rapidfuzz is not installed.
 - To run without a display, set `QT_QPA_PLATFORM=offscreen`.
-- With all dependencies installed, 839 tests run (2 of them are skipped without the developer's local notes).
+- With all dependencies installed, 843 tests run (2 of them are skipped without the developer's local notes).
 - The AI tests use a fake LLM. They never connect to a real API.
 
 ---

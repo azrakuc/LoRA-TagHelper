@@ -237,7 +237,7 @@ class ThumbnailCacheSettingsTest(TempDirTestCase):
     def test_only_the_app_entry_point_turns_the_cache_on(self):
         source = (Path(__file__).resolve().parent.parent / "lora-taghelper.py").read_text(encoding="utf-8")
         self.assertIn("configure_disk_cache(THUMBNAIL_CACHE_DIR)", source)
-        self.assertIn('ROOT_DIR / "output" / "thumbnail_cache"', source)
+        self.assertIn('data_dir() / "output" / "thumbnail_cache"', source)
         self.assertIsNone(thumbnails.get_disk_cache())        # テストでは使わない
 
 

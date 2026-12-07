@@ -18,6 +18,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
 from core.ai_assist import prepare_keyring
+from core.app_paths import data_dir, log_missing_resources
 from core.config_manager import ConfigManager
 from ui.i18n_setup import install_translations
 from ui.main_window import MainWindow
@@ -26,7 +27,7 @@ from ui.thumbnails import configure_disk_cache
 from ui.widgets.dictionary_warning import warn_unreadable_dictionary
 
 # サムネイルのディスクのキャッシュの置き場所（output は、アプリの更新でも消さないフォルダ）
-THUMBNAIL_CACHE_DIR = ROOT_DIR / "output" / "thumbnail_cache"
+THUMBNAIL_CACHE_DIR = data_dir() / "output" / "thumbnail_cache"
 
 
 def main():
@@ -35,6 +36,8 @@ def main():
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+
+    log_missing_resources()   # exe にまとめたときの、同梱ファイルの入れ忘れに気づく
 
     # 高DPI対応
     QApplication.setHighDpiScaleFactorRoundingPolicy(
