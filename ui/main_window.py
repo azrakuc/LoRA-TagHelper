@@ -55,7 +55,7 @@ class MainWindow(QMainWindow):
         if IS_DEV_BUILD:
             title += tr(" [開発版 v{version}]", version=__version__)
         self.setWindowTitle(title)
-        self.resize(1200, 850)
+        self.resize(1325, 850)
         self.setMinimumSize(950, 650)
 
         # コアマネージャーの初期化（起動処理は、表示言語を読むために先に作って渡す）
