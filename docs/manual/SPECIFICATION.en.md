@@ -662,7 +662,7 @@ If you use the app from a GitHub release ZIP, you can update it to a new version
 
 - **Which one:** `is_packaged` in `core/app_paths.py` tells whether the app runs from source.
 - **Download:** the release attachment `LoRA-TagHelper-v<version>-windows-x64.zip` is used (`exe_asset_name` in `core/updater.py`). Without it the app says so and stops. The top folder of the ZIP must have `LoRA-TagHelper.exe` and `app_version.txt`, and the version in `app_version.txt` must match the release.
-- **Replace:** the app starts the new version's exe from the extracted folder with `--apply-update` and closes (`ui/update_apply.py`). That exe waits for the old app to exit, does steps 2 and 3 above (back up, overwrite, remove files that left, restore on failure) and starts the replaced exe. It creates no settings or other files.
+- **Replace:** the app starts the new version's exe from the extracted folder with `--apply-update` and closes (`ui/update_apply.py`). That exe waits for the old app to exit, does steps 2 and 3 above (back up, overwrite, remove files that left, restore on failure) and starts the replaced exe. Because a backup is the whole app, only the one of the last update is kept (`EXE_BACKUP_KEEP`). It creates no settings or other files.
 - **Cleanup:** the started exe removes the work folder passed with `--remove-update-dir` (only a folder directly under the temp folder whose name starts with `lora_taghelper_update_`).
 - **Making a release:** attach the ZIP made by `tools/build_exe.py nuitka --zip` without renaming it. It contains the version (`app_version.txt`) and the list of installed files (`.lora_taghelper_files.json`).
 
@@ -814,7 +814,7 @@ python -m unittest discover -s tests -t .
 - UI tests are skipped when PySide6 is not installed.
 - AI tests are skipped when pydantic or rapidfuzz is not installed.
 - To run without a display, set `QT_QPA_PLATFORM=offscreen`.
-- With all dependencies installed, 857 tests run (2 of them are skipped without the developer's local notes).
+- With all dependencies installed, 858 tests run (2 of them are skipped without the developer's local notes).
 - The AI tests use a fake LLM. They never connect to a real API.
 
 ---

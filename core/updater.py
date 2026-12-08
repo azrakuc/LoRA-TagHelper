@@ -59,6 +59,8 @@ FILE_LIST_NAME = ".lora_taghelper_files.json"
 # 上書き・削除の前のバックアップ（アプリのフォルダの下。新しいものから BACKUP_KEEP 個を残す）
 BACKUP_DIR_NAME = "update_backups"
 BACKUP_KEEP = 3
+# exe にまとめた版は、バックアップがアプリ一式（約 170 MB）になるので、直前の 1 回分だけ残す
+EXE_BACKUP_KEEP = 1
 LOG_NAME = "update.log"
 # 更新で、書き換えも削除もしないもの（利用者のファイルと、更新そのもののファイル）
 PROTECTED_PATHS = frozenset({
@@ -314,11 +316,12 @@ class UpdateResult:
 
 
 def apply_update(new_root: Path, app_dir: Path, old_version: str, new_version: str,
-                 log: Callable[[str], None] = lambda message: None) -> UpdateResult:
+                 log: Callable[[str], None] = lambda message: None, keep: int = BACKUP_KEEP) -> UpdateResult:
     """new_root（展開した新しい版）のファイルで、app_dir を入れ替える。アプリを閉じてから呼ぶこと。
 
     上書き・削除の前に、元のファイルを ``update_backups/v<old_version>/`` に写す。途中で失敗したら、
-    それまでに変えたファイルを元に戻してから、UpdateError を出す。
+    それまでに変えたファイルを元に戻してから、UpdateError を出す。成功したら、バックアップは新しいものから
+    keep 個だけ残す。
     """
     new_root, app_dir = Path(new_root), Path(app_dir)
     new_files = [f for f in list_files(new_root) if not is_protected(f)]
@@ -352,7 +355,7 @@ def apply_update(new_root: Path, app_dir: Path, old_version: str, new_version: s
     except OSError as error:
         _roll_back(app_dir, backup_dir, backed_up, created, log)
         raise UpdateError(tr("ファイルを入れ替えられませんでした（元に戻しました）: {error}", error=error)) from None
-    prune_backups(app_dir / BACKUP_DIR_NAME, BACKUP_KEEP)
+    prune_backups(app_dir / BACKUP_DIR_NAME, keep)
     return UpdateResult(written, removed, backup_dir)
 
 
@@ -422,7 +425,7 @@ def prune_backups(backup_root: Path, keep: int = BACKUP_KEEP) -> List[Path]:
 
 
 __all__ = [
-    "APPLY_UPDATE_FLAG", "APP_NAME", "EXE_NAME", "EXE_REQUIRED_FILES", "REMOVE_WORK_DIR_FLAG", "VERSION_FILE",
+    "APPLY_UPDATE_FLAG", "APP_NAME", "EXE_BACKUP_KEEP", "EXE_NAME", "EXE_REQUIRED_FILES", "REMOVE_WORK_DIR_FLAG", "VERSION_FILE",
     "WORK_DIR_PREFIX", "exe_asset_name", "extract_exe_release", "remove_work_dir", "write_file_list",
     "BACKUP_DIR_NAME", "BACKUP_KEEP", "FILE_LIST_NAME", "LATEST_RELEASE_URL", "LOG_NAME", "PROTECTED_PATHS",
     "REPOSITORY", "REQUIRED_FILES", "ReleaseInfo", "UpdateCancelled", "UpdateError", "UpdateResult",

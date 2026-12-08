@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -15,7 +16,7 @@ from unittest import mock
 from core import app_paths, updater
 from core.i18n import current_language, set_language
 from core.updater import (
-    EXE_NAME, FILE_LIST_NAME, LOG_NAME, VERSION_FILE, WORK_DIR_PREFIX, UpdateError, exe_asset_name,
+    BACKUP_DIR_NAME, EXE_NAME, FILE_LIST_NAME, LOG_NAME, VERSION_FILE, WORK_DIR_PREFIX, UpdateError, exe_asset_name,
     extract_exe_release, fetch_latest_release, remove_work_dir,
 )
 from tests.helpers import ROOT_DIR, CallRecorder, TempDirTestCase
@@ -189,6 +190,16 @@ class UpdateApplierTest(TempDirTestCase):
         self.assertEqual((self.app / "qt6core.dll").read_text(encoding="utf-8"), "new dll")
         self.assertEqual(restart.calls[0][0], (self.app.resolve(), str(self.tmp / "work")))
         self.assertIn("0.15.1", (self.app / LOG_NAME).read_text(encoding="utf-8"))
+
+    def test_only_the_backup_of_the_last_update_is_kept(self):
+        """exe 版はバックアップが大きい（アプリ一式）ので、今回の分だけを残す。"""
+        for age, name in enumerate(("v0.14.9", "v0.14.8"), start=1):
+            old = self.app / BACKUP_DIR_NAME / name
+            old.mkdir(parents=True)
+            os.utime(old, (time.time() - age * 60,) * 2)
+        self.run_applier()
+        self.assertEqual([path.name for path in (self.app / BACKUP_DIR_NAME).iterdir()], ["v0.15.0"])
+        self.assertEqual((self.app / BACKUP_DIR_NAME / "v0.15.0" / "qt6core.dll").read_text(encoding="utf-8"), "old dll")
 
     def test_a_failure_restores_the_old_files_and_is_shown(self):
         copy = updater._copy

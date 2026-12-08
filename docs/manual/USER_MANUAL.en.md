@@ -92,7 +92,7 @@ The exe version (started with `LoRA-TagHelper.exe` in its folder) is updated the
 - It downloads `LoRA-TagHelper-v<version>-windows-x64.zip` attached to the release. For a release without it, the app tells you that it cannot update.
 - After the app closes, a small "App updates" window replaces the files, and the app starts again. No libraries are installed.
 - If replacing fails part way, the previous version is restored and the reason is shown. It fails while another copy of the app is open, so close them all first.
-- `update_backups/` keeps the whole set of files from before the update, about 170 MB each (about 500 MB for 3). You may delete them if you do not need them.
+- `update_backups/` keeps the whole set of files from before the last update only (about 170 MB; older ones are removed when an update succeeds). You may delete it if you do not need it.
 - To update by hand, extract the new ZIP and copy the contents of its `LoRA-TagHelper` folder over your current folder.
 
 ### Manual launch
