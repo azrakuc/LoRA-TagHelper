@@ -1,0 +1,7 @@
+# -*- coding: utf-8 -*-
+# exe にまとめるとき（tools/build_exe.py）に使う。アプリを動かすだけなら requirements.txt でよい（Dev #1）
+-r requirements.txt
+# pyside6-deploy（Qt for Python）が指定する版に合わせる
+Nuitka==4.1.1
+# 比較検証に使う
+pyinstaller>=6.22,<7
