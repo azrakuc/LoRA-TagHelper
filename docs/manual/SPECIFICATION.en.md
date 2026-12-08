@@ -658,6 +658,14 @@ If you use the app from a GitHub release ZIP, you can update it to a new version
 - **Development builds** (versions like `0.15.dev0`) do not check at startup and do not update, because that would overwrite the code under development.
 - While the repository is not public, the check cannot succeed ("No release was found").
 
+**Updating the packaged exe** (what differs; the check dialog and not updating development builds are the same)
+
+- **Which one:** `is_packaged` in `core/app_paths.py` tells whether the app runs from source.
+- **Download:** the release attachment `LoRA-TagHelper-v<version>-windows-x64.zip` is used (`exe_asset_name` in `core/updater.py`). Without it the app says so and stops. The top folder of the ZIP must have `LoRA-TagHelper.exe` and `app_version.txt`, and the version in `app_version.txt` must match the release.
+- **Replace:** the app starts the new version's exe from the extracted folder with `--apply-update` and closes (`ui/update_apply.py`). That exe waits for the old app to exit, does steps 2 and 3 above (back up, overwrite, remove files that left, restore on failure) and starts the replaced exe. It creates no settings or other files.
+- **Cleanup:** the started exe removes the work folder passed with `--remove-update-dir` (only a folder directly under the temp folder whose name starts with `lora_taghelper_update_`).
+- **Making a release:** attach the ZIP made by `tools/build_exe.py nuitka --zip` without renaming it. It contains the version (`app_version.txt`) and the list of installed files (`.lora_taghelper_files.json`).
+
 ---
 
 ## 8. Data sent outside the app
@@ -693,6 +701,7 @@ core/                    Logic with no Qt dependency
   tag_dictionary.py      JSON dictionary loading, normalization, sort keys
   version.py             The app version (same number as the Git tag vX.Y)
   updater.py             Updating the app (latest release check, download, ZIP check, replacing files; 7.6)
+  update_process.py      Shared by the replacement step (waiting for exit, the log, the language)
   file_safety.py         Shared helper that moves a corrupt file aside to `.bak` (settings, history, translation cache)
   dictionary_io.py       Dictionary backups (newest 30 kept), saving through a temporary file, settings-tab dictionary operations (check, template, merge)
   dictionary_merger.py   Dictionary merging and conflict detection
@@ -719,6 +728,7 @@ ui/                      PySide6 screens
   save_controller.py     Saving txt files (confirmation, progress, result messages)
   restore_controller.py  Restoring from backups and reloading from disk
   update_controller.py   The screen side of updating (check, notice, download, starting the replacement)
+  update_apply.py        Replacement for the exe version (done by the new version's exe)
   dataset_events.py      Notifies each tab of dataset changes (DatasetEvents)
   gc_tuning.py           After a dataset is loaded, excludes long-lived objects from GC
   views/                 One view per tab
@@ -743,7 +753,7 @@ ui/                      PySide6 screens
   workers.py             Shared background-task helpers (FunctionWorker / start_worker / finished_thread_is_current)
   thumbnails.py          Thumbnail loading (scaled while decoding with QImageReader) and shared caches; the loader that reads the grid's images in parallel on other threads (ThumbnailLoader)
   style.py               Theme, label styles and tag list font size (check box marks are the SVGs in icons/)
-tools/                   Dictionary build scripts (fetching from Danbooru, generating dictionaries), translation file update (update_locales.py), UI timing (bench_ui.py) and more
+tools/                   Dictionary build scripts (fetching from Danbooru, generating dictionaries), translation file update (update_locales.py), UI timing (bench_ui.py) and more, building the exe (build_exe.py, with `requirements-build.txt`)
 tests/                   unittest
 ```
 
@@ -804,7 +814,7 @@ python -m unittest discover -s tests -t .
 - UI tests are skipped when PySide6 is not installed.
 - AI tests are skipped when pydantic or rapidfuzz is not installed.
 - To run without a display, set `QT_QPA_PLATFORM=offscreen`.
-- With all dependencies installed, 846 tests run (2 of them are skipped without the developer's local notes).
+- With all dependencies installed, 857 tests run (2 of them are skipped without the developer's local notes).
 - The AI tests use a fake LLM. They never connect to a real API.
 
 ---

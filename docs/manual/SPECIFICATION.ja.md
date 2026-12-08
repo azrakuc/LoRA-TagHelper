@@ -654,6 +654,14 @@ GitHub のリリースの ZIP を展開して使っている場合に、アプ�
 - **開発版**（`0.15.dev0` のような版）では、起動時の確認をせず、更新もしません（開発中のコードが上書きされるため）。
 - リポジトリが公開されていない間は、確認できません（「リリースが見つかりませんでした」）。
 
+**exe にまとめた版の更新**（上と違うところ。確認の画面と、開発版で更新しないことは同じ）
+
+- **見分け方:** `core/app_paths.py` の `is_packaged` で、ソースから動いているかを見分けます。
+- **ダウンロード:** リリースの添付ファイル `LoRA-TagHelper-v<版>-windows-x64.zip` を使います（`core/updater.py` の `exe_asset_name`）。添付がなければ知らせて止めます。ZIP の中の一番上のフォルダに `LoRA-TagHelper.exe` と `app_version.txt` があり、`app_version.txt` の版がリリースの版と同じことを確かめます。
+- **入れ替え:** 展開した新しい版の exe を `--apply-update` を付けて起動し、アプリを閉じます（`ui/update_apply.py`）。新しい版の exe が、古いアプリの終了を待ち、上の 2・3 と同じ処理（バックアップ、上書き、なくなったファイルの削除、失敗したら元に戻す）をして、入れ替えた exe を起動します。入れ替えでは、設定などのファイルを作りません。
+- **後片付け:** 起動した exe が、`--remove-update-dir` で渡された作業用フォルダを消します（一時フォルダの直下の `lora_taghelper_update_` で始まるフォルダだけ）。
+- **リリースを作るとき:** `tools/build_exe.py nuitka --zip` でできる ZIP を、名前を変えずに添付します。ZIP には版（`app_version.txt`）と、入れたファイルの一覧（`.lora_taghelper_files.json`）が入っています。
+
 ---
 
 ## 8. 外部への送信
@@ -689,6 +697,7 @@ core/                    Qt に依存しない処理
   tag_dictionary.py      JSON 辞書の読み込み、正規化、並び順のキー
   version.py             アプリのバージョン（Git のタグ vX.Y と同じ番号）
   updater.py             アプリの更新（最新のリリースの確認、ダウンロード、ZIP の確認、ファイルの入れ替え。7.6）
+  update_process.py      更新の入れ替えで使うもの（終了待ち、経過のログ、表示言語）
   file_safety.py         壊れたファイルを `.bak` に退避する共通の処理（設定・履歴・自動翻訳のキャッシュ）
   dictionary_io.py       辞書のバックアップ（新しい 30 個を残す）、一時ファイル経由の保存、設定画面の辞書操作（確認・テンプレート作成・マージ）
   dictionary_merger.py   辞書のマージと、食い違いの検出
@@ -716,6 +725,7 @@ ui/                      PySide6 の画面
   save_controller.py     txt の保存（確認・進捗表示・結果の表示）
   restore_controller.py  バックアップからの復元、ディスクからの再読み込み
   update_controller.py   アプリの更新の画面の側（確認・知らせ・ダウンロード・入れ替えの起動）
+  update_apply.py        exe 版の入れ替え（新しい版の exe が行う）
   dataset_events.py      データセットの変更を各タブに知らせる仕組み（DatasetEvents）
   gc_tuning.py           データセットの読み込み後に、長く残るオブジェクトを GC の対象から外す
   i18n_setup.py          起動時の表示言語の決定と、Qt 自体の翻訳（qtbase_*.qm）の読み込み
@@ -741,7 +751,7 @@ ui/                      PySide6 の画面
   workers.py             バックグラウンド処理の共通部品（FunctionWorker / start_worker / finished_thread_is_current）
   thumbnails.py          サムネイルの読み込み（QImageReader で縮小しながら読む）と共有キャッシュ。一覧の画像を別のスレッドで並べて読む窓口（ThumbnailLoader）
   style.py               テーマ・ラベルの見た目・タグの一覧の文字の大きさ（チェックボックスの印は icons/ の SVG）
-tools/                   辞書を作るためのスクリプト（Danbooru からの取得、辞書の生成）、翻訳ファイルの更新（update_locales.py）、画面の操作の時間の測定（bench_ui.py）
+tools/                   辞書を作るためのスクリプト（Danbooru からの取得、辞書の生成）、翻訳ファイルの更新（update_locales.py）、画面の操作の時間の測定（bench_ui.py）、exe を作る（build_exe.py。`requirements-build.txt` を使う）
 locales/                 翻訳ファイル（ja.json＝元の文の一覧、en.json＝英訳）
 tests/                   unittest
 ```
@@ -803,7 +813,7 @@ python -m unittest discover -s tests -t .
 - 画面のテストは、PySide6 がない環境では飛ばします。
 - AI のテストは、pydantic と rapidfuzz がない環境では飛ばします。
 - 画面のない環境で動かすときは、`QT_QPA_PLATFORM=offscreen` を設定します。
-- すべての依存ライブラリがそろった環境では、846件のテスト（うち 2 件は、手元だけの開発メモがないと飛ばす）が実行されます。
+- すべての依存ライブラリがそろった環境では、857件のテスト（うち 2 件は、手元だけの開発メモがないと飛ばす）が実行されます。
 - AI のテストは偽の LLM を使います。実際の API には接続しません。
 
 ---

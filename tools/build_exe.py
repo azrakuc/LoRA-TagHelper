@@ -11,6 +11,8 @@
 
 - 配る方式は ``nuitka``。``pyinstaller`` は、比べるために残してある。
 - 同梱するファイルは ``core/app_paths.py`` の ``BUNDLED_FILES``。
+- ``--zip`` を付けると、リリースに添付する ``LoRA-TagHelper-v<版>-windows-x64.zip`` も作る。アプリ内の更新は、
+  この名前の添付ファイルを使う（``core/updater.py`` の ``exe_asset_name``）。
 - exe は設定・履歴を自分のフォルダに保存する。出力先にそれがあるときは、消さないように中止する。
 """
 
@@ -20,6 +22,7 @@ import argparse
 import shutil
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 from typing import List, Optional
 
@@ -28,8 +31,10 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from core.app_paths import BUNDLED_FILES  # noqa: E402
-
-APP_NAME = "LoRA-TagHelper"
+from core.updater import (  # noqa: E402
+    APP_NAME, EXE_NAME, VERSION_FILE, exe_asset_name, is_protected, list_files, write_file_list,
+)
+from core.version import __version__  # noqa: E402
 ENTRY_SCRIPT = ROOT_DIR / "lora-taghelper.py"
 BUILD_DIR = ROOT_DIR / "build"
 # Nuitka で、C に変換せずにバイトコードのまま入れるもの。AI のライブラリは大きく（変換するファイルの大半）、
@@ -56,7 +61,7 @@ def nuitka_command(entry: Path, work_dir: Path) -> List[str]:
         "--include-distribution-metadata=keyring",
         "--assume-yes-for-downloads",
         f"--output-dir={work_dir}",
-        f"--output-filename={APP_NAME}.exe",
+        f"--output-filename={EXE_NAME}",
         f"--report={work_dir / 'report.xml'}",
     ]
     command += [f"--noinclude-custom-mode={name}:bytecode" for name in BYTECODE_PACKAGES]
@@ -87,6 +92,21 @@ def remove_unused_translations(folder: Path) -> None:
             path.unlink()
 
 
+def add_update_files(folder: Path, version: str = __version__) -> None:
+    """アプリ内の更新が使うファイルを足す: 版（ZIP の確認）と、入れたファイルの一覧（次の更新で、なくなったものを消す）。"""
+    (folder / VERSION_FILE).write_text(version + "\n", encoding="utf-8")
+    write_file_list(folder, [name for name in list_files(folder) if not is_protected(name)], version)
+
+
+def make_release_zip(folder: Path, destination: Path, version: str = __version__) -> Path:
+    """folder を、リリースに添付する ZIP（一番上は APP_NAME のフォルダ）にして destination の下に作る。"""
+    target = destination / exe_asset_name(version)
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        for name in list_files(folder):
+            archive.write(folder / name, f"{APP_NAME}/{name}")
+    return target
+
+
 def build(method: str, entry: Path = ENTRY_SCRIPT, target: Optional[Path] = None) -> Path:
     """``entry`` をまとめて、できたフォルダを返す。"""
     target = target or BUILD_DIR / method / APP_NAME
@@ -105,14 +125,19 @@ def build(method: str, entry: Path = ENTRY_SCRIPT, target: Optional[Path] = None
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(made), str(target))
     remove_unused_translations(target)
+    add_update_files(target)
     return target
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build the folder-style exe of LoRA-TagHelper.")
     parser.add_argument("method", choices=("nuitka", "pyinstaller"))
-    folder = build(parser.parse_args().method)
-    print(f"Built: {folder / (APP_NAME + '.exe')}")
+    parser.add_argument("--zip", action="store_true", help="also make the zip to attach to a release")
+    args = parser.parse_args()
+    folder = build(args.method)
+    print(f"Built: {folder / EXE_NAME}")
+    if args.zip:
+        print(f"Zip: {make_release_zip(folder, folder.parent)}")
 
 
 if __name__ == "__main__":

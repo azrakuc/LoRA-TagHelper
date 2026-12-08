@@ -85,6 +85,16 @@ You can update to a new version from inside the app (from v0.14.5).
 - "Skip this version" stops the startup notice for that version (Check for updates... still shows it).
 - To update by hand, extract the new ZIP over your current folder, then run `setup.bat` again. New features may need new libraries.
 
+#### Updating the exe version (no Python needed)
+
+The exe version (started with `LoRA-TagHelper.exe` in its folder) is updated the same way, with these differences:
+
+- It downloads `LoRA-TagHelper-v<version>-windows-x64.zip` attached to the release. For a release without it, the app tells you that it cannot update.
+- After the app closes, a small "App updates" window replaces the files, and the app starts again. No libraries are installed.
+- If replacing fails part way, the previous version is restored and the reason is shown. It fails while another copy of the app is open, so close them all first.
+- `update_backups/` keeps the whole set of files from before the update, about 170 MB each (about 500 MB for 3). You may delete them if you do not need them.
+- To update by hand, extract the new ZIP and copy the contents of its `LoRA-TagHelper` folder over your current folder.
+
 ### Manual launch
 
 ```bash

@@ -1,8 +1,9 @@
 """アプリからの更新（v0.14.5）の画面の側: 新しい版の確認・知らせ・ダウンロード・入れ替えの起動。
 
 - 確認とダウンロードは別スレッド（``start_worker``）で行い、画面を止めない。
-- 入れ替えは、アプリを閉じたあとに ``tools/apply_update.py`` が行う（動いているアプリは、自分の使って
-  いるライブラリを入れ替えられないため）。ここでは、その処理を別のプロセスで起動して、アプリを閉じる。
+- 入れ替えは、アプリを閉じたあとに別のプロセスが行う（動いているアプリは、自分の使っているライブラリを
+  入れ替えられないため）。ここでは、その処理を起動して、アプリを閉じる。ソースから動かす版は
+  ``tools/apply_update.py``、exe にまとめた版は、展開した新しい版の exe（``ui/update_apply.py``。Dev #4）。
 - 開発版（``0.15.dev0`` など）では、起動時の確認をせず、更新もしない（開発中のコードが上書きされるため）。
 """
 
@@ -18,18 +19,19 @@ from PySide6.QtCore import QObject, QUrl, Qt
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QMessageBox, QProgressDialog
 
+from core.app_paths import data_dir, is_packaged
 from core.config_manager import ConfigManager
 from core.dataset import DatasetModel
 from core.i18n import tr
 from core.updater import (
-    ReleaseInfo, check_for_update, download, extract_release, fetch_latest_release,
-    is_dev_version,
+    APPLY_UPDATE_FLAG, EXE_NAME, WORK_DIR_PREFIX, ReleaseInfo, UpdateError, check_for_update, download, exe_asset_name,
+    extract_exe_release, extract_release, fetch_latest_release, is_dev_version,
 )
 from core.version import __version__
 from ui.dialogs import confirm_with_unsaved_changes
 from ui.workers import FunctionWorker, finished_thread_is_current, start_worker
 
-APP_DIR = Path(__file__).resolve().parent.parent
+APP_DIR = data_dir()
 
 # 知らせるダイアログの選択
 CHOICE_UPDATE, CHOICE_PAGE, CHOICE_LATER, CHOICE_SKIP = "update", "page", "later", "skip"
@@ -49,13 +51,20 @@ def _check(report_progress, current: str, fetch: Callable[[], ReleaseInfo]) -> O
     return check_for_update(current, fetch)
 
 
-def _download_and_extract(report_progress, release: ReleaseInfo, work_dir: str, flag: _CancelFlag) -> str:
+def _download_and_extract(report_progress, release: ReleaseInfo, work_dir: str, flag: _CancelFlag,
+                          packaged: bool) -> str:
     work = Path(work_dir)
-    zip_path = download(release.zip_url, work / "release.zip",
+    url, extract = release.zip_url, extract_release
+    if packaged:
+        if not release.asset_url:
+            raise UpdateError(tr("このリリースには、exe 版の ZIP（{name}）がありません。",
+                                 name=exe_asset_name(release.version)))
+        url, extract = release.asset_url, extract_exe_release
+    zip_path = download(url, work / "release.zip",
                         progress=lambda done, total: report_progress("download", done, total),
                         cancelled=flag.is_set)
     report_progress("extract", 0, 0)
-    root = extract_release(zip_path, work / "extracted", release.version)
+    root = extract(zip_path, work / "extracted", release.version)
     zip_path.unlink(missing_ok=True)
     return str(root)
 
@@ -65,8 +74,9 @@ class UpdateController(QObject):
 
     def __init__(self, window, config_mgr: ConfigManager, dataset: DatasetModel,
                  fetch: Callable[[], ReleaseInfo] = fetch_latest_release, app_dir: Path = APP_DIR,
-                 current_version: str = __version__):
+                 current_version: str = __version__, packaged: Optional[bool] = None):
         super().__init__(window)
+        self.packaged = is_packaged() if packaged is None else packaged
         self.config_mgr = config_mgr
         self.dataset = dataset
         self._fetch = fetch
@@ -175,7 +185,7 @@ class UpdateController(QObject):
                 self.window, tr("アプリの更新"), unsaved, tr("更新するとアプリを閉じるので、未保存の変更は失われます。更新しますか？")):
             return False
         self._release = release
-        self._work_dir = tempfile.mkdtemp(prefix="lora_taghelper_update_")
+        self._work_dir = tempfile.mkdtemp(prefix=WORK_DIR_PREFIX)
         self._flag = _CancelFlag()
         self._progress = QProgressDialog(tr("v{version} をダウンロードしています…", version=release.version),
                                          tr("やめる"), 0, 0, self.window)
@@ -184,7 +194,8 @@ class UpdateController(QObject):
         self._progress.setMinimumDuration(0)
         self._progress.canceled.connect(self._on_progress_canceled)
         self._progress.show()
-        self._download_worker = FunctionWorker(_download_and_extract, release, self._work_dir, self._flag)
+        self._download_worker = FunctionWorker(_download_and_extract, release, self._work_dir, self._flag,
+                                               self.packaged)
         self._download_thread = start_worker(self, self._download_worker, on_finished=self._on_download_finished,
                                              on_progress=self._on_download_progress,
                                              on_thread_finished=self._clear_download_worker)
@@ -234,9 +245,12 @@ class UpdateController(QObject):
         self.window.close()
 
     def helper_command(self, release: ReleaseInfo, new_root: str) -> List[str]:
-        """入れ替えの処理（tools/apply_update.py）を起動するコマンド。"""
-        return [
-            sys.executable, str(self.app_dir / "tools" / "apply_update.py"),
+        """入れ替えの処理を起動するコマンド。"""
+        if self.packaged:
+            program = [str(Path(new_root) / EXE_NAME), APPLY_UPDATE_FLAG]
+        else:
+            program = [sys.executable, str(self.app_dir / "tools" / "apply_update.py")]
+        return program + [
             "--app-dir", str(self.app_dir), "--new-root", str(new_root),
             "--old-version", self.current_version, "--new-version", release.version,
             "--wait-pid", str(os.getpid()), "--work-dir", self._work_dir,

@@ -7,6 +7,7 @@ LoRA-TagHelper - LoRA学習画像タグ整理・削除支援ツール
 import logging
 import sys
 import os
+import threading
 from pathlib import Path
 
 # アプリケーションのルートパスを通す
@@ -20,10 +21,12 @@ from PySide6.QtWidgets import QApplication
 from core.ai_assist import prepare_keyring
 from core.app_paths import data_dir, log_missing_resources
 from core.config_manager import ConfigManager
+from core.updater import APPLY_UPDATE_FLAG, REMOVE_WORK_DIR_FLAG, remove_work_dir
 from ui.i18n_setup import install_translations
 from ui.main_window import MainWindow
 from ui.style import apply_tag_list_font_size
 from ui.thumbnails import configure_disk_cache
+from ui.update_apply import run_apply_update
 from ui.widgets.dictionary_warning import warn_unreadable_dictionary
 
 # サムネイルのディスクのキャッシュの置き場所（output は、アプリの更新でも消さないフォルダ）
@@ -43,6 +46,14 @@ def main():
     QApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
+
+    # exe の版の更新: ダウンロードした新しい版の exe が、入れ替えだけをして終わる（設定などは作らない）
+    if sys.argv[1:2] == [APPLY_UPDATE_FLAG]:
+        sys.exit(run_apply_update(sys.argv[2:]))
+    # 入れ替えのあとの起動: 更新の作業用フォルダを、裏で消す
+    if sys.argv[1:2] == [REMOVE_WORK_DIR_FLAG] and len(sys.argv) > 2:
+        threading.Thread(target=remove_work_dir, args=(sys.argv[2],), daemon=True).start()
+        del sys.argv[1:3]
 
     app = QApplication(sys.argv)
     app.setApplicationName("LoRA-TagHelper")

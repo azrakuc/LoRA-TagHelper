@@ -25,6 +25,11 @@ BUNDLED_FILES = (
 )
 
 
+def is_packaged() -> bool:
+    """exe にまとめた版で動いているか（Nuitka は ``__compiled__``、PyInstaller は ``sys.frozen``）。"""
+    return "__compiled__" in globals() or bool(getattr(sys, "frozen", False))
+
+
 def data_dir() -> Path:
     """利用者のファイル（設定・履歴・``output/`` など）を置くフォルダ。"""
     if getattr(sys, "frozen", False):

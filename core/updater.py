@@ -3,10 +3,14 @@
 流れ（画面の側は ``ui/update_controller.py``、入れ替えは ``tools/apply_update.py``）:
 
 1. ``fetch_latest_release``: GitHub に、正式なリリースの最新を問い合わせる（下書き・プレリリースは対象外）。
-2. ``download``: リリースの ZIP（ソースの ZIP）を作業用フォルダへ取ってくる。
-3. ``extract_release``: ZIP を確かめて展開する（必要なファイル・版・ZIP の外へ出るパス）。
+2. ``download``: リリースの ZIP を作業用フォルダへ取ってくる。ソースから動かす版はソースの ZIP、
+   exe にまとめた版はリリースの添付ファイル（``exe_asset_name``）。
+3. ``extract_release`` / ``extract_exe_release``: ZIP を確かめて展開する（必要なファイル・版・外へ出るパス）。
 4. ``apply_update``: アプリを閉じたあと、上書きされるファイルをバックアップしてから、新しいファイルで
    上書きする。前回の更新で書いたファイルの一覧にあって、新しい版にないファイルは消す。
+
+exe の版の入れ替えは、展開した新しい版の exe が行う（``ui/update_apply.py``）。Python がなくても動き、
+動いているアプリの exe や DLL を、別の場所の exe から上書きできる（Dev #4）。
 
 利用者のファイル（``config.json``・履歴・辞書・``output/``・``.venv/`` など）は、ZIP に入っていない
 （Git で管理していない）ので上書きされない。念のため、``PROTECTED_PATHS`` は書き換えも削除もしない。
@@ -15,9 +19,12 @@ GitHub へ送るのは、アプリの名前と版（User-Agent）だけ。標準
 
 from __future__ import annotations
 
+import filecmp
 import json
 import re
 import shutil
+import tempfile
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -36,6 +43,17 @@ DOWNLOAD_CHUNK_BYTES = 64 * 1024
 
 # 新しい版の ZIP に、必ずあるファイル（なければアプリの ZIP ではないとみなして止める）
 REQUIRED_FILES = ("lora-taghelper.py", "core/version.py", "requirements.txt")
+# exe にまとめた版: 実行ファイルの名前、ZIP の中の一番上のフォルダ、版を書いたファイル（tools/build_exe.py が作る）
+APP_NAME = "LoRA-TagHelper"
+EXE_NAME = f"{APP_NAME}.exe"
+VERSION_FILE = "app_version.txt"
+EXE_REQUIRED_FILES = (EXE_NAME, VERSION_FILE)
+# 更新の作業用フォルダ（一時フォルダの下）の名前の始まり
+WORK_DIR_PREFIX = "lora_taghelper_update_"
+# exe の引数: 入れ替えをする／入れ替えのあとに、作業用フォルダを消す
+APPLY_UPDATE_FLAG = "--apply-update"
+REMOVE_WORK_DIR_FLAG = "--remove-update-dir"
+REMOVE_ATTEMPTS = 30          # 入れ替えをした exe が終わるまでは消せないので、1 秒おきにやり直す
 # 前回の更新で入れたファイルの一覧（アプリのフォルダに置く。次の更新で、削除されたファイルを見分ける）
 FILE_LIST_NAME = ".lora_taghelper_files.json"
 # 上書き・削除の前のバックアップ（アプリのフォルダの下。新しいものから BACKUP_KEEP 個を残す）
@@ -90,6 +108,12 @@ class ReleaseInfo:
     notes: str          # リリースの説明文
     page_url: str       # リリースのページ
     zip_url: str        # ソースの ZIP
+    asset_url: str = ""  # exe にまとめた版の ZIP（添付ファイル。なければ空）
+
+
+def exe_asset_name(version: str) -> str:
+    """リリースに添付する、exe にまとめた版の ZIP の名前。"""
+    return f"{APP_NAME}-v{version}-windows-x64.zip"
 
 
 Opener = Callable[..., object]
@@ -135,10 +159,20 @@ def _release_from(data: object) -> ReleaseInfo:
         raise UpdateError(tr("最新のリリースの版を読めませんでした: {tag}", tag=tag))
     notes = data.get("body")
     name = data.get("name")
+    version = tag.strip().lstrip("v")
     return ReleaseInfo(
-        version=tag.strip().lstrip("v"), tag=tag, name=name if isinstance(name, str) and name else tag,
+        version=version, tag=tag, name=name if isinstance(name, str) and name else tag,
         notes=notes if isinstance(notes, str) else "", page_url=page_url, zip_url=zip_url,
+        asset_url=_asset_url(data.get("assets"), exe_asset_name(version)),
     )
+
+
+def _asset_url(assets: object, name: str) -> str:
+    for asset in assets if isinstance(assets, list) else []:
+        if isinstance(asset, dict) and asset.get("name") == name:
+            url = asset.get("browser_download_url")
+            return url if isinstance(url, str) else ""
+    return ""
 
 
 def check_for_update(current: str = __version__,
@@ -191,15 +225,25 @@ def extract_release(zip_path: Path, destination: Path, expected_version: str) ->
     止める（UpdateError）のは: ZIP として読めない、ZIP の外へ出るパスがある、一番上のフォルダが 1 つでない、
     必要なファイル（REQUIRED_FILES）がない、``core/version.py`` の版が expected_version と違う。
     """
+    return _extract(zip_path, destination, expected_version, REQUIRED_FILES, "core/version.py",
+                    read_version_from_source)
+
+
+def extract_exe_release(zip_path: Path, destination: Path, expected_version: str) -> Path:
+    """exe にまとめた版の ZIP を確かめて展開する（``extract_release`` と同じ。版は VERSION_FILE で確かめる）。"""
+    return _extract(zip_path, destination, expected_version, EXE_REQUIRED_FILES, VERSION_FILE, str.strip)
+
+
+def _extract(zip_path: Path, destination: Path, expected_version: str, required_files: Sequence[str],
+             version_file: str, read_version: Callable[[str], Optional[str]]) -> Path:
     try:
         with zipfile.ZipFile(zip_path) as archive:
             names = archive.namelist()
             top = _single_top_folder(names)
-            for required in REQUIRED_FILES:
+            for required in required_files:
                 if f"{top}/{required}" not in names:
                     raise UpdateError(tr("ダウンロードした ZIP に {name} がありません。", name=required))
-            source = archive.read(f"{top}/core/version.py").decode("utf-8", errors="replace")
-            version = read_version_from_source(source)
+            version = read_version(archive.read(f"{top}/{version_file}").decode("utf-8-sig", errors="replace"))
             if version != expected_version:
                 raise UpdateError(tr("ダウンロードした ZIP の版（{found}）が、リリースの版（{expected}）と違います。",
                                      found=version or "?", expected=expected_version))
@@ -254,7 +298,7 @@ def _is_inside(relative: str) -> bool:
     return bool(path.parts) and not path.is_absolute() and ".." not in path.parts and ":" not in path.parts[0]
 
 
-def _write_file_list(app_dir: Path, files: Iterable[str], version: str) -> None:
+def write_file_list(app_dir: Path, files: Iterable[str], version: str) -> None:
     target = Path(app_dir) / FILE_LIST_NAME
     temporary = target.with_suffix(".tmp")
     temporary.write_text(json.dumps({"version": version, "files": sorted(files)}, ensure_ascii=False, indent=1),
@@ -304,7 +348,7 @@ def apply_update(new_root: Path, app_dir: Path, old_version: str, new_version: s
             target.unlink()
             removed.append(relative)
             log(tr("削除: {path}", path=relative))
-        _write_file_list(app_dir, new_files, new_version)
+        write_file_list(app_dir, new_files, new_version)
     except OSError as error:
         _roll_back(app_dir, backup_dir, backed_up, created, log)
         raise UpdateError(tr("ファイルを入れ替えられませんでした（元に戻しました）: {error}", error=error)) from None
@@ -321,6 +365,8 @@ def _roll_back(app_dir: Path, backup_dir: Path, backed_up: List[str], created: L
                log: Callable[[str], None]) -> None:
     for relative in backed_up:
         try:
+            if _same_content(backup_dir / relative, app_dir / relative):
+                continue    # 書き換える前に失敗した（別に開いているアプリが使用中のファイルなど）
             _copy(backup_dir / relative, app_dir / relative)
         except OSError as error:
             log(tr("元に戻せませんでした: {path}（{error}）", path=relative, error=error))
@@ -331,6 +377,10 @@ def _roll_back(app_dir: Path, backup_dir: Path, backed_up: List[str], created: L
             log(tr("元に戻せませんでした: {path}（{error}）", path=relative, error=error))
 
 
+def _same_content(first: Path, second: Path) -> bool:
+    return second.is_file() and filecmp.cmp(first, second, shallow=False)
+
+
 def _new_backup_dir(backup_root: Path, old_version: str) -> Path:
     """``v<版>``。同じ名前があれば ``v<版>-2`` などにする（前のバックアップを上書きしない）。"""
     candidate = backup_root / f"v{old_version}"
@@ -339,6 +389,23 @@ def _new_backup_dir(backup_root: Path, old_version: str) -> Path:
         candidate = backup_root / f"v{old_version}-{number}"
         number += 1
     return candidate
+
+
+def remove_work_dir(path: str, attempts: int = REMOVE_ATTEMPTS, delay: float = 1.0) -> bool:
+    """更新の作業用フォルダを消す。消せたら True。
+
+    一時フォルダの直下の、WORK_DIR_PREFIX で始まるフォルダだけを消す（引数で別の場所を渡されても消さない）。
+    """
+    target = Path(path)
+    if not target.name.startswith(WORK_DIR_PREFIX) or target.resolve().parent != Path(tempfile.gettempdir()).resolve():
+        return False
+    for attempt in range(attempts):
+        if attempt:
+            time.sleep(delay)
+        shutil.rmtree(target, ignore_errors=True)
+        if not target.exists():
+            return True
+    return False
 
 
 def prune_backups(backup_root: Path, keep: int = BACKUP_KEEP) -> List[Path]:
@@ -355,6 +422,8 @@ def prune_backups(backup_root: Path, keep: int = BACKUP_KEEP) -> List[Path]:
 
 
 __all__ = [
+    "APPLY_UPDATE_FLAG", "APP_NAME", "EXE_NAME", "EXE_REQUIRED_FILES", "REMOVE_WORK_DIR_FLAG", "VERSION_FILE",
+    "WORK_DIR_PREFIX", "exe_asset_name", "extract_exe_release", "remove_work_dir", "write_file_list",
     "BACKUP_DIR_NAME", "BACKUP_KEEP", "FILE_LIST_NAME", "LATEST_RELEASE_URL", "LOG_NAME", "PROTECTED_PATHS",
     "REPOSITORY", "REQUIRED_FILES", "ReleaseInfo", "UpdateCancelled", "UpdateError", "UpdateResult",
     "apply_update", "check_for_update", "download", "extract_release", "fetch_latest_release", "is_dev_version",
