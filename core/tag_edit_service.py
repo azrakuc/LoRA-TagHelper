@@ -262,6 +262,16 @@ def tags_on_every_item(items: Sequence[ImageItem], tags: Iterable[str],
     return keys
 
 
+def added_since_saved(item: ImageItem, cache: "TagKeyCache") -> frozenset:
+    """item の今のタグのうち、保存されている txt（original_tags）にないもののキー（Dev #12）。
+
+    タグの比べ方は cache のとおり（大文字・小文字、``_`` と空白の違いは同じタグ）。並べ替えただけなら空。
+    """
+    if item.current_tags == item.original_tags:     # ほとんどの画像は、変わっていない
+        return frozenset()
+    return cache.keys(item.current_tags).keys - cache.keys(item.original_tags).keys
+
+
 @dataclass
 class TagUsage:
     """データセット内の1つのタグ（match で同じとみなす表記をまとめたもの）の使われ方。"""
@@ -353,6 +363,7 @@ __all__ = [
     "POSITION_START",
     "add_tags",
     "add_tags_at",
+    "added_since_saved",
     "move_tag",
     "plan_additions",
     "remove_tag_from_item",

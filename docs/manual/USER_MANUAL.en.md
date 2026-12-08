@@ -389,6 +389,8 @@ The "Translation" column next to each tag shows the translation found in the sam
 
 Under each tag row are the images that have the tag. They are open from the start; "Expand all" and "Collapse all" switch them all at once. With several images selected, the "Count" column shows values such as `2/3` (two of the three images).
 
+Tags you added, pasted or rewrote but have not saved yet are shown in bright lime text. A tag row turns lime if at least one selected image added the tag; an image row turns lime only for the images that added it. Saving or undoing brings back the normal color. Differences only in letter case or in `_` versus space, and reordering, do not count. Selected rows use the selection colors (white text on blue).
+
 **Column widths:** drag the header borders to resize any column freely (double-click a border to fit the contents). When the columns are wider than the table, it scrolls sideways. Widths are kept until you quit the app.
 
 **Row order:** with one image selected, rows follow the caption. With several, they start in the order the tags first appear across the images, and after that **adding or renaming tags does not move the rows**. The row of a new tag goes to the add position (start, end or a given position). Rows are reordered when you press "⇅ Sort", select images again, or tags change in another tab (undo and redo bring back the order of that moment). Closed rows and the visible position are also kept while the same images are selected.

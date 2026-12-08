@@ -764,6 +764,7 @@
     "{name}\ntxt がないので、編集の対象にしません\nダブルクリックで大きく表示": "{name}\nNo txt, so it is not edited\nDouble-click to view it large",
     "{name}\nタグ {count} 個\nダブルクリックで大きく表示": "{name}\n{count} tags\nDouble-click to view it large",
     "件数": "Count",
+    "保存前に追加したタグ": "Added since the last save",
     "{count} / {total} 枚にあるタグ": "On {count} of {total} images",
     "{tag}（{count}）": "{tag} ({count})",
     "↩️ 元に戻す (Undo)": "↩️ Undo",

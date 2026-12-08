@@ -223,6 +223,7 @@ The tab switches between "Tag copy" and "Edit tags" (`ui/views/tag_manager_view.
 - **Column widths:** the user can resize every column (no column stretches automatically). If the columns are wider than the table it scrolls sideways; widths and the sideways position survive rebuilding. Widths are not saved.
 - **Translation column:** tag rows show the translation found in the order of [4.10](#410-tag-translations) (view only; not on image rows). Only the visible rows are looked up. It is read again when the selection changes, the dictionary changes or the screen is shown.
 - **Image row colors:** image rows use background `#000080` (navy) and text `#e4e4e7` (`IMAGE_ROW_BACKGROUND` and `IMAGE_ROW_TEXT` in `ui/views/tag_editor_models.py`, via the model's BackgroundRole / ForegroundRole). Tag rows are unchanged. Selected rows keep the selection color.
+- **Unsaved tag color:** in the middle list, the text of a tag that is in the current tags but not in the saved txt (`original_tags`) is `#a3e635` (lime) (`UNSAVED_TAG_TEXT` in `ui/views/tag_editor_models.py`; decided by `added_since_saved` in `core/tag_edit_service.py`). Tags are compared by the same keys as the tag lists. On a tag row only the tag column is colored, if at least one selected image added the tag; an image row is colored only if that image added it. The tooltip says "Added since the last save". No extra record is kept, so saving, undo and reloading restore the color, and it stays on images that could not be saved. Selected rows use the selection colors.
 - **"🌐 Translate missing":** translates only the untranslated tags currently shown in the middle list, then rebuilds the translation column. Whether it can be pressed follows "Use AI / machine translation" in the settings (also right after saving them). The confirmations before sending are the same as for tab 2's button ([4.10](#410-tag-translations)).
 - **Tags of the selected images:** when images are selected, tags are listed in the order they first appear across them; several spellings are joined with ` / `. Child rows are open (there is no limit on the number of images).
 - **Keeping the row order** (`core/tag_index.SelectionOrder`): while two or more images are selected, editing on this screen does not move rows. The row of a new tag goes to the add position (the end for other edits), and the new tag of a rename or replace appears where the old one was. Rows are reordered on a new selection, on "⇅ Sort" and when a change from another screen is applied. Returning to a tag state shown before (undo, redo) restores the order of that state (up to 32 are remembered). With one image, rows follow the caption. Closed rows and the top visible row are also kept while the same images are selected.
@@ -803,7 +804,7 @@ python -m unittest discover -s tests -t .
 - UI tests are skipped when PySide6 is not installed.
 - AI tests are skipped when pydantic or rapidfuzz is not installed.
 - To run without a display, set `QT_QPA_PLATFORM=offscreen`.
-- With all dependencies installed, 843 tests run (2 of them are skipped without the developer's local notes).
+- With all dependencies installed, 846 tests run (2 of them are skipped without the developer's local notes).
 - The AI tests use a fake LLM. They never connect to a real API.
 
 ---

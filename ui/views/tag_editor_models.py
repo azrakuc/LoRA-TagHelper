@@ -8,7 +8,7 @@
 - ``TagCountsModel``: 全タグ／共通タグの一覧（件数つき）。
 """
 
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from typing import AbstractSet, Callable, Dict, List, Optional, Sequence, Tuple
 
 from PySide6.QtCore import QAbstractItemModel, QAbstractListModel, QModelIndex, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QFont, QIcon, QImage, QPixmap
@@ -29,6 +29,8 @@ WORK_DONE_MARK = "✔ "
 # 選んでいる行は、モデルの背景より選択の色が優先される
 IMAGE_ROW_BACKGROUND = QColor("#000080")
 IMAGE_ROW_TEXT = QColor("#e4e4e7")
+# 足して、まだ txt に保存していないタグの文字の色（ライム。緑の背景や琥珀色の訳と見分けられる色相。Dev #12）
+UNSAVED_TAG_TEXT = QColor("#a3e635")
 
 # 描画で求められたサムネイルを、少し待ってからまとめて 1 回で頼む。0 だと、スクロール 1 回の描き直しが
 # 2 回に分かれ（1 行と残り）、読み込みも 2 回になる。読み込みが終わるたびに GUI スレッドでごみの回収が走る
@@ -179,12 +181,18 @@ class SelectionTagsModel(QAbstractItemModel):
         self._usages: List[SelectionTag] = []
         self._selected_count = 0
         self._category_label: Callable[[str], str] = str
+        self._added_keys: AbstractSet[str] = frozenset()    # どれかの画像で足して、保存していないタグのキー
+        self._added_of: Optional[Callable[[ImageItem], AbstractSet[str]]] = None   # 画像 → その画像の分
         self._translate: Optional[Callable[[str], Tuple[str, str]]] = None   # タグのキー → (訳, 出どころ)
 
     def set_summary(self, usages: Sequence[SelectionTag], selected_count: int,
                     category_label: Optional[Callable[[str], str]] = None,
-                    translate: Optional[Callable[[str], Tuple[str, str]]] = None) -> None:
+                    translate: Optional[Callable[[str], Tuple[str, str]]] = None,
+                    added_keys: AbstractSet[str] = frozenset(),
+                    added_of: Optional[Callable[[ImageItem], AbstractSet[str]]] = None) -> None:
         self.beginResetModel()
+        self._added_keys = added_keys
+        self._added_of = added_of
         self._translate = translate         # 訳は、表示する行の分だけ引く
         self._usages = list(usages)
         self._selected_count = selected_count
@@ -263,8 +271,12 @@ class SelectionTagsModel(QAbstractItemModel):
                 return item.filename
             if role == Qt.BackgroundRole:
                 return QBrush(IMAGE_ROW_BACKGROUND)
+            added = (role in (Qt.ForegroundRole, Qt.ToolTipRole) and self._added_of is not None
+                     and usage.key in self._added_of(item))
             if role == Qt.ForegroundRole:
-                return QBrush(IMAGE_ROW_TEXT)
+                return QBrush(UNSAVED_TAG_TEXT if added else IMAGE_ROW_TEXT)
+            if role == Qt.ToolTipRole and added:
+                return tr("保存前に追加したタグ")
             if role == ItemRole:
                 return item
             if role == TagKeyRole:
@@ -280,7 +292,10 @@ class SelectionTagsModel(QAbstractItemModel):
             if index.column() == self.COLUMN_CATEGORY:
                 return self._category_label(usage.category) if usage.category else ""
         if role == Qt.ToolTipRole and index.column() == self.COLUMN_TAG:
-            return tr("{count} / {total} 枚にあるタグ", count=usage.count, total=self._selected_count)
+            text = tr("{count} / {total} 枚にあるタグ", count=usage.count, total=self._selected_count)
+            return text + "\n" + tr("保存前に追加したタグ") if usage.key in self._added_keys else text
+        if role == Qt.ForegroundRole and index.column() == self.COLUMN_TAG and usage.key in self._added_keys:
+            return QBrush(UNSAVED_TAG_TEXT)
         if role == Qt.TextAlignmentRole and index.column() == self.COLUMN_COUNT:
             return int(Qt.AlignRight | Qt.AlignVCenter)
         if role == TagKeyRole:
@@ -387,6 +402,7 @@ __all__ = [
     "SelectionTagsModel",
     "TagCountsModel",
     "TagKeyRole",
+    "UNSAVED_TAG_TEXT",
     "arrange_entries",
     "is_editable",
 ]

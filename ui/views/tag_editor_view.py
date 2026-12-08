@@ -23,8 +23,8 @@ from core.default_tag_dict import DEFAULT_GROUP_ORDER
 from core.i18n import tr
 from core.tag_dictionary import build_category_labels
 from core.tag_edit_service import (
-    POSITION_END, POSITION_START, _KeyMemo, add_tags_at, move_tag, remove_tag_from_item, remove_tags, replace_tag,
-    set_tags, unique_tags,
+    POSITION_END, POSITION_START, _KeyMemo, add_tags_at, added_since_saved, move_tag, remove_tag_from_item,
+    remove_tags, replace_tag, set_tags, unique_tags,
 )
 from core.tag_index import (
     FILTER_ALL, FILTER_ANY, FILTER_NOT, FILTER_XOR, SelectionTag, TagIndex, TagKeyCache, filter_items,
@@ -96,6 +96,7 @@ class TagEditorView(QWidget):
         self._showing_all_entries = False           # 右の一覧に、今「全タグ」を出しているか
         self._shown_arrangement: tuple = ()          # 右の一覧の今の（絞り込みの文字, 並べ方）
         self._summary: List[SelectionTag] = []
+        self._added_keys: set = set()     # 選んだ画像のどれかで足して、まだ保存していないタグのキー
         self._tag_order = SelectionOrder()           # 中央の一覧の行の並び（編集しても場所を変えない）
         self._new_tag_position = NEW_TAGS_LAST      # 追加の操作の間だけ、新しいタグの行を入れる場所
         self._spelling_of_key: Dict[str, str] = {}   # 右の一覧のキー → 追加するときの表記
@@ -577,6 +578,7 @@ class TagEditorView(QWidget):
         same = self._tag_order.same_selection(items)
         summary = summarize_selection(items, self._key_cache, classify=self._category_of.__getitem__)
         self._summary = self._tag_order.arrange(items, summary, self._new_tag_position, external)
+        self._added_keys = set().union(*(added_since_saved(item, self._key_cache) for item in items))
         self._show_selection_tags(keep_view=same)
         self._refresh_counts()
         self._update_preview()          # タグを編集したあとの、プレビューのタグの表示
@@ -591,7 +593,8 @@ class TagEditorView(QWidget):
         shown = self._tags_in_chosen_category()
         # モデル（子の部品）に画面のメソッドを持たせない（循環して画面が消えなくなる。#23）
         self.tags_model.set_summary(shown, len(self.selected_items()),
-                                    partial(_category_label, self._category_labels), _translation_lookup())
+                                    partial(_category_label, self._category_labels), _translation_lookup(),
+                                    self._added_keys, partial(added_since_saved, cache=self._key_cache))
         self.tree_tags.expandAll()      # 画像ごとにタグを調整する作業なので、開いておくのが基本（上限は設けない）
         if view_state is not None:
             _restore_tree_view(self.tree_tags, self.tags_model, view_state)

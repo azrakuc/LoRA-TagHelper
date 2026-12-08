@@ -21,6 +21,7 @@ if HAS_QT:
 
     APP = QApplication.instance() or QApplication([])
 
+    from core.backup_manager import BackupManager
     from core.config_manager import ConfigManager
     from core.dataset import DatasetModel
     from core.tag_index import summarize_selection
@@ -786,6 +787,76 @@ class TagEditorViewTest(_EditorTestBase):
         self.assertEqual(self.view.tags_model.rowCount(), 0)
         self.view.apply_dataset_change(DatasetChange(Change.TAGS, source=self.view))   # 自分の変更は何もしない
 
+
+
+@unittest.skipUnless(HAS_QT, "PySide6 is not installed")
+class TagEditorUnsavedTagColorTest(_EditorTestBase):
+    """中央の一覧: 足して、まだ保存していないタグの文字をライムにする（Dev #12）。"""
+
+    LIME = "#a3e635"
+
+    def tag_color(self, key, column=0):
+        model = self.view.tags_model
+        brush = model.index(model.row_of_key(key), column).data(Qt.ForegroundRole)
+        return brush.color().name() if brush is not None else None
+
+    def image_colors(self, key):
+        """タグの行の下の画像の行: ファイル名の頭文字 → 文字の色。"""
+        model = self.view.tags_model
+        parent = model.index(model.row_of_key(key), 0)
+        rows = (model.index(row, 0, parent) for row in range(model.rowCount(parent)))
+        return {index.data()[0]: index.data(Qt.ForegroundRole).color().name() for index in rows}
+
+    def lime_keys(self):
+        return {usage.key for usage in self.view.tags_model.usages() if self.tag_color(usage.key) == self.LIME}
+
+    def save(self):
+        BackupManager().save_changes(self.dataset)
+        self.view.apply_dataset_change(DatasetChange(Change.SAVED))
+
+    def test_added_and_renamed_tags_are_lime_until_saved(self):
+        self.select("a", "b")
+        self.assertEqual(self.lime_keys(), set())
+        self.view.edit_tag.setText("smile, blush")
+        self.assertTrue(self.view.add_from_input())              # a には smile があるので、足されるのは b だけ
+        # 1 枚でも足していればタグの行がライム。画像の行は、足した画像だけ
+        self.assertEqual(self.lime_keys(), {"smile", "blush"})
+        self.assertEqual(self.image_colors("smile"), {"a": "#e4e4e7", "b": self.LIME})
+        model = self.view.tags_model
+        self.assertIn("保存前に追加したタグ", model.index(model.row_of_key("blush"), 0).data(Qt.ToolTipRole))
+        self.assertNotIn("保存前に追加したタグ", model.index(model.row_of_key("1girl"), 0).data(Qt.ToolTipRole))
+        self.assertIsNone(self.tag_color("blush", model.COLUMN_CATEGORY))
+        self.save()
+        self.assertEqual(self.lime_keys(), set())
+        self.assertEqual(self.image_colors("smile"), {"a": "#e4e4e7", "b": "#e4e4e7"})
+
+    def test_spelling_and_order_changes_are_not_new_and_undo_clears_the_color(self):
+        self.select("b")
+        self.item("b").current_tags[:] = ["Long Hair", "1girl"]      # 表記と順番だけが違う
+        self.view.apply_dataset_change(DatasetChange(Change.TAGS))
+        self.assertEqual(self.lime_keys(), set())
+        with self.undo.record(self.dataset, [self.item("b")]):
+            self.item("b").current_tags[0] = "short hair"             # 書き換えは、新しいタグ
+        self.view.apply_dataset_change(DatasetChange(Change.TAGS))
+        self.assertEqual(self.lime_keys(), {"short hair"})
+        self.undo.undo(self.dataset)
+        self.view.apply_dataset_change(DatasetChange(Change.TAGS))
+        self.assertEqual(self.lime_keys(), set())
+
+    def test_the_color_stays_on_an_image_that_could_not_be_saved(self):
+        self.select("a", "b")
+        for name in ("a", "b"):
+            self.item(name).current_tags.append("blush")
+        replace = os.replace
+
+        def failing_replace(source, target):
+            if str(target).endswith("b.txt"):
+                raise OSError("locked")
+            replace(source, target)
+
+        with mock.patch("core.backup_manager.os.replace", failing_replace):
+            self.save()
+        self.assertEqual(self.image_colors("blush"), {"a": "#e4e4e7", "b": self.LIME})
 
 
 @unittest.skipUnless(HAS_QT, "PySide6 is not installed")
