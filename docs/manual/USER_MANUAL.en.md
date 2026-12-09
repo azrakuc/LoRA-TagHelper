@@ -94,6 +94,7 @@ The exe version (started with `LoRA-TagHelper.exe` in its folder) is updated the
 - If replacing fails part way, the previous version is restored and the reason is shown. It fails while another copy of the app is open, so close them all first.
 - `update_backups/` keeps the whole set of files from before the last update only (about 170 MB; older ones are removed when an update succeeds). You may delete it if you do not need it.
 - To update by hand, extract the new ZIP and copy the contents of its `LoRA-TagHelper` folder over your current folder.
+- The license texts of the bundled libraries and of Python are in `licenses/` in the app folder (the list is `THIRD_PARTY_NOTICES.txt`).
 
 ### Manual launch
 

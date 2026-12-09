@@ -920,6 +920,7 @@
     "ライセンス": "License",
     "{name}  —  {license}（{use}）": "{name}  —  {license} ({use})",
     "このアプリは次のライブラリを使っています。各ライブラリの著作権は、それぞれの作者にあります。": "This app uses the following libraries. Each library's copyright belongs to its authors.",
+    "同梱しているソフトウェアのライセンス文書は、アプリのフォルダの {folder} にあります。": "The license texts of the bundled software are in {folder} in the app folder.",
     "使用ライブラリ": "Libraries",
     "Qt のライセンスは「ヘルプ → Qt について」で確認できます。": "See Help → About Qt for the Qt license.",
     "訳語": "Translation",

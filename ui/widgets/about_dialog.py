@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QLabel, QPlainTextEdit, QTabWidget, QVBoxLayout,
 )
 
-from core.app_paths import resource_dir
+from core.app_paths import is_packaged, resource_dir
 from core.i18n import N_, tr
 from core.version import __version__
 from ui.style import LABEL_HINT, LABEL_SECTION_TITLE, set_label_role
@@ -73,10 +73,12 @@ class AboutDialog(QDialog):
             tr("{name}  —  {license}（{use}）", name=name, license=lic, use=tr(use))
             for name, lic, use in THIRD_PARTY
         )
-        self.third_party_view = QPlainTextEdit(
-            tr("このアプリは次のライブラリを使っています。各ライブラリの著作権は、それぞれの作者にあります。")
-            + "\n\n" + rows
-        )
+        text = (tr("このアプリは次のライブラリを使っています。各ライブラリの著作権は、それぞれの作者にあります。")
+                + "\n\n" + rows)
+        if is_packaged():   # exe の版はライブラリを同梱するので、文書の場所を知らせる
+            text += "\n\n" + tr("同梱しているソフトウェアのライセンス文書は、アプリのフォルダの {folder} にあります。",
+                               folder="licenses")
+        self.third_party_view = QPlainTextEdit(text)
         self.third_party_view.setReadOnly(True)
         tabs.addTab(self.third_party_view, tr("使用ライブラリ"))
         layout.addWidget(tabs, 1)

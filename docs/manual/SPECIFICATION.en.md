@@ -665,6 +665,7 @@ If you use the app from a GitHub release ZIP, you can update it to a new version
 - **Replace:** the app starts the new version's exe from the extracted folder with `--apply-update` and closes (`ui/update_apply.py`). That exe waits for the old app to exit, does steps 2 and 3 above (back up, overwrite, remove files that left, restore on failure) and starts the replaced exe. Because a backup is the whole app, only the one of the last update is kept (`EXE_BACKUP_KEEP`). It creates no settings or other files.
 - **Cleanup:** the started exe removes the work folder passed with `--remove-update-dir` (only a folder directly under the temp folder whose name starts with `lora_taghelper_update_`).
 - **Making a release:** attach the ZIP made by `tools/build_exe.py nuitka --zip` without renaming it. It contains the version (`app_version.txt`) and the list of installed files (`.lora_taghelper_files.json`).
+- **License texts:** the build puts into `licenses/` the texts of the bundled libraries (found from the modules in Nuitka's report), Python's text, the LGPL-3.0 and GPL-3.0 texts for Qt (`tools/licenses/`) and a list with notices (`THIRD_PARTY_NOTICES.txt`) (`tools/collect_licenses.py`). The build stops if a library has no text.
 
 ---
 
@@ -753,7 +754,7 @@ ui/                      PySide6 screens
   workers.py             Shared background-task helpers (FunctionWorker / start_worker / finished_thread_is_current)
   thumbnails.py          Thumbnail loading (scaled while decoding with QImageReader) and shared caches; the loader that reads the grid's images in parallel on other threads (ThumbnailLoader)
   style.py               Theme, label styles and tag list font size (check box marks are the SVGs in icons/)
-tools/                   Dictionary build scripts (fetching from Danbooru, generating dictionaries), translation file update (update_locales.py), UI timing (bench_ui.py) and more, building the exe (build_exe.py, with `requirements-build.txt`)
+tools/                   Dictionary build scripts (fetching from Danbooru, generating dictionaries), translation file update (update_locales.py), UI timing (bench_ui.py) and more, building the exe (build_exe.py, with `requirements-build.txt`), collecting the bundled license texts (collect_licenses.py; the GNU texts are in licenses/)
 tests/                   unittest
 ```
 
@@ -814,7 +815,7 @@ python -m unittest discover -s tests -t .
 - UI tests are skipped when PySide6 is not installed.
 - AI tests are skipped when pydantic or rapidfuzz is not installed.
 - To run without a display, set `QT_QPA_PLATFORM=offscreen`.
-- With all dependencies installed, 858 tests run (2 of them are skipped without the developer's local notes).
+- With all dependencies installed, 863 tests run (2 of them are skipped without the developer's local notes).
 - The AI tests use a fake LLM. They never connect to a real API.
 
 ---

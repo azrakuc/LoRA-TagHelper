@@ -11,6 +11,7 @@
 
 - 配る方式は ``nuitka``。``pyinstaller`` は、比べるために残してある。
 - 同梱するファイルは ``core/app_paths.py`` の ``BUNDLED_FILES``。
+- 配る方式（nuitka）では、同梱するライブラリのライセンス文書を ``licenses/`` に入れる（``tools/collect_licenses.py``）。
 - ``--zip`` を付けると、リリースに添付する ``LoRA-TagHelper-v<版>-windows-x64.zip`` も作る。アプリ内の更新は、
   この名前の添付ファイルを使う（``core/updater.py`` の ``exe_asset_name``）。
 - exe は設定・履歴を自分のフォルダに保存する。出力先にそれがあるときは、消さないように中止する。
@@ -35,6 +36,7 @@ from core.updater import (  # noqa: E402
     APP_NAME, EXE_NAME, VERSION_FILE, exe_asset_name, is_protected, list_files, write_file_list,
 )
 from core.version import __version__  # noqa: E402
+from tools import collect_licenses  # noqa: E402
 ENTRY_SCRIPT = ROOT_DIR / "lora-taghelper.py"
 BUILD_DIR = ROOT_DIR / "build"
 # Nuitka で、C に変換せずにバイトコードのまま入れるもの。AI のライブラリは大きく（変換するファイルの大半）、
@@ -125,6 +127,9 @@ def build(method: str, entry: Path = ENTRY_SCRIPT, target: Optional[Path] = None
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(made), str(target))
     remove_unused_translations(target)
+    if method == "nuitka":      # pyinstaller の版は、比べるためのもので配らない
+        modules = collect_licenses.report_module_names(work_dir / "report.xml")
+        collect_licenses.collect(target, collect_licenses.distributions_of(modules))
     add_update_files(target)
     return target
 

@@ -46,6 +46,8 @@ For other operating systems and the dictionary files to prepare first, see the u
 
 The libraries this tool uses keep their own licenses (PySide6 is LGPL-3.0; the others are MIT or Apache-2.0). They are not bundled with this repository; `setup.bat` installs them with pip, and pip also installs the libraries they depend on, each under its own license. In the app, see Help → About LoRA-TagHelper.
 
+The exe version bundles these libraries and Python. Their license texts are in the `licenses` folder next to the exe, with a list in `licenses/THIRD_PARTY_NOTICES.txt`.
+
 The Danbooru tag CSV is third-party data and is not included. Follow the terms of where you get it.
 
 ---
@@ -95,5 +97,7 @@ Python 3.10 以降が必要です。
 [MIT License](LICENSE) です。Copyright (c) 2026 azrakuc
 
 このツールが使っているライブラリには、それぞれのライセンスが適用されます（PySide6 は LGPL-3.0、ほかは MIT または Apache-2.0）。これらはリポジトリに含まれません。`setup.bat` が pip で入れ、ライブラリが使うライブラリも pip が入れます（それぞれのライセンスに従います）。アプリでは「ヘルプ」→「LoRA-TagHelper について」で確認できます。
+
+exe 版は、これらのライブラリと Python を同梱します。ライセンス文書は exe と同じフォルダの `licenses` にあり、一覧は `licenses/THIRD_PARTY_NOTICES.txt` です。
 
 Danbooru タグ CSV は第三者のデータで、同梱していません。入手元の条件に従ってください。

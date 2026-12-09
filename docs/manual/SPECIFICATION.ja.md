@@ -661,6 +661,7 @@ GitHub のリリースの ZIP を展開して使っている場合に、アプ�
 - **入れ替え:** 展開した新しい版の exe を `--apply-update` を付けて起動し、アプリを閉じます（`ui/update_apply.py`）。新しい版の exe が、古いアプリの終了を待ち、上の 2・3 と同じ処理（バックアップ、上書き、なくなったファイルの削除、失敗したら元に戻す）をして、入れ替えた exe を起動します。バックアップはアプリ一式になるので、残すのは直前の 1 回分だけです（`EXE_BACKUP_KEEP`）。入れ替えでは、設定などのファイルを作りません。
 - **後片付け:** 起動した exe が、`--remove-update-dir` で渡された作業用フォルダを消します（一時フォルダの直下の `lora_taghelper_update_` で始まるフォルダだけ）。
 - **リリースを作るとき:** `tools/build_exe.py nuitka --zip` でできる ZIP を、名前を変えずに添付します。ZIP には版（`app_version.txt`）と、入れたファイルの一覧（`.lora_taghelper_files.json`）が入っています。
+- **ライセンス文書:** ビルドのときに、まとめたライブラリ（Nuitka の記録のモジュールから求める）の文書、Python の文書、Qt の LGPL-3.0・GPL-3.0 の本文（`tools/licenses/`）、一覧と案内（`THIRD_PARTY_NOTICES.txt`）を `licenses/` に入れます（`tools/collect_licenses.py`）。文書のないライブラリがあれば、ビルドを止めます。
 
 ---
 
@@ -751,7 +752,7 @@ ui/                      PySide6 の画面
   workers.py             バックグラウンド処理の共通部品（FunctionWorker / start_worker / finished_thread_is_current）
   thumbnails.py          サムネイルの読み込み（QImageReader で縮小しながら読む）と共有キャッシュ。一覧の画像を別のスレッドで並べて読む窓口（ThumbnailLoader）
   style.py               テーマ・ラベルの見た目・タグの一覧の文字の大きさ（チェックボックスの印は icons/ の SVG）
-tools/                   辞書を作るためのスクリプト（Danbooru からの取得、辞書の生成）、翻訳ファイルの更新（update_locales.py）、画面の操作の時間の測定（bench_ui.py）、exe を作る（build_exe.py。`requirements-build.txt` を使う）
+tools/                   辞書を作るためのスクリプト（Danbooru からの取得、辞書の生成）、翻訳ファイルの更新（update_locales.py）、画面の操作の時間の測定（bench_ui.py）、exe を作る（build_exe.py。`requirements-build.txt` を使う）、同梱するライセンス文書を集める（collect_licenses.py。GNU の本文は licenses/）
 locales/                 翻訳ファイル（ja.json＝元の文の一覧、en.json＝英訳）
 tests/                   unittest
 ```
@@ -813,7 +814,7 @@ python -m unittest discover -s tests -t .
 - 画面のテストは、PySide6 がない環境では飛ばします。
 - AI のテストは、pydantic と rapidfuzz がない環境では飛ばします。
 - 画面のない環境で動かすときは、`QT_QPA_PLATFORM=offscreen` を設定します。
-- すべての依存ライブラリがそろった環境では、858件のテスト（うち 2 件は、手元だけの開発メモがないと飛ばす）が実行されます。
+- すべての依存ライブラリがそろった環境では、863件のテスト（うち 2 件は、手元だけの開発メモがないと飛ばす）が実行されます。
 - AI のテストは偽の LLM を使います。実際の API には接続しません。
 
 ---
