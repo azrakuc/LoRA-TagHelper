@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog
 from core.i18n import current_language, tr
 from core.update_process import UpdateLog, use_app_language, wait_for_process
 from core.updater import EXE_BACKUP_KEEP, EXE_NAME, LOG_NAME, REMOVE_WORK_DIR_FLAG, UpdateError, apply_update
+from ui.app_icon import apply_app_icon
 from ui.i18n_setup import install_translations
 from ui.workers import FunctionWorker, start_worker
 
@@ -108,6 +109,7 @@ def run_apply_update(argv: List[str]) -> int:
     args = _parse(argv)
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setStyle("Fusion")
+    apply_app_icon(app)
     app.setQuitOnLastWindowClosed(False)    # 進み具合の窓を閉じても、入れ替えの途中で終わらない
     use_app_language(Path(args.app_dir))
     install_translations(app, current_language())

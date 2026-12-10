@@ -20,6 +20,7 @@ BUNDLED_FILES = (
     "LICENSE",
     "locales/en.json",
     "locales/ja.json",
+    "ui/icons/app.ico",
     "ui/icons/check.svg",
     "ui/icons/partial.svg",
 )

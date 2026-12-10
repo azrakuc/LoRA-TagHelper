@@ -22,6 +22,7 @@ from core.ai_assist import prepare_keyring
 from core.app_paths import data_dir, log_missing_resources
 from core.config_manager import ConfigManager
 from core.updater import APPLY_UPDATE_FLAG, REMOVE_WORK_DIR_FLAG, remove_work_dir
+from ui.app_icon import apply_app_icon
 from ui.i18n_setup import install_translations
 from ui.main_window import MainWindow
 from ui.style import apply_tag_list_font_size
@@ -58,6 +59,7 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName("LoRA-TagHelper")
     app.setStyle("Fusion")
+    apply_app_icon(app)
 
     # keyring の最初の初期化を、画面部品を作る前の浅い場所で済ませる（部品が消えなくなるのを防ぐ。#25）
     prepare_keyring()

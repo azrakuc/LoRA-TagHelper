@@ -37,6 +37,7 @@ from core.updater import (  # noqa: E402
 )
 from core.version import __version__  # noqa: E402
 from tools import collect_licenses  # noqa: E402
+from ui.app_icon import ICON_NAME  # noqa: E402
 ENTRY_SCRIPT = ROOT_DIR / "lora-taghelper.py"
 BUILD_DIR = ROOT_DIR / "build"
 # Nuitka で、C に変換せずにバイトコードのまま入れるもの。AI のライブラリは大きく（変換するファイルの大半）、
@@ -58,6 +59,7 @@ def nuitka_command(entry: Path, work_dir: Path) -> List[str]:
         # 標準のボタンやダイアログの日本語に、Qt の翻訳が要る（Nuitka は自動では入れない）
         f"--include-data-files={qt_translations / 'qtbase_*.qm'}=PySide6/translations/",
         "--windows-console-mode=disable",
+        f"--windows-icon-from-ico={ROOT_DIR / ICON_NAME}",
         # keyring は、使える保存先を実行のときに探して読み込む
         "--include-package=keyring.backends",
         "--include-distribution-metadata=keyring",
