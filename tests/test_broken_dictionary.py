@@ -14,6 +14,7 @@ except ImportError:
 
 from core.config_manager import ConfigManager
 from core.default_tag_dict import DEFAULT_GROUP_ORDER
+from core.tag_suggester import TagSuggester
 from tests.helpers import CallRecorder, TempDirTestCase
 
 if HAS_QT:
@@ -35,6 +36,13 @@ GOOD_DICTIONARY = {"category_order": ["hair", "other"], "categories": {"hair": {
 
 
 class BrokenDictionaryTestCase(TempDirTestCase):
+    def setUp(self):
+        super().setUp()
+        # 手元に Danbooru タグ CSV があると、辞書を読まない道を通ってしまう（利用者には、ないのがふつう）
+        patcher = mock.patch.object(TagSuggester, "default_csv_path", return_value=self.tmp / "missing.csv")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def config(self, content=BROKEN_CONTENTS["syntax"]):
         path = self.tmp / "dict.json"
         path.write_bytes(content)
@@ -53,6 +61,15 @@ class BrokenDictionaryCoreTest(BrokenDictionaryTestCase):
                     self.tmp / "none.json").get_category_labels()["face_hair"])
                 self.assertEqual(manager.get_tag_dictionary_group_order(), list(DEFAULT_GROUP_ORDER))
                 self.assertEqual(manager.get_sort_category_classifier()("long hair"), "face_hair")
+
+    def test_suggestions_fall_back_to_builtin_without_the_csv(self):
+        builtin = TagSuggester().entries
+        odd_tags = {"tags not a list": b'{"categories": {"a": {"tags": 5}}}',
+                    "tag not a string": b'{"categories": {"a": {"tags": [1]}}}'}
+        for name, content in {**BROKEN_CONTENTS, **odd_tags}.items():
+            with self.subTest(name):
+                path = self.config(content).tag_dictionary_path
+                self.assertEqual(TagSuggester(dictionary_path=path).entries, builtin)
 
     def test_no_error_without_dictionary_or_with_a_good_one(self):
         self.assertEqual(ConfigManager(self.tmp / "config.json").tag_dictionary_error(), "")

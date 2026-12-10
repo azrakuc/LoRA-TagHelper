@@ -14,6 +14,16 @@ class TagSuggestion(NamedTuple):
     translation: str = ""
 
 
+def _dictionary_tags(dictionary: object) -> List[str]:
+    """JSON辞書のカテゴリにあるタグ。形が違うところは読み飛ばす（手で直した辞書でも、起動できるように）。"""
+    categories = dictionary.get("categories") if isinstance(dictionary, dict) else None
+    if not isinstance(categories, dict):
+        return []
+    return [tag for category in categories.values()
+            if isinstance(category, dict) and isinstance(category.get("tags"), list)
+            for tag in category["tags"] if isinstance(tag, str)]
+
+
 class TagSuggester:
     """Load Danbooru tags and return prefix matches in source order."""
 
@@ -30,11 +40,8 @@ class TagSuggester:
             if dictionary_path:
                 try:
                     from core.tag_dictionary import load_tag_dictionary
-                    dictionary = load_tag_dictionary(dictionary_path)
-                    for category in dictionary.get("categories", {}).values():
-                        if isinstance(category, dict):
-                            tags.extend(category.get("tags", []))
-                except (OSError, ValueError, TypeError):
+                    tags.extend(_dictionary_tags(load_tag_dictionary(dictionary_path)))
+                except (OSError, ValueError):
                     pass
             self.entries = list(dict.fromkeys(TagSuggestion(normalize_tag(tag)) for tag in tags if tag))
         self._build_index()
