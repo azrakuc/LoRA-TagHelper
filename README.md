@@ -4,7 +4,7 @@
 
 A desktop tool for organizing and cleaning up the tags in the captions (`.txt`) of LoRA training images.
 
-Current version: **v0.15.dev0**. All versions are listed under [Tags](https://github.com/azrakuc/LoRA-TagHelper/tags).
+Current version: **v0.15**. All versions are listed under [Tags](https://github.com/azrakuc/LoRA-TagHelper/tags).
 
 ## Features
 
@@ -14,6 +14,7 @@ Current version: **v0.15.dev0**. All versions are listed under [Tags](https://gi
 - **Tag sorting:** Sorts tags in the order subject → appearance → outfit → expression → action → background. The order can be adjusted in a JSON dictionary.
 - **Tag copy:** Pick tags such as outfit tags from one image and add them to other images at once.
 - **Tag editor:** Select several images and add, remove, rename or sort their tags together. Filter images by tags (AND / OR / XOR / NOT), check them large in a separate preview window, and mark the ones you have finished.
+- **Tag set builder:** Build named sets of tags (trigger, outfits, expressions) while viewing the captions, name and sort expressions by emotion, and copy a list to publish with your LoRA.
 - **Dataset-wide review:** Compare tags between images and find spelling variants, contradictions and tags that are not in the dictionary.
 - **🤖 AI tag completion:** From a sentence such as "studying in a classroom", AI suggests missing Danbooru tags. Supports Gemini and OpenAI-compatible APIs (including local LLMs).
 - **Japanese or English UI:** Choose the display language on the settings tab (it follows the OS language by default).
@@ -23,7 +24,16 @@ Information is sent outside your computer only when you use AI tag completion, o
 
 ## Getting started (Windows)
 
-Python 3.10 or later is required.
+There are two ways to get it.
+
+**Exe version (no Python needed)**
+
+1. From [Releases](https://github.com/azrakuc/LoRA-TagHelper/releases), download `LoRA-TagHelper-v<version>-windows-x64.zip` of the latest version and extract it to a folder you can write to (not under `Program Files`).
+2. Start `LoRA-TagHelper.exe` in the `LoRA-TagHelper` folder.
+
+The exe is not code-signed, so Windows may show "Windows protected your PC" on the first start. If you downloaded it from this repository, choose "More info" and then "Run anyway".
+
+**Source version (Python 3.10 or later)**
 
 1. Download "Source code (zip)" of the latest version from [Releases](https://github.com/azrakuc/LoRA-TagHelper/releases) and extract it.
 2. Run `setup.bat` (the first time only).
@@ -56,7 +66,7 @@ The Danbooru tag CSV is third-party data and is not included. Follow the terms o
 
 LoRA 学習用画像のキャプション（`.txt`）に書かれたタグを、整理・クレンジングするためのデスクトップツールです。
 
-現在のバージョンは **v0.15.dev0** です。これまでのバージョンは [Tags](https://github.com/azrakuc/LoRA-TagHelper/tags) で見られます。
+現在のバージョンは **v0.15** です。これまでのバージョンは [Tags](https://github.com/azrakuc/LoRA-TagHelper/tags) で見られます。
 
 ### 主な機能
 
@@ -66,6 +76,7 @@ LoRA 学習用画像のキャプション（`.txt`）に書かれたタグを、
 - **タグの並べ替え:** 被写体 → 外見 → 衣装 → 表情 → 動作 → 背景の順に整列します。並び順は JSON 辞書で調整できます。
 - **タグのコピー:** 1枚の画像から衣装などのタグを選び、ほかの画像へまとめて追加します。
 - **タグ編集:** 複数の画像を選んで、タグの追加・削除・書き換え・並べ替えをまとめて行います。タグで画像を絞り込み（AND・OR・XOR・NOT）、別ウィンドウのプレビューで大きく確認し、作業を終えた画像に印を付けられます。
+- **タグセット作成:** キャプションを見ながら、名前を付けたタグの組（トリガー・衣装・表情など）を作り、表情は名前付けと喜怒哀楽の並べ替えをして、LoRA と一緒に公開する一覧をコピーできます。
 - **全体の見直し:** 画像同士のタグを比べたり、表記ゆれ・矛盾・辞書にないタグを洗い出したりできます。
 - **🤖 AIタグ補完:** 「教室で勉強している」のような文章から、足りない Danbooru タグを AI が提案します。Gemini と OpenAI 互換 API（ローカル LLM を含む）に対応しています。
 - **日本語・英語の表示:** 設定画面で表示言語を選べます（初期設定は OS の言語に合わせます）。
@@ -75,7 +86,16 @@ LoRA 学習用画像のキャプション（`.txt`）に書かれたタグを、
 
 ### はじめ方（Windows）
 
-Python 3.10 以降が必要です。
+入れ方は 2 つあります。
+
+**exe 版（Python は不要）**
+
+1. [Releases](https://github.com/azrakuc/LoRA-TagHelper/releases) から、最新の版の `LoRA-TagHelper-v<版>-windows-x64.zip` をダウンロードし、書き込みできる場所（`Program Files` の下は避けます）に展開します。
+2. `LoRA-TagHelper` フォルダの中の `LoRA-TagHelper.exe` を起動します。
+
+exe には電子署名がないため、最初の起動で「Windows によって PC が保護されました」と出ることがあります。このリポジトリから入手したものなら、「詳細情報」→「実行」で起動できます。
+
+**ソース版（Python 3.10 以降）**
 
 1. [Releases](https://github.com/azrakuc/LoRA-TagHelper/releases) から、最新の版の「Source code (zip)」をダウンロードして展開します。
 2. `setup.bat` を実行します（最初の1回だけ）。

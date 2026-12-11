@@ -9,8 +9,8 @@ from core.work_record import WorkRecord
 from tests.helpers import TempDirTestCase
 
 ENTRIES = [
-    TagSetEntry("トリガー (Trigger)", "makoto-itaru, blue eyes,"),
-    TagSetEntry("髪結い (hair up) ※Trigger全文掲載", "makoto-itaru, hair up", True),
+    TagSetEntry("トリガー (Trigger)", "my_character, blue eyes,"),
+    TagSetEntry("髪結い (hair up) ※Trigger全文掲載", "my_character, hair up", True),
     TagSetEntry("私服 (casual)", "casual, blue jacket"),
 ]
 
@@ -19,9 +19,9 @@ class FormatTest(unittest.TestCase):
     def test_publish_text_has_no_markdown_or_indent(self):
         self.assertEqual(format_publish_text(ENTRIES), "\n".join([
             "トリガー (Trigger)",
-            "makoto-itaru, blue eyes,",
+            "my_character, blue eyes,",
             "髪結い (hair up) ※Trigger全文掲載",
-            "makoto-itaru, hair up,",
+            "my_character, hair up,",
             "",
             "私服 (casual)",
             "casual, blue jacket,",

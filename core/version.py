@@ -5,7 +5,7 @@
 開発者のメモ ``docs/DEVELOPMENT_STATUS.md`` はローカルだけで管理し、GitHub には上げない。
 """
 
-__version__ = "0.15.dev0"
+__version__ = "0.15"
 
 # 開発版（番号の末尾が .devN）。ウィンドウのタイトルに「開発版」と出し、安定版との取り違えを防ぐ
 IS_DEV_BUILD = ".dev" in __version__

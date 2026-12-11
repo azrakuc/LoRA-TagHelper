@@ -567,7 +567,7 @@
     "💾 設定を保存": "💾 Save settings",
     "外部編集エディタ": "External editor",
     "エディタの実行ファイルを指定": "Set the editor's executable",
-    "4. タグコピペ・保存から、現在のデータセットフォルダを渡して起動します。": "Launched from 4. Tag copy & save with the current dataset folder.",
+    "4. タグマネージャーのタグコピペから、現在のデータセットフォルダを渡して起動します。": "Launched from Tag copy in 4. Tag manager with the current dataset folder.",
     "参照...": "Browse...",
     "表示言語": "Display language",
     "自動（OS の言語に合わせる）": "Automatic (match the OS language)",

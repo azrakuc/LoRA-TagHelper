@@ -39,6 +39,7 @@ LoRA-TagHelper は、LoRA 学習用のデータセットのタグを整理する
 - ある画像の衣装タグなどを、ほかの画像にまとめてコピーする
 - 画像を何枚か選んで、タグをまとめて追加・削除・書き換えする（**タグ編集**）
 - データセット全体のタグを比較・集計し、表記ゆれや矛盾を見つける
+- トリガーや衣装、表情のタグの組を作り、公開用の一覧にする（**タグセット作成**）
 - 「教室で勉強している」のような文章から、足りないタグを AI に提案させる（**AIタグ補完**）
 
 ### 安全のための仕組み
@@ -55,10 +56,18 @@ LoRA-TagHelper は、LoRA 学習用のデータセットのタグを整理する
 ### 必要なもの
 
 - Windows（ほかの OS でも Python から起動できます）
-- Python 3.10 以降
-- インターネット接続（最初のセットアップのときだけ）
+- exe 版: ほかに用意するものはありません。
+- ソース版: Python 3.10 以降と、インターネット接続（最初のセットアップのときだけ）
 
-### Windows での手順
+### exe 版の手順（Python は不要）
+
+1. [GitHub のリリース](https://github.com/azrakuc/LoRA-TagHelper/releases)から、最新の版の `LoRA-TagHelper-v<版>-windows-x64.zip` をダウンロードし、書き込みできる場所に展開します（`Program Files` の下は避けます。設定や辞書は、アプリと同じフォルダに保存します）。
+2. `LoRA-TagHelper` フォルダの中の `LoRA-TagHelper.exe` を起動します。
+   - exe には電子署名がないため、最初の起動で「Windows によって PC が保護されました」と出ることがあります。このリポジトリのリリースから入手したものなら、「詳細情報」→「実行」で起動できます。
+
+ソース版で使っていた設定や辞書を引き継ぐ場合は、ソース版のフォルダの `config.json`・`history.json`・`output/` を、exe 版のフォルダにコピーします。
+
+### ソース版の手順（Windows）
 
 1. [GitHub のリリース](https://github.com/azrakuc/LoRA-TagHelper/releases)から、最新の版の「Source code (zip)」をダウンロードし、好きな場所に展開します。
 2. フォルダ内の `setup.bat` をダブルクリックします（最初の1回だけ）。
@@ -532,9 +541,9 @@ CSV は [booru-japanese-tag](https://github.com/boorutan/booru-japanese-tag) な
 
 ```
 トリガー (Trigger)
-makoto-itaru, blue eyes, orange hair,
+my_character, blue eyes, orange hair,
 髪結い (hair up)
-makoto-itaru, blue eyes, orange hair, hair up,
+my_character, blue eyes, orange hair, hair up,
 
 私服 (casual)
 casual, blue jacket, denim,

@@ -154,7 +154,7 @@ class SettingsView(QWidget):
         self.external_editor_path_edit = QLineEdit()
         self.external_editor_path_edit.setPlaceholderText(tr("エディタの実行ファイルを指定"))
         self.external_editor_path_edit.setToolTip(
-            tr("4. タグコピペ・保存から、現在のデータセットフォルダを渡して起動します。")
+            tr("4. タグマネージャーのタグコピペから、現在のデータセットフォルダを渡して起動します。")
         )
         editor_layout.addWidget(self.external_editor_path_edit, 1)
         self.btn_browse_external_editor = QPushButton(tr("参照..."))

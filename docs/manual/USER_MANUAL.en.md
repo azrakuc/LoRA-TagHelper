@@ -39,6 +39,7 @@ LoRA-TagHelper is a tool for cleaning up the tags in a LoRA training dataset. A 
 - Copy a set of tags, such as an outfit, from one image to many others
 - Select several images and add, remove or rename their tags at once (**tag editor**)
 - Compare and audit tags across the whole dataset to find notation variants and contradictions
+- Build sets of tags for triggers, outfits and expressions and turn them into a list for publishing (**tag set builder**)
 - Have an AI suggest missing tags from a short description such as "studying in a classroom" (**AI tag completion**)
 
 ### Built-in safety
@@ -55,10 +56,18 @@ LoRA-TagHelper is a tool for cleaning up the tags in a LoRA training dataset. A 
 ### Requirements
 
 - Windows (other operating systems can run the app through Python)
-- Python 3.10 or later
-- An internet connection (for the first setup only)
+- Exe version: nothing else is needed.
+- Source version: Python 3.10 or later, and an internet connection (for the first setup only)
 
-### On Windows
+### Exe version (no Python needed)
+
+1. From the [GitHub releases](https://github.com/azrakuc/LoRA-TagHelper/releases), download `LoRA-TagHelper-v<version>-windows-x64.zip` of the latest version and extract it to a folder you can write to (not under `Program Files`; settings and dictionaries are saved in the app folder).
+2. Start `LoRA-TagHelper.exe` in the `LoRA-TagHelper` folder.
+   - The exe is not code-signed, so Windows may show "Windows protected your PC" on the first start. If you got it from the releases of this repository, choose "More info" and then "Run anyway".
+
+To carry over the settings and dictionaries of the source version, copy `config.json`, `history.json` and `output/` from its folder into the exe version's folder.
+
+### Source version (Windows)
 
 1. From the [GitHub releases](https://github.com/azrakuc/LoRA-TagHelper/releases), download "Source code (zip)" of the latest version and extract it anywhere you like.
 2. Double-click `setup.bat` in the folder (first time only).
@@ -535,9 +544,9 @@ Build sets of tags to put in when generating images (trigger, outfits and so on)
 
 ```
 Trigger
-makoto-itaru, blue eyes, orange hair,
+my_character, blue eyes, orange hair,
 hair up
-makoto-itaru, blue eyes, orange hair, hair up,
+my_character, blue eyes, orange hair, hair up,
 
 casual
 casual, blue jacket, denim,
