@@ -5,8 +5,10 @@ from typing import List, Sequence, Tuple
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtWidgets import QLayout, QPushButton, QScrollArea, QWidget
 
+from ui.style import HIGHLIGHT_BORDER_COLOR, HIGHLIGHT_TEXT_COLOR
+
 CHIP_SPACING = 6
-HIGHLIGHT_STYLE = "QPushButton { border: 1px solid #f59e0b; color: #fbbf24; }"
+HIGHLIGHT_STYLE = f"QPushButton {{ border: 1px solid {HIGHLIGHT_BORDER_COLOR}; color: {HIGHLIGHT_TEXT_COLOR}; }}"
 
 Chip = Tuple[str, str, bool]    # (タグ, ボタンの文字, 目立たせるか)
 

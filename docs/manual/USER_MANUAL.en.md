@@ -551,7 +551,7 @@ Turns the captions of several images into the tags you call when generating, one
 3. Click "×" on the tags you do not need. An excluded tag is removed from every row. "↺" restores it.
    - Tags are listed most frequent first. A yellow border marks tags that are on every selected image (character, outfit and so on).
 4. Check the rows under "Rows to add" and click "Add".
-   - They are added as child rows under the heading row "Expression" (a row gets the name from the emotion dictionary if it matches, otherwise the file name). If the heading exists, they go after its last child.
+   - They are added as child rows under the heading row "Expression" (a row gets the name from the emotion dictionary if it matches, otherwise the file name). If a parent whose name contains "expression" (or 表情 / 感情) already exists, no new heading is made and the rows go after its last child (with several such parents, one named "Expression" is used first, otherwise the first one).
    - Images with the same set of tags after excluding become one row; a set already under the heading is not added again. Images with no tags left are skipped.
 5. Rename the rows as you like, then click "💾 Save".
 
@@ -814,6 +814,8 @@ Sets up the AI (LLM) used by AI tag completion in tab 6.
 | Limits & token saving | Response reuse, temperature, response timeout (seconds), per-minute and per-day limits, max output tokens (initially 1024), retry max output tokens (initially 2048; 0 disables the retry), number of existing tags sent, number of dictionary hints, max candidates and questions, size of sent images (long side in px) |
 
 - **Where API keys are kept:** not in the settings file, but in Windows Credential Manager. You can also set them with the environment variables `GEMINI_API_KEY` / `OPENAI_API_KEY`.
+- **API keys and the distributed app:** keys stay on your PC, so they are not part of the distributed app (ZIP). Each user enters their own. Starting the app from another folder on the same PC shows the saved key.
+- **Choosing a model:** you can type in the "Model" field. "🔄 Get list" asks the server with the API key entered (and the Base URL for OpenAI-compatible), after which you can pick a model with the ▼ of the field. For Gemini, only models that can generate text are listed.
 - **Free-tier limits:** check the actual values in Google AI Studio and enter them as the per-minute and per-day limits.
 - **Carrying over old settings:** settings from the former "AI check" feature (endpoint, model, API key) are carried over to the "OpenAI-compatible" settings the first time the app starts. The API key is moved to Credential Manager and removed from the settings file.
 - **What is sent:** when you use an external service, your current tags and the text you typed are sent. If you attach an image, a shrunk copy is sent too. Make sure you have the rights to the image. Also check the terms of the service you use (on a free tier, what you send may be used to improve the service).

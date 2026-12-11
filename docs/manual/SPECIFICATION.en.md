@@ -269,13 +269,13 @@ The tab switches between "Tag copy" and "Edit tags" (`ui/views/tag_manager_view.
 - Subcategories are not shown.
 - The logic lives in `ConfigManager.get_sort_category_classifier()`, which adds the "other" rule above to the result of `ConfigManager.get_tag_group_classifier()`. Tab 3's highlighting, tab 4 and AI tag completion use `get_tag_group_classifier()`. When the JSON dictionary cannot be read, both fall back to the built-in classification (built-in dictionary, then rules; the user custom dictionary is not used). The application still starts in this state and explains at startup how to fix it. Category names and order, translations and statistics are shown as they are without a dictionary. Sorting, the dictionary editor, saving the category order and saving a translation report an error and change nothing, and nothing is sent for automatic translation without being asked.
 
-**Tag set builder:** (`core/tag_set.py`, `ui/views/tag_set_builder_view.py`)
+**Tag set builder:** (`core/tag_set.py`, `ui/views/tag_set_builder_view.py`, `ui/widgets/tag_set_rows.py`)
 - There is one list of tag sets per dataset. A row has a name, tags and parent/child (one level). Captions are not changed.
 - Saving removes surrounding spaces, empty tags and duplicates within a row (order kept; line breaks also separate tags). Rows with neither name nor tags are not saved.
 - The list for publishing puts one empty line before each parent; a child follows its parent as `- name` (no indent). Each tag line ends with `,`.
 - With unsaved changes, you are asked before loading another folder, closing, or updating from inside the app. Reloading the same folder keeps the form.
 - A broken file is moved to `.bak`. If the file cannot be read, saving is disabled.
-- **Prompt set extraction** (`core/tag_set_extract.py`, `ui/views/tag_set_extract_dialog.py`): from the current tags (including unsaved edits) of the selected images, makes one row per image (named after the file without extension) and adds them as children of the parent row "Expression". Rows with the same set of tags after excluding (order ignored), and sets already under that heading, are not added. Images with no tags left are skipped.
+- **Prompt set extraction** (`core/tag_set_extract.py`, `ui/views/tag_set_extract_dialog.py`): from the current tags (including unsaved edits) of the selected images, makes one row per image (named after the file without extension) and adds them as children of the expression heading (a parent whose name contains "expression", 表情 or 感情; the one named like the heading of the current language first, otherwise the first one). Without such a heading, "Expression" is created. Rows with the same set of tags after excluding (order ignored), and sets already under that heading, are not added. Images with no tags left are skipped.
 - Excluded tags are remembered when rows are added. Remembered tags that are not on the current images are kept.
 - **Sort by emotion** (`core/emotion_sort.py`, `ui/views/tag_set_emotion_sort.py`): orders the child rows of expression headings by group and intensity (1–5). Classification uses the AI of the AI tag completion settings (40 rows per request; names and tags are sent; usage is shared) or words in the tags and names. The app does the sorting; rows missing from the AI response are classified by words.
 - Rows with the same name get a colored name box.
@@ -310,6 +310,7 @@ From a short description such as "studying in a classroom", the AI suggests the 
 | Tag dictionary | The Danbooru tag CSV set in tab 7, "Dictionaries". If none is set, `output/danbooru-machine-jp.csv` is used |
 | Provider | Gemini (the default) or any OpenAI-compatible API (OpenAI, OpenRouter, LM Studio, Ollama, vLLM and others) |
 | API key | Stored in Windows Credential Manager under the service name `LoRA-TagHelper`. The environment variables `GEMINI_API_KEY`, `GOOGLE_API_KEY` and `OPENAI_API_KEY` also work |
+| Model list | "Get list" in the settings asks the server (`list_models`, `core/ai_assist/llm`). For Gemini only models supporting `generateContent`. The list is not saved; only the chosen name goes to `config.json` |
 
 #### How it works
 

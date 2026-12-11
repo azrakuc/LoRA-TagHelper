@@ -5,19 +5,15 @@
 キャプションには触れない。
 """
 
-import json
-import logging
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Collection, Iterable, List, Sequence, Set, Tuple, Union
 
-from .file_safety import backup_corrupt_file
+from .file_safety import load_json_or_backup, write_json
 from .tag_parser import deduplicate_tags, format_tags, parse_tags
-from .tag_set import TagSetEntry, write_json
+from .tag_set import TagSetEntry
 from .work_record import STATE_DIR_NAME
-
-logger = logging.getLogger(__name__)
 
 EXCLUDED_FILE_NAME = "tag_set_extract.json"
 EXCLUDED_VERSION = 1
@@ -66,25 +62,21 @@ def excluded_tags_path(folder: Union[str, Path]) -> Path:
     return Path(folder) / STATE_DIR_NAME / EXCLUDED_FILE_NAME
 
 
+def _parse_excluded(content) -> Set[str]:
+    tags = content["excluded"]
+    if not isinstance(tags, list):
+        raise TypeError("excluded is not a list")
+    return {str(tag) for tag in tags}
+
+
 def load_excluded_tags(folder: Union[str, Path]) -> Set[str]:
     """覚えた除外タグ。ファイルがなければ空。壊れたファイルは退避して空にする。
 
     読めない（退避もできない）ときは OSError（呼び出し側は上書きしない）。
     """
-    path = excluded_tags_path(folder)
     try:
-        data = path.read_bytes()
-    except FileNotFoundError:
-        return set()
-    try:
-        tags = json.loads(data.decode("utf-8"))["excluded"]
-        if not isinstance(tags, list):
-            raise TypeError("excluded is not a list")
-        return {str(tag) for tag in tags}
-    except (ValueError, KeyError, TypeError) as error:
-        logger.warning("除外タグのファイルが壊れています (%s): %s", path, error)
-        if backup_corrupt_file(path, "除外タグ") is None:
-            raise OSError(f"cannot move the broken file: {path}") from error
+        return load_json_or_backup(excluded_tags_path(folder), "除外タグ", _parse_excluded) or set()
+    except ValueError:      # 壊れていて退避した
         return set()
 
 

@@ -8,6 +8,10 @@ from PySide6.QtWidgets import QApplication, QTableView
 from core.app_paths import resource_dir
 from core.config_manager import TAG_LIST_FONT_SIZE_DEFAULT, TAG_LIST_FONT_SIZE_MAX, TAG_LIST_FONT_SIZE_MIN
 
+# 注意を引く色（重なった名前の欄、目立たせるタグ）
+HIGHLIGHT_BORDER_COLOR = "#f59e0b"
+HIGHLIGHT_TEXT_COLOR = "#fbbf24"
+
 # チェック印の画像（QSS の url() は区切りに / を使う）
 _ICON_DIR = (resource_dir() / "ui" / "icons").as_posix()
 

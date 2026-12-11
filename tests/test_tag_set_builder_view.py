@@ -14,7 +14,7 @@ except ImportError:
 
 if HAS_QT:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PySide6.QtCore import Qt
+    from PySide6.QtCore import QEvent, Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
 
@@ -23,6 +23,7 @@ if HAS_QT:
     from core.config_manager import ConfigManager
     from core.dataset import DatasetModel
     from core.emotion_dictionary import EmotionRule
+    from core.i18n import current_language, set_language
     from core.tag_set import TagSetEntry, load_tag_sets, save_tag_sets, tag_sets_path
     from core.tag_set_extract import load_excluded_tags, save_excluded_tags
     from PySide6.QtWidgets import QDialog, QMessageBox
@@ -53,7 +54,7 @@ class TagSetBuilderViewTest(TempDirTestCase):
         super().tearDown()
 
     def add(self, name, tags):
-        self.view.add_parent_row()
+        self.view.editor.add_parent_row()
         row = self.view.rows[-1]
         row.edit_name.setText(name)
         row.edit_tags.setPlainText(tags)
@@ -96,11 +97,11 @@ class TagSetBuilderViewTest(TempDirTestCase):
     def test_move_remove_and_publish_text(self):
         self.add("A", "a")
         second = self.add("B", "b")
-        self.view.move_row(second, -1)
+        self.view.editor.move_row(second, -1)
         self.assertEqual([entry.name for entry in self.view.entries()], ["B", "A"])
         self.view.rows[1].combo_kind.setCurrentIndex(1)
         self.assertEqual(self.view.publish_text(), "B\nb,\n- A\na,")
-        self.view.remove_row(second)
+        self.view.editor.remove_row(second)
         self.assertEqual([entry.name for entry in self.view.entries()], ["A"])
 
     def test_publish_dialog_copies_all(self):
@@ -176,6 +177,29 @@ class TagSetBuilderViewTest(TempDirTestCase):
         self.run_extract(QDialog.Accepted)
         self.assertEqual([entry.name for entry in self.view.entries()], ["表情 (expression)", "a", "b", "私服"])
 
+    def test_extract_finds_the_heading_made_in_another_language(self):
+        self.addCleanup(set_language, current_language())
+        for language, heading in (("en", "表情 (expression)"), ("ja", "Expression"), ("ja", "感情")):
+            with self.subTest(language=language, heading=heading):
+                set_language(language)
+                self.view._set_rows([TagSetEntry(heading), TagSetEntry("私服", "casual")])
+                self.select(0)
+                self.run_extract(QDialog.Accepted)
+                self.assertEqual([entry.name for entry in self.view.entries()], [heading, "a", "私服"])
+
+    def test_extract_prefers_the_heading_of_the_current_language(self):
+        self.view._set_rows([TagSetEntry("表情 (泣き)"), TagSetEntry("表情 (expression)")])
+        self.select(0)
+        self.run_extract(QDialog.Accepted)
+        self.assertEqual([entry.name for entry in self.view.entries()], ["表情 (泣き)", "表情 (expression)", "a"])
+
+    def test_closed_publish_dialog_is_deleted(self):
+        self.add("A", "a")
+        with mock.patch.object(PublishDialog, "exec", return_value=0):
+            self.view.show_publish_dialog()
+        QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        self.assertEqual(self.view.findChildren(PublishDialog), [])
+
     def test_cancelled_extract_changes_nothing(self):
         self.view.list_images.selectAll()
         self.run_extract(QDialog.Rejected, exclude=["1girl"])
@@ -216,7 +240,7 @@ class TagSetBuilderViewTest(TempDirTestCase):
         row.btn_register.click()
         saved = ConfigManager(self.tmp / "config.json").tag_set_names
         self.assertEqual(saved, ["トリガー (Trigger)", "私服 (casual)", "制服 (uniform)"])
-        self.view.add_parent_row()
+        self.view.editor.add_parent_row()
         combo = self.view.rows[-1].combo_name
         self.assertEqual(combo.currentText(), "")
         combo.setCurrentIndex(combo.findText("制服 (uniform)"))
@@ -229,7 +253,7 @@ class TagSetBuilderViewTest(TempDirTestCase):
         self.assertEqual([entry.name for entry in self.view.entries()], ["表情 (expression)", "赤面", "b"])
 
     def add_child(self, name, tags):
-        self.view.add_child_row()
+        self.view.editor.add_child_row()
         row = self.view.rows[-1]
         row.edit_name.setText(name)
         row.edit_tags.setPlainText(tags)
@@ -355,7 +379,7 @@ class MainWindowTagSetTest(TempDirTestCase):
 
     def test_cancel_stops_loading_another_folder_and_closing(self):
         builder = self.window.tag_cleansing_view.builder_tab
-        builder.add_parent_row()
+        builder.editor.add_parent_row()
         builder.rows[0].edit_name.setText("A")
         asked = CallRecorder(SAVE_CHOICE_CANCEL)
         other = self.make_dataset_folder({"b.png": "x"}, name="other")

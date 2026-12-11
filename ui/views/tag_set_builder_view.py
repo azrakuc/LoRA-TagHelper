@@ -6,20 +6,22 @@
 """
 
 import logging
-from collections import Counter
 from pathlib import Path
 from typing import List, Optional
 
-from PySide6.QtCore import QItemSelectionModel, QModelIndex, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QItemSelectionModel, QModelIndex, QSize, Qt, QTimer
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QComboBox, QDialog, QDialogButtonBox, QGroupBox, QHBoxLayout, QLabel,
-    QLineEdit, QListView, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSplitter, QVBoxLayout, QWidget,
+    QAbstractItemView, QApplication, QDialog, QDialogButtonBox, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
+    QListView, QMessageBox, QPlainTextEdit, QPushButton, QSplitter, QVBoxLayout, QWidget,
 )
 
 from core.emotion_dictionary import find_emotion_name
 from core.emotion_sort import emotion_order
 from core.i18n import tr
-from core.tag_set import TagSetEntry, format_publish_text, load_tag_sets, normalize_entries, save_tag_sets
+from core.tag_set import (
+    TagSetEntry, expression_child_ranges, find_expression_block, format_publish_text, load_tag_sets,
+    normalize_entries, save_tag_sets,
+)
 from core.tag_parser import parse_tags
 from core.tag_set_extract import load_excluded_tags, save_excluded_tags
 from ui.dialogs import SAVE_CHOICE_CANCEL, SAVE_CHOICE_SAVE, ask_save_tag_sets
@@ -28,19 +30,14 @@ from ui.thumbnails import ThumbnailIconCache
 from ui.views.tag_editor_models import ImageListModel, Index
 from ui.views.tag_set_emotion_sort import classify_expressions
 from ui.views.tag_set_extract_dialog import TagSetExtractDialog
-from ui.widgets.tag_autocomplete_text_edit import TagAutocompleteTextEdit
 from ui.widgets.tag_set_dictionary_dialog import TagSetDictionaryDialog
+from ui.widgets.tag_set_rows import TagSetRow, TagSetRowsEditor
 
 logger = logging.getLogger(__name__)
 
 THUMBNAIL_SIZE = 64
-CHILD_INDENT = 24            # 子の行を右へ寄せる幅（px）
-NAME_COLUMN_WIDTH = 280
-TAGS_EDIT_HEIGHT = 76
 SPLITTER_SIZES = (280, 900)
 PUBLISH_DIALOG_SIZE = (700, 500)
-DUPLICATE_NAME_STYLE = "QComboBox { border: 2px solid #f59e0b; } QComboBox QLineEdit { color: #fbbf24; }"
-EXPRESSION_HEADING_WORDS = ("表情", "感情", "expression")    # 並べ替える見出し（親の名前にどれかがある）
 
 
 class _CaptionImageModel(ImageListModel):
@@ -51,132 +48,6 @@ class _CaptionImageModel(ImageListModel):
             item = self.item_at(index.row())
             return item.filename if item else None
         return super().data(index, role)
-
-
-class _NameCombo(QComboBox):
-    """セット名の欄: 自由に入力でき、登録した名前を選んで呼び出せる。"""
-
-    def __init__(self, config_mgr, text: str, parent=None):
-        super().__init__(parent)
-        self.config_mgr = config_mgr
-        self.setEditable(True)
-        self.setInsertPolicy(QComboBox.NoInsert)
-        self.setCompleter(None)                      # 入力の途中で、勝手に補わない
-        self.setFocusPolicy(Qt.StrongFocus)
-        self.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self._fill(text)
-
-    def _fill(self, text: str) -> None:
-        self.blockSignals(True)
-        self.clear()
-        if self.config_mgr is not None:
-            self.addItems(self.config_mgr.tag_set_names)
-        self.setCurrentIndex(-1)
-        self.setEditText(text)
-        self.blockSignals(False)
-
-    def showPopup(self):
-        self._fill(self.currentText())               # 開くたびに、今の登録を出す
-        super().showPopup()
-
-    def wheelEvent(self, event):
-        event.ignore()      # 一覧のスクロール中に、名前が変わらないように
-
-
-class _TagSetRow(QWidget):
-    """タグセットの 1 行: 左に親・子と名前、右にタグ。"""
-
-    changed = Signal()
-    move_requested = Signal(object, int)     # (行, -1 で上へ・+1 で下へ)
-    remove_requested = Signal(object)
-    register_requested = Signal(str)
-
-    def __init__(self, entry: TagSetEntry, suggester=None, config_mgr=None, parent=None):
-        super().__init__(parent)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        name_column = QWidget()
-        name_column.setFixedWidth(NAME_COLUMN_WIDTH)
-        left = QVBoxLayout(name_column)
-        left.setContentsMargins(0, 0, 0, 0)
-        self.combo_kind = QComboBox()
-        self.combo_kind.addItem(tr("親"), False)
-        self.combo_kind.addItem(tr("子（上の親の派生）"), True)
-        self.combo_kind.setCurrentIndex(1 if entry.is_child else 0)
-        left.addWidget(self.combo_kind)
-        name_row = QHBoxLayout()
-        self.combo_name = _NameCombo(config_mgr, entry.name)
-        self.edit_name = self.combo_name.lineEdit()
-        self.edit_name.setCursorPosition(0)       # 長い名前は、先頭から見せる
-        self.edit_name.setPlaceholderText(tr("例: トリガー (Trigger)"))
-        name_row.addWidget(self.combo_name, stretch=1)
-        self.btn_register = QPushButton("★")
-        self.btn_register.setToolTip(tr("この名前を「よく使うセット名」に登録します"))
-        self.btn_register.setEnabled(config_mgr is not None)
-        self.btn_register.clicked.connect(self._request_register)
-        name_row.addWidget(self.btn_register)
-        left.addLayout(name_row)
-        left.addStretch()
-        layout.addWidget(name_column)
-        self.edit_tags = TagAutocompleteTextEdit()
-        self.edit_tags.setAcceptRichText(False)
-        self.edit_tags.setTabChangesFocus(True)
-        self.edit_tags.setPlaceholderText(tr("タグ（カンマ区切り）"))
-        self.edit_tags.setFixedHeight(TAGS_EDIT_HEIGHT)
-        self.edit_tags.set_suggester(suggester)
-        self.edit_tags.setPlainText(entry.tags)
-        layout.addWidget(self.edit_tags, stretch=1)
-        buttons = QVBoxLayout()
-        self.btn_up = QPushButton("↑")
-        self.btn_up.setToolTip(tr("上へ移動"))
-        self.btn_down = QPushButton("↓")
-        self.btn_down.setToolTip(tr("下へ移動"))
-        self.btn_remove = QPushButton("✕")
-        self.btn_remove.setToolTip(tr("この行を削除"))
-        for button in (self.btn_up, self.btn_down, self.btn_remove):
-            buttons.addWidget(button)
-        buttons.addStretch()
-        layout.addLayout(buttons)
-        self._apply_indent()
-        self.combo_kind.currentIndexChanged.connect(self._on_kind_changed)
-        self.edit_name.textChanged.connect(self._on_edited)
-        self.edit_tags.textChanged.connect(self._on_edited)
-        self.btn_up.clicked.connect(self._request_up)
-        self.btn_down.clicked.connect(self._request_down)
-        self.btn_remove.clicked.connect(self._request_remove)
-
-    def set_duplicate(self, duplicate: bool) -> None:
-        """同じ名前の行があれば、名前の欄に色を付ける。"""
-        style = DUPLICATE_NAME_STYLE if duplicate else ""
-        if style != self.combo_name.styleSheet():
-            self.combo_name.setStyleSheet(style)
-            self.combo_name.setToolTip(tr("同じ名前の行があります") if duplicate else "")
-
-    def entry(self) -> TagSetEntry:
-        return TagSetEntry(self.edit_name.text(), self.edit_tags.toPlainText(), bool(self.combo_kind.currentData()))
-
-    def _apply_indent(self) -> None:
-        indent = CHILD_INDENT if self.combo_kind.currentData() else 0
-        self.layout().setContentsMargins(indent, 0, 0, 0)
-
-    def _on_kind_changed(self, _index: int) -> None:
-        self._apply_indent()
-        self.changed.emit()
-
-    def _on_edited(self, *_args) -> None:
-        self.changed.emit()
-
-    def _request_register(self) -> None:
-        self.register_requested.emit(self.edit_name.text())
-
-    def _request_up(self) -> None:
-        self.move_requested.emit(self, -1)
-
-    def _request_down(self) -> None:
-        self.move_requested.emit(self, 1)
-
-    def _request_remove(self) -> None:
-        self.remove_requested.emit(self)
 
 
 class PublishDialog(QDialog):
@@ -212,8 +83,6 @@ class TagSetBuilderView(QWidget):
         super().__init__(parent)
         self.dataset = dataset
         self.config_mgr = config_mgr
-        self.suggester = suggester
-        self.rows: List[_TagSetRow] = []
         self._folder: Optional[Path] = None      # タグセットを読んだフォルダ（保存先）
         self._saved: List[TagSetEntry] = []      # ファイルの中身
         self._can_save = False                   # ファイルを読めなかったときは、上書きしない
@@ -222,12 +91,12 @@ class TagSetBuilderView(QWidget):
         self._filter_timer.setSingleShot(True)
         self._filter_timer.setInterval(200)
         self._filter_timer.timeout.connect(self._apply_filter)
-        self._build_ui()
+        self._build_ui(suggester)
         self.reload()
         self.refresh()
 
     # ================================================================ 画面
-    def _build_ui(self) -> None:
+    def _build_ui(self, suggester) -> None:
         layout = QVBoxLayout(self)
         splitter = QSplitter(Qt.Horizontal)
 
@@ -261,18 +130,15 @@ class TagSetBuilderView(QWidget):
 
         sets_box = QGroupBox(tr("タグセット"))
         sets_layout = QVBoxLayout(sets_box)
-        container = QWidget()
-        self.rows_layout = QVBoxLayout(container)
-        self.rows_layout.addStretch()
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(container)
-        sets_layout.addWidget(scroll)
+        self.editor = TagSetRowsEditor(suggester, self.config_mgr)
+        self.editor.changed.connect(self._update_state)
+        self.editor.register_requested.connect(self.register_name)
+        sets_layout.addWidget(self.editor)
         buttons = QHBoxLayout()
         self.btn_add = QPushButton(tr("＋ 追加"))
-        self.btn_add.clicked.connect(self.add_parent_row)
+        self.btn_add.clicked.connect(self.editor.add_parent_row)
         self.btn_add_child = QPushButton(tr("＋ 子を追加"))
-        self.btn_add_child.clicked.connect(self.add_child_row)
+        self.btn_add_child.clicked.connect(self.editor.add_child_row)
         buttons.addWidget(self.btn_add)
         buttons.addWidget(self.btn_add_child)
         self.btn_extract = QPushButton(tr("🎭 プロンプトセット抽出"))
@@ -307,9 +173,7 @@ class TagSetBuilderView(QWidget):
         layout.addWidget(splitter)
 
     def set_suggester(self, suggester) -> None:
-        self.suggester = suggester
-        for row in self.rows:
-            row.edit_tags.set_suggester(suggester)
+        self.editor.set_suggester(suggester)
 
     # ================================================================ 画像
     def refresh(self) -> None:
@@ -393,35 +257,22 @@ class TagSetBuilderView(QWidget):
         if message:
             self.lbl_status.setText(message)
 
+    @property
+    def rows(self) -> List[TagSetRow]:
+        return self.editor.rows
+
     def entries(self) -> List[TagSetEntry]:
-        return [row.entry() for row in self.rows]
+        return self.editor.entries()
 
     def is_modified(self) -> bool:
-        return self._folder is not None and normalize_entries(self.entries()) != self._saved
+        return self._is_modified(self.entries())
+
+    def _is_modified(self, entries) -> bool:
+        return self._folder is not None and normalize_entries(entries) != self._saved
 
     def _set_rows(self, entries) -> None:
-        for row in list(self.rows):
-            self._drop_row(row)
-        for entry in entries:
-            self._insert_row(entry)
+        self.editor.set_entries(entries)
         self._update_state()
-
-    def _insert_row(self, entry: TagSetEntry, index: Optional[int] = None) -> "_TagSetRow":
-        index = len(self.rows) if index is None else index
-        row = _TagSetRow(entry, self.suggester, self.config_mgr)
-        row.register_requested.connect(self.register_name)
-        row.changed.connect(self._update_state)
-        row.move_requested.connect(self.move_row)
-        row.remove_requested.connect(self.remove_row)
-        self.rows_layout.insertWidget(index, row)   # 末尾なら、余白の前
-        self.rows.insert(index, row)
-        return row
-
-    def _drop_row(self, row: "_TagSetRow") -> None:
-        self.rows.remove(row)
-        self.rows_layout.removeWidget(row)
-        row.hide()
-        row.deleteLater()    # 行のボタンの処理中に消すので、すぐには壊さない
 
     def register_name(self, name: str) -> None:
         """名前を「よく使うセット名」に足して、設定に保存する。"""
@@ -435,31 +286,6 @@ class TagSetBuilderView(QWidget):
         self.config_mgr.tag_set_names = names + [name]
         self.config_mgr.save()
         self.lbl_status.setText(tr("「{name}」をよく使うセット名に登録しました。", name=name))
-
-    def add_parent_row(self) -> None:
-        self._add_row(TagSetEntry())
-
-    def add_child_row(self) -> None:
-        self._add_row(TagSetEntry(is_child=True))
-
-    def _add_row(self, entry: TagSetEntry) -> None:
-        self._insert_row(entry).edit_name.setFocus()
-        self._update_state()
-
-    def move_row(self, row: "_TagSetRow", step: int) -> None:
-        index = self.rows.index(row)
-        target = index + step
-        if not 0 <= target < len(self.rows):
-            return
-        self.rows.pop(index)
-        self.rows.insert(target, row)
-        self.rows_layout.removeWidget(row)
-        self.rows_layout.insertWidget(target, row)
-        self._update_state()
-
-    def remove_row(self, row: "_TagSetRow") -> None:
-        self._drop_row(row)
-        self._update_state()
 
     # ================================================================ プロンプトセット抽出
     def _update_extract_button(self, *_args) -> None:
@@ -500,45 +326,23 @@ class TagSetBuilderView(QWidget):
             except OSError as error:
                 self.lbl_status.setText(tr("除外したタグを覚えられませんでした: {error}", error=error))
 
-    def _heading_range(self, heading: str):
-        """見出し（親）の行と、続く子の行の範囲 (開始, 終わり)。見出しがなければ None。"""
-        for start, row in enumerate(self.rows):
-            entry = row.entry()
-            if not entry.is_child and entry.name.strip() == heading:
-                end = start + 1
-                while end < len(self.rows) and self.rows[end].entry().is_child:
-                    end += 1
-                return start, end
-        return None
-
     def _child_tags(self, heading: str) -> List[str]:
-        found = self._heading_range(heading)
-        return [row.entry().tags for row in self.rows[found[0] + 1:found[1]]] if found else []
+        entries = self.entries()
+        found = find_expression_block(entries, heading)
+        return [entry.tags for entry in entries[found[0] + 1:found[1]]] if found else []
 
-    def _add_under_heading(self, heading: str, entries: List[TagSetEntry]) -> None:
-        if not entries:
+    def _add_under_heading(self, heading: str, added: List[TagSetEntry]) -> None:
+        """表情の見出しの最後の子の後に足す。見出しがなければ、heading の行を末尾に作る。"""
+        if not added:
             return
-        found = self._heading_range(heading)
+        entries = self.entries()
+        found = find_expression_block(entries, heading)
         if found is None:
-            self._insert_row(TagSetEntry(heading))
-        end = found[1] if found else len(self.rows)
-        for offset, entry in enumerate(entries):
-            self._insert_row(entry, end + offset)
-        self._update_state()
+            self.editor.insert_entries(len(entries), [TagSetEntry(heading), *added])
+        else:
+            self.editor.insert_entries(found[1], added)
 
     # ================================================================ 喜怒哀楽の並べ替え
-    def _expression_blocks(self, minimum: int = 2) -> List[tuple]:
-        """表情の見出し（親）の下の、子の行の範囲 (開始, 終わり)。子が minimum 行以上のものだけ。"""
-        blocks, start, wanted = [], 0, False
-        for index, entry in enumerate(self.entries() + [TagSetEntry()]):    # 末尾の番兵で、最後の範囲を閉じる
-            if entry.is_child:
-                continue
-            if wanted and index - start >= minimum:
-                blocks.append((start, index))
-            start = index + 1
-            wanted = any(word in entry.name.lower() for word in EXPRESSION_HEADING_WORDS)
-        return blocks
-
     def assign_emotion_names(self) -> None:
         """表情の見出しの下の行のうち、タグが感情の辞書に当てはまる行の名前を、辞書の名前にする。"""
         rules = self.config_mgr.emotion_rules if self.config_mgr else []
@@ -546,15 +350,14 @@ class TagSetBuilderView(QWidget):
             rules = self._offer_emotion_dictionary()
         if not rules:
             return
-        rows = [row for start, end in self._expression_blocks(1) for row in self.rows[start:end]]
+        rows = [row for start, end in expression_child_ranges(self.entries()) for row in self.rows[start:end]]
         unmatched = 0
         for row in rows:
             name = find_emotion_name(parse_tags(row.entry().tags), rules)
             if name is None:
                 unmatched += 1
             else:
-                row.edit_name.setText(name)
-                row.edit_name.setCursorPosition(0)
+                row.set_name(name)
         self._update_state()
         self.lbl_status.setText(tr("{count} 行に名前を付けました（辞書に当てはまらない行: {unmatched}）。",
                                    count=len(rows) - unmatched, unmatched=unmatched))
@@ -575,12 +378,12 @@ class TagSetBuilderView(QWidget):
         return self.config_mgr.emotion_rules
 
     def sort_by_emotion(self) -> None:
-        blocks = self._expression_blocks()
+        entries = self.entries()
+        blocks = expression_child_ranges(entries, minimum=2)
         if not blocks:
             QMessageBox.information(self, tr("喜怒哀楽で並べ替え"), tr(
                 "並べ替える行がありません。名前に「表情」「感情」「expression」がある親の下に、子の行が 2 つ以上必要です。"))
             return
-        entries = self.entries()
         targets = [entries[index] for start, end in blocks for index in range(start, end)]
         found = classify_expressions(self, targets)
         if found is None:
@@ -590,33 +393,23 @@ class TagSetBuilderView(QWidget):
         for start, end in blocks:     # 見出しごとに、その中だけで並べ替える
             size = end - start
             order = emotion_order(targets[offset:offset + size], classes[offset:offset + size])
-            self._reorder_rows(start, [self.rows[start + i] for i in order])
+            self.editor.reorder(start, order)
             offset += size
         self._update_state()
         self.lbl_status.setText(message)
 
-    def _reorder_rows(self, start: int, rows: list) -> None:
-        for index, row in enumerate(rows, start):
-            self.rows_layout.removeWidget(row)
-            self.rows_layout.insertWidget(index, row)
-        self.rows[start:start + len(rows)] = rows
-
     def _update_state(self) -> None:
+        entries = self.entries()      # 入力のたびに呼ぶので、読み出しは 1 回にする
         loaded = self._folder is not None
-        modified = self.is_modified()
+        modified = self._is_modified(entries)
         self.btn_add.setEnabled(loaded)
         self.btn_add_child.setEnabled(loaded)
         self._update_extract_button()
         self.btn_save.setEnabled(loaded and self._can_save and modified)
-        self.btn_publish.setEnabled(bool(normalize_entries(self.entries())))
-        self.btn_sort.setEnabled(bool(self._expression_blocks()))
-        self.btn_name.setEnabled(bool(self._expression_blocks(1)))
-        names = Counter(row.edit_name.text().strip() for row in self.rows)
-        for index, row in enumerate(self.rows):
-            name = row.edit_name.text().strip()
-            row.set_duplicate(bool(name) and names[name] > 1)
-            row.btn_up.setEnabled(index > 0)
-            row.btn_down.setEnabled(index < len(self.rows) - 1)
+        self.btn_publish.setEnabled(any(e.name.strip() or parse_tags(e.tags) for e in entries))
+        self.btn_sort.setEnabled(bool(expression_child_ranges(entries, minimum=2)))
+        self.btn_name.setEnabled(bool(expression_child_ranges(entries)))
+        self.editor.update_marks(entries)
         self.lbl_status.setText(tr("● 未保存の変更があります") if modified else "")
 
     def save(self) -> bool:
@@ -655,7 +448,9 @@ class TagSetBuilderView(QWidget):
         return format_publish_text(self.entries())
 
     def show_publish_dialog(self) -> None:
-        PublishDialog(self.publish_text(), self).exec()
+        dialog = PublishDialog(self.publish_text(), self)
+        dialog.exec()
+        dialog.deleteLater()
 
 
 __all__ = ["PublishDialog", "TagSetBuilderView"]

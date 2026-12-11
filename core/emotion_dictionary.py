@@ -6,6 +6,7 @@
 
 import json
 from dataclasses import dataclass
+from functools import cached_property
 from typing import List, Optional, Sequence, Tuple
 
 from .tag_dictionary import normalize_tag
@@ -17,6 +18,11 @@ class EmotionRule:
     name: str
     tags: Tuple[str, ...]   # すべてある画像に当てはまる
 
+    @cached_property
+    def condition(self) -> frozenset:
+        """照合に使う形のタグの組。同じ登録を何度も照合するので、1 回だけ作る。"""
+        return _condition(self.tags)
+
 
 def _condition(tags: Sequence[str]) -> frozenset:
     return frozenset(normalize_tag(tag) for tag in tags)
@@ -25,14 +31,14 @@ def _condition(tags: Sequence[str]) -> frozenset:
 def find_emotion_name(tags: Sequence[str], rules: Sequence[EmotionRule]) -> Optional[str]:
     """当てはまる登録の名前。なければ None。"""
     present = _condition(tags)
-    matched = [rule for rule in rules if rule.tags and _condition(rule.tags) <= present]
-    return max(matched, key=lambda rule: len(_condition(rule.tags))).name if matched else None
+    matched = [rule for rule in rules if rule.tags and rule.condition <= present]
+    return max(matched, key=lambda rule: len(rule.condition)).name if matched else None
 
 
 def merge_rules(current: Sequence[EmotionRule], added: Sequence[EmotionRule]) -> List[EmotionRule]:
     """added を足す。条件のタグの組が同じ登録は、added の名前にする。"""
-    merged = {_condition(rule.tags): rule for rule in current}
-    merged.update((_condition(rule.tags), rule) for rule in added)
+    merged = {rule.condition: rule for rule in current}
+    merged.update((rule.condition, rule) for rule in added)
     return list(merged.values())
 
 
@@ -55,24 +61,31 @@ def parse_replacement_json(text: str) -> List[EmotionRule]:
     return rules
 
 
+def parse_expression_line(line: str) -> Optional[EmotionRule]:
+    """「名前 (条件のタグ, ...)」の 1 行。名前は行の全体、条件は末尾の括弧の中。条件がなければ None。"""
+    line = line.strip()
+    start = line.rfind(" (")        # タグの中の括弧（:( など）は、空白を前に置かない
+    if start >= 0:
+        start += 1
+    else:
+        start = line.rfind("(")
+    if start < 0 or not line.endswith(")"):
+        return None
+    tags = tuple(parse_tags(line[start + 1:-1]))
+    return EmotionRule(line, tags) if tags else None
+
+
 def parse_expression_text(text: str) -> Tuple[List[EmotionRule], int]:
     """1 行に「名前 (条件のタグ, ...)」を書いた一覧（civitai-tagwork の expression.txt）を読む。
 
     名前は行の全体（例: ``猫口笑顔 (smile, :3)``）、条件は末尾の括弧の中。(登録, 条件がなくて飛ばした行の数) を返す。
     """
-    rules, skipped = [], 0
-    for line in (line.strip() for line in text.splitlines()):
-        if not line:
-            continue
-        start = line.rfind(" (")        # タグの中の括弧（:( など）は、空白を前に置かない
-        if start < 0:
-            start = line.rfind("(")
-        tags = tuple(parse_tags(line[start + 1 + line[start:].startswith(" "):-1])) if start >= 0 else ()
-        if line.endswith(")") and tags:
-            rules.append(EmotionRule(line, tags))
-        else:
-            skipped += 1
-    return rules, skipped
+    parsed = [parse_expression_line(line) for line in text.splitlines() if line.strip()]
+    rules = [rule for rule in parsed if rule]
+    return rules, len(parsed) - len(rules)
 
 
-__all__ = ["EmotionRule", "find_emotion_name", "merge_rules", "parse_expression_text", "parse_replacement_json"]
+__all__ = [
+    "EmotionRule", "find_emotion_name", "merge_rules", "parse_expression_line", "parse_expression_text",
+    "parse_replacement_json",
+]

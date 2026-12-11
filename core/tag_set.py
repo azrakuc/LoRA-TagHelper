@@ -4,22 +4,18 @@
 作業記録（state.json）とは別のファイルなので、「作業記録を消す」では消えない。タグと ``.txt`` には触れない。
 """
 
-import json
-import logging
-import os
-import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Sequence, Union
+from typing import List, Optional, Sequence, Tuple, Union
 
-from .file_safety import backup_corrupt_file
+from .file_safety import load_json_or_backup, write_json
 from .tag_parser import deduplicate_tags, format_tags, parse_tags
 from .work_record import STATE_DIR_NAME
 
-logger = logging.getLogger(__name__)
-
 TAG_SETS_FILE_NAME = "tag_sets.json"
 TAG_SETS_VERSION = 1
+# 表情の見出し（親の名前にどれかがある）。抽出の登録先・自動の名前付け・並べ替えで使う
+EXPRESSION_HEADING_WORDS = ("表情", "感情", "expression")
 
 
 @dataclass(frozen=True)
@@ -53,8 +49,48 @@ def format_publish_text(entries: Sequence[TagSetEntry]) -> str:
     return "\n".join(lines)
 
 
+def is_expression_heading(name: str) -> bool:
+    return any(word in name.lower() for word in EXPRESSION_HEADING_WORDS)
+
+
+def _block_end(entries: Sequence[TagSetEntry], start: int) -> int:
+    """start の親に続く、子の行の終わり（その次の番号）。"""
+    end = start + 1
+    while end < len(entries) and entries[end].is_child:
+        end += 1
+    return end
+
+
+def find_expression_block(entries: Sequence[TagSetEntry], heading: str) -> Optional[Tuple[int, int]]:
+    """表情の見出し（親）の行と、続く子の行の範囲 (開始, 終わり)。見出しがなければ None。
+
+    heading（今の言語の見出し）と同じ名前を先に使う。なければ、表情の言葉がある最初の親
+    （別の言語の表示で作った見出しにも続けて登録する）。
+    """
+    parents = [(index, e.name.strip()) for index, e in enumerate(entries) if not e.is_child]
+    start = next((index for index, name in parents if name == heading), None)
+    if start is None:
+        start = next((index for index, name in parents if is_expression_heading(name)), None)
+    return None if start is None else (start, _block_end(entries, start))
+
+
+def expression_child_ranges(entries: Sequence[TagSetEntry], minimum: int = 1) -> List[Tuple[int, int]]:
+    """表情の見出しの下の、子の行の範囲 (開始, 終わり)。子が minimum 行以上のものだけ。"""
+    ranges = []
+    for index, entry in enumerate(entries):
+        if not entry.is_child and is_expression_heading(entry.name):
+            end = _block_end(entries, index)
+            if end - index - 1 >= minimum:
+                ranges.append((index + 1, end))
+    return ranges
+
+
 def tag_sets_path(folder: Union[str, Path]) -> Path:
     return Path(folder) / STATE_DIR_NAME / TAG_SETS_FILE_NAME
+
+
+def _parse_tag_sets(content) -> List[TagSetEntry]:
+    return [TagSetEntry(str(s["name"]), str(s["tags"]), bool(s.get("child", False))) for s in content["sets"]]
 
 
 def load_tag_sets(folder: Union[str, Path]) -> List[TagSetEntry]:
@@ -63,20 +99,7 @@ def load_tag_sets(folder: Union[str, Path]) -> List[TagSetEntry]:
     読めない（権限など）ときは OSError。中身が壊れているときは、ファイルを退避してから ValueError。
     退避できなければ OSError（上書きして失わないように、呼び出し側は保存させない）。
     """
-    path = tag_sets_path(folder)
-    try:
-        data = path.read_bytes()
-    except FileNotFoundError:
-        return []
-    try:
-        sets = json.loads(data.decode("utf-8"))["sets"]
-        return [TagSetEntry(str(s["name"]), str(s["tags"]), bool(s.get("child", False))) for s in sets]
-    except (ValueError, KeyError, TypeError, AttributeError) as error:
-        logger.warning("タグセットのファイルが壊れています (%s): %s", path, error)
-        backup = backup_corrupt_file(path, "タグセット")
-        if backup is None:
-            raise OSError(f"cannot move the broken file: {path}") from error
-        raise ValueError(backup.name) from error
+    return load_json_or_backup(tag_sets_path(folder), "タグセット", _parse_tag_sets) or []
 
 
 def save_tag_sets(folder: Union[str, Path], entries: Sequence[TagSetEntry]) -> None:
@@ -89,19 +112,8 @@ def save_tag_sets(folder: Union[str, Path], entries: Sequence[TagSetEntry]) -> N
     write_json(path, {"version": TAG_SETS_VERSION, "sets": sets})
 
 
-def write_json(path: Path, content: dict) -> None:
-    """一時ファイルに書いてから置き換える。書けなければ OSError（前のファイルは残る）。"""
-    data = json.dumps(content, ensure_ascii=False, indent=1)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
-    try:
-        temporary.write_text(data, encoding="utf-8")
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
 __all__ = [
-    "TAG_SETS_FILE_NAME", "TagSetEntry", "format_publish_text", "load_tag_sets", "normalize_entries",
-    "normalize_tags", "save_tag_sets", "tag_sets_path", "write_json",
+    "EXPRESSION_HEADING_WORDS", "TAG_SETS_FILE_NAME", "TagSetEntry", "expression_child_ranges",
+    "find_expression_block", "format_publish_text", "is_expression_heading", "load_tag_sets", "normalize_entries",
+    "normalize_tags", "save_tag_sets", "tag_sets_path",
 ]

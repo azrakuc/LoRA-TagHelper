@@ -1,13 +1,15 @@
 """設定画面「🤖 AIタグ補完」タブ（LLM の接続先・APIキー・上限・節約設定）."""
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QLabel, QLineEdit, QScrollArea,
-    QSpinBox, QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QCompleter, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
+    QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from core.ai_assist import AISettings, get_api_key, set_api_key
 from ui.style import LABEL_HINT, set_label_role
+from ui.widgets.translation_ui import run_with_progress
 from core.i18n import tr
 
 
@@ -16,6 +18,39 @@ def _spin(value: int, low: int, high: int) -> QSpinBox:
     box.setRange(low, high)
     box.setValue(value)
     return box
+
+
+class _ModelCombo(QComboBox):
+    """モデル名の欄: 手で入力もでき、取得した一覧から選べる（入力すると、その文字を含む候補を出す）。"""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setEditable(True)
+        self.setInsertPolicy(QComboBox.NoInsert)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        completer = QCompleter(self.model(), self)
+        completer.setFilterMode(Qt.MatchContains)
+        completer.setCaseSensitivity(Qt.CaseInsensitive)
+        completer.setCompletionMode(QCompleter.PopupCompletion)
+        self.setCompleter(completer)
+
+    def wheelEvent(self, event):
+        event.ignore()      # 設定画面のスクロール中に、モデルが変わらないように
+
+    def text(self) -> str:
+        return self.currentText().strip()
+
+    def set_text(self, text: str) -> None:
+        self.setCurrentIndex(self.findText(text))
+        self.setEditText(text)
+
+    def set_models(self, names) -> None:
+        """一覧を入れ替える。入力欄の名前は変えない（空のときは、空のまま）。"""
+        current = self.currentText()
+        self.clear()
+        self.addItems(names)
+        self.set_text(current)
 
 
 class AIAssistSettingsWidget(QScrollArea):
@@ -45,13 +80,15 @@ class AIAssistSettingsWidget(QScrollArea):
 
         gemini = QGroupBox("Gemini")
         gemini_form = QFormLayout(gemini)
-        self.gemini_model = QLineEdit()
+        self.gemini_model = _ModelCombo()
+        self.btn_gemini_models = QPushButton(tr("🔄 一覧を取得"))
+        self.btn_gemini_models.clicked.connect(self.fetch_gemini_models)
         self.gemini_thinking = QComboBox()
         self.gemini_thinking.addItems(["minimal", "low", "medium", "high", ""])
         self.gemini_key = QLineEdit()
         self.gemini_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.gemini_key.setPlaceholderText(tr("Google AI Studio のAPIキー（環境変数 GEMINI_API_KEY でも可）"))
-        gemini_form.addRow(tr("モデル"), self.gemini_model)
+        gemini_form.addRow(tr("モデル"), self._model_row(self.gemini_model, self.btn_gemini_models))
         gemini_form.addRow(tr("思考レベル（空=指定しない）"), self.gemini_thinking)
         gemini_form.addRow(tr("APIキー"), self.gemini_key)
         layout.addWidget(gemini)
@@ -60,14 +97,16 @@ class AIAssistSettingsWidget(QScrollArea):
         openai_form = QFormLayout(openai)
         self.openai_url = QLineEdit()
         self.openai_url.setPlaceholderText(tr("例: http://localhost:11434/v1 または https://api.openai.com/v1"))
-        self.openai_model = QLineEdit()
+        self.openai_model = _ModelCombo()
+        self.btn_openai_models = QPushButton(tr("🔄 一覧を取得"))
+        self.btn_openai_models.clicked.connect(self.fetch_openai_models)
         self.openai_key = QLineEdit()
         self.openai_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.openai_key.setPlaceholderText(tr("ローカルLLMは空欄でOK（環境変数 OPENAI_API_KEY でも可）"))
         self.openai_json = QCheckBox(tr("JSONモードを指定（非対応サーバーは自動で無効化）"))
         self.openai_vision = QCheckBox(tr("画像入力に対応したモデル"))
         openai_form.addRow(tr("Base URL（…/v1）"), self.openai_url)
-        openai_form.addRow(tr("モデル"), self.openai_model)
+        openai_form.addRow(tr("モデル"), self._model_row(self.openai_model, self.btn_openai_models))
         openai_form.addRow(tr("APIキー"), self.openai_key)
         openai_form.addRow(self.openai_json)
         openai_form.addRow(self.openai_vision)
@@ -81,7 +120,13 @@ class AIAssistSettingsWidget(QScrollArea):
         openai_form.addRow(self.openai_url_note)
         layout.addWidget(openai)
 
-        key_note = QLabel(tr("APIキーは設定ファイルには保存せず、Windowsの資格情報マネージャーに保存します。"))
+        self.lbl_models = QLabel(tr("「一覧を取得」は、入力中の APIキーで接続先に問い合わせます。"))
+        self.lbl_models.setWordWrap(True)
+        set_label_role(self.lbl_models, LABEL_HINT)
+        layout.addWidget(self.lbl_models)
+
+        key_note = QLabel(tr("APIキーは設定ファイルには保存せず、Windowsの資格情報マネージャーに保存します。"
+                             "この PC の中だけに保存するので、配布するアプリには含まれません（使う人がそれぞれ入力します）。"))
         key_note.setWordWrap(True)
         set_label_role(key_note, LABEL_HINT)
         layout.addWidget(key_note)
@@ -130,14 +175,52 @@ class AIAssistSettingsWidget(QScrollArea):
         layout.addStretch(1)
         self.setWidget(body)
 
+    def _model_row(self, combo: _ModelCombo, button: QPushButton) -> QWidget:
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(combo, stretch=1)
+        layout.addWidget(button)
+        return row
+
+    def fetch_gemini_models(self) -> None:
+        self._fetch_models(self.gemini_model, "gemini", self.gemini_key.text().strip(), "")
+
+    def fetch_openai_models(self) -> None:
+        self._fetch_models(self.openai_model, "openai", self.openai_key.text().strip(),
+                           self.openai_url.text().strip().rstrip("/"))
+
+    def _fetch_models(self, combo: _ModelCombo, provider: str, api_key: str, base_url: str) -> None:
+        """入力中の接続先とキーでモデルの一覧を取り、combo の候補にする（別スレッドで通信する）。"""
+        from core.ai_assist.llm import LLMError, list_models
+
+        timeout = self.timeout.value()
+
+        def work(cancelled, _progress):
+            names = list_models(provider, api_key, base_url, timeout)
+            return None if cancelled() else names
+
+        try:
+            names = run_with_progress(self, tr("モデルの一覧を取得しています…"), 1, work, title=tr("モデルの一覧"))
+        except LLMError as error:
+            self.lbl_models.setText(str(error))
+            return
+        if names is None:
+            return
+        if not names:
+            self.lbl_models.setText(tr("使えるモデルがありませんでした。"))
+            return
+        combo.set_models(names)
+        self.lbl_models.setText(tr("{count} 件のモデルを取得しました。欄の右の▼から選べます。", count=len(names)))
+
     def load(self, settings: AISettings) -> None:
         self._settings = settings
         self.provider.setCurrentIndex(0 if settings.provider == "gemini" else 1)
-        self.gemini_model.setText(settings.gemini_model)
+        self.gemini_model.set_text(settings.gemini_model)
         self.gemini_thinking.setCurrentText(settings.gemini_thinking_level)
         self.gemini_key.setText(get_api_key("gemini"))
         self.openai_url.setText(settings.openai_base_url)
-        self.openai_model.setText(settings.openai_model)
+        self.openai_model.set_text(settings.openai_model)
         self.openai_key.setText(get_api_key("openai"))
         self.openai_json.setChecked(settings.openai_json_mode)
         self.openai_vision.setChecked(settings.openai_vision)
@@ -160,10 +243,10 @@ class AIAssistSettingsWidget(QScrollArea):
         base = getattr(self, "_settings", AISettings())
         return base.model_copy(update=dict(
             provider=self.provider.currentData(),
-            gemini_model=self.gemini_model.text().strip() or AISettings().gemini_model,
+            gemini_model=self.gemini_model.text() or AISettings().gemini_model,
             gemini_thinking_level=self.gemini_thinking.currentText(),
             openai_base_url=self.openai_url.text().strip().rstrip("/"),
-            openai_model=self.openai_model.text().strip(),
+            openai_model=self.openai_model.text(),
             openai_json_mode=self.openai_json.isChecked(),
             openai_vision=self.openai_vision.isChecked(),
             temperature=self.temperature.value(),

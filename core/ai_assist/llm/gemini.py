@@ -101,6 +101,15 @@ def explain_empty_response(resp, max_output_tokens: int) -> tuple[str, bool]:
     return (tr("応答が空でした（終了理由: {reason}{detail}）。[{tokens}]", reason=reason, detail=tr('、') + message if message else '', tokens=tokens)), False
 
 
+def list_gemini_models(api_key: str, timeout: int) -> list[str]:
+    """文章の生成に使えるモデルの名前（先頭の models/ は除く）。"""
+    client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=max(1, timeout) * 1000))
+    return [
+        model.name.removeprefix("models/") for model in client.models.list()
+        if model.name and "generateContent" in (model.supported_actions or [])
+    ]
+
+
 class GeminiProvider(LLMProvider):
     name = "gemini"
 
