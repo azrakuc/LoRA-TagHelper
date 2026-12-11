@@ -31,6 +31,12 @@ if HAS_QT:
 
 @unittest.skipUnless(HAS_QT, "PySide6 is not installed")
 class TranslationUITestBase(TempDirTestCase):
+    def tearDown(self):
+        # 一覧のサムネイルは別のスレッドで読む。読み終える前に、仮のフォルダを消さない
+        from ui.thumbnails import get_thumbnail_loader
+        get_thumbnail_loader().stop_all()
+        super().tearDown()
+
     def setUp(self):
         super().setUp()
         self.dictionary_path = self.tmp / "dict.json"
