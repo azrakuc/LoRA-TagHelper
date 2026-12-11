@@ -402,7 +402,7 @@ class TagSetBuilderView(QWidget):
         answer = QMessageBox.question(
             self, tr("感情の辞書が空です"),
             tr("名前を付けるには、感情の辞書の登録が必要です。今、登録しますか？\n"
-               "（［ファイルから読み込む...］で expression.txt を取り込めます）"))
+               "（［ファイルから読み込む...］で expression.txt や tag_replacement.json を取り込めます）"))
         if answer != QMessageBox.Yes:
             return []
         dialog = TagSetDictionaryDialog(self.config_mgr, self)

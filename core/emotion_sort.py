@@ -35,6 +35,7 @@ def _words(group: int, weight: int, intensity: int, tags: str) -> None:
 
 _words(NEUTRAL, 3, 1, "expressionless,serious,sleepy,sleeping,peaceful,jitome")
 _words(NEUTRAL, 3, 2, "thinking")
+_words(NEUTRAL, 3, 1, "zzz,tired")
 _words(JOY, 2, 2, "smile,light smile,:3,smug,smirk,proud,cheerful")
 _words(JOY, 1, 3, ":d,;d,open mouth smile")
 _words(JOY, 3, 3, "grin,doyagao,singing")
@@ -47,20 +48,25 @@ _words(SAD, 3, 2, "sad,lonely,unhappy,melancholy,gloomy,disappointed,a little sa
 _words(SAD, 4, 3, "tearful,tearing up,tears,devastated")
 _words(SAD, 5, 4, "crying")
 _words(SAD, 5, 5, "sobbing,streaming tears,crying with eyes open")
+_words(SAD, 3, 2, "sigh,lamentation")
 _words(ANGRY, 3, 2, "pout,grumpy,sulky look,annoyed,a little angry,frown")
 _words(ANGRY, 4, 3, "angry,glaring,disgust,scowl,grimace,v-shaped eyebrows,anger vein")
 _words(ANGRY, 4, 5, "shouting,clenched teeth")
+_words(ANGRY, 3, 2, "bored,displeased,dissatisfied,stern")
+_words(ANGRY, 4, 5, "furious")
 _words(SURPRISE, 3, 2, "nervous,uneasiness,sweat,sweat marks,sweatdrop,a puzzled look,perplexed,confused")
 _words(SURPRISE, 4, 3, "surprised,upset,stunned,pale face,worried,scared")
 _words(SURPRISE, 5, 4, "amazed,astonished,shocked")
+_words(SURPRISE, 3, 2, "disconcerted,stressed,wince")
+_words(SURPRISE, 4, 3, "frightened,afraid")
 
 # 名前に含まれる言葉（利用者が付けた名前なので、タグより重くする）
 _NAME_WORDS = [
-    (NEUTRAL, "無表情|真剣|睡眠|眠り|平和|思考"),
+    (NEUTRAL, "無表情|真剣|睡眠|眠り|お眠|寝顔|平和|思考|疲労"),
     (SHY, "照れ|恥|はにかみ"),
-    (SAD, "泣|涙|悲|寂し|落ち込|がっかり|沈み|憂鬱|暗い|不幸"),
-    (ANGRY, "怒|不満|不機嫌|睨|膨れ|ふくれ|しかめ|嫌悪|イライラ|オコ|ジト"),
-    (SURPRISE, "驚|びっくり|衝撃|放心|動揺|不安|困|神経質|青ざめ|しょぼん"),
+    (SAD, "泣|涙|悲|寂し|落ち込|がっかり|沈み|憂鬱|暗い|不幸|嘆|溜息"),
+    (ANGRY, "怒|不満|不機嫌|不快|冷徹|飽き|睨|膨れ|ふくれ|しかめ|嫌悪|イライラ|オコ|ジト"),
+    (SURPRISE, "驚|びっくり|衝撃|放心|動揺|不安|困|神経質|青ざめ|しょぼん|怯|恐|当惑|狼狽|ストレス"),
     (JOY, "笑|喜|幸せ|幸福|ドヤ|自慢|ニヤ|歌唱"),
 ]
 _NAME_WEIGHT = 8

@@ -897,7 +897,7 @@
     "除外したタグを覚えられませんでした: {error}": "Could not remember the excluded tags: {error}",
     "{count} 行に名前を付けました（辞書に当てはまらない行: {unmatched}）。": "Named {count} rows (rows not matching the dictionary: {unmatched}).",
     "感情の辞書が空です": "The emotion dictionary is empty",
-    "名前を付けるには、感情の辞書の登録が必要です。今、登録しますか？\n（［ファイルから読み込む...］で expression.txt を取り込めます）": "The emotion dictionary is needed to name rows. Fill it in now?\n(\"Import from file...\" can load expression.txt.)",
+    "名前を付けるには、感情の辞書の登録が必要です。今、登録しますか？\n（［ファイルから読み込む...］で expression.txt や tag_replacement.json を取り込めます）": "The emotion dictionary is needed to name rows. Fill it in now?\n(\"Import from file...\" can load expression.txt or tag_replacement.json.)",
     "並べ替える行がありません。名前に「表情」「感情」「expression」がある親の下に、子の行が 2 つ以上必要です。": "Nothing to sort. Two or more child rows are needed under a parent whose name contains \"expression\" (or its Japanese equivalents).",
     "● 未保存の変更があります": "● Unsaved changes",
     "タグセットを保存できませんでした:\n{error}": "Could not save the tag sets:\n{error}",
