@@ -41,7 +41,7 @@ class TagSetDictionaryDialog(QDialog):
         layout = QVBoxLayout(page)
         help_label = QLabel(tr(
             "プロンプトセット抽出で、条件のタグがすべてある画像は、ファイル名の代わりにこの名前にします。"
-            "複数当てはまるときは、タグの多いものを使います。"))
+            "複数当てはまるときは、タグの多いものを使います。条件が空の行は、名前の（）の中を条件にします。"))
         help_label.setWordWrap(True)
         layout.addWidget(help_label)
         self.table = QTableWidget(0, 2)
@@ -95,7 +95,11 @@ class TagSetDictionaryDialog(QDialog):
         for row in range(self.table.rowCount()):
             name, tags = (self.table.item(row, column).text().strip() for column in (0, 1))
             if name or tags:
-                rows.append((name, tuple(parse_tags(tags))))
+                condition = tuple(parse_tags(tags))
+                if name and not condition:      # 条件が空なら、名前の（）の中を条件にする
+                    found, _skipped = parse_expression_text(name)
+                    condition = found[0].tags if found else ()
+                rows.append((name, condition))
         return rows
 
     def rules(self) -> List[EmotionRule]:

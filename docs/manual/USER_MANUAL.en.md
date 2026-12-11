@@ -559,6 +559,10 @@ Turns the captions of several images into the tags you call when generating, one
 
 Excluded tags are remembered per dataset (`.lora_taghelper_work/tag_set_extract.json`) and start out excluded next time. Image captions are not changed.
 
+#### 🏷️ Name rows automatically
+
+Rows already extracted can also get names from the emotion dictionary. This applies to rows under parents whose name contains "expression" (or 表情 / 感情): when a row's tags match an entry, its name is overwritten (other rows are left as they are). If the dictionary is empty, you can fill it on the spot. Tags you excluded are no longer in the row, so do not exclude condition tags. In the dictionary editor, a row with an empty condition takes it from the parentheses in the name.
+
 #### 😊 Sort by emotion
 
 Sorts the child rows under parents whose name contains "expression" (or 表情 / 感情), heading by heading. The order is neutral / thinking → joy → shyness → sadness / tears → anger / discontent / disgust → surprise / agitation / anxiety → other, weaker emotions first within a group.

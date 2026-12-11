@@ -20,6 +20,7 @@ from core.emotion_dictionary import find_emotion_name
 from core.emotion_sort import emotion_order
 from core.i18n import tr
 from core.tag_set import TagSetEntry, format_publish_text, load_tag_sets, normalize_entries, save_tag_sets
+from core.tag_parser import parse_tags
 from core.tag_set_extract import load_excluded_tags, save_excluded_tags
 from ui.dialogs import SAVE_CHOICE_CANCEL, SAVE_CHOICE_SAVE, ask_save_tag_sets
 from ui.style import LABEL_HINT, LABEL_MUTED, set_label_role
@@ -28,6 +29,7 @@ from ui.views.tag_editor_models import ImageListModel, Index
 from ui.views.tag_set_emotion_sort import classify_expressions
 from ui.views.tag_set_extract_dialog import TagSetExtractDialog
 from ui.widgets.tag_autocomplete_text_edit import TagAutocompleteTextEdit
+from ui.widgets.tag_set_dictionary_dialog import TagSetDictionaryDialog
 
 logger = logging.getLogger(__name__)
 
@@ -277,13 +279,17 @@ class TagSetBuilderView(QWidget):
         self.btn_extract.setToolTip(tr("左の一覧で選んだ画像（Ctrl・Shift で複数）から、1 画像 = 1 行で登録します"))
         self.btn_extract.clicked.connect(self.extract_prompts)
         buttons.addWidget(self.btn_extract)
+        self.btn_name = QPushButton(tr("🏷️ 名前を自動で付ける"))
+        self.btn_name.setToolTip(tr("「表情」などの見出しの下の行に、タグから感情の辞書の名前を付けます"))
+        self.btn_name.clicked.connect(self.assign_emotion_names)
+        buttons.addWidget(self.btn_name)
         self.btn_sort = QPushButton(tr("😊 喜怒哀楽で並べ替え"))
         self.btn_sort.setToolTip(tr("「表情」などの見出しの下の行を、喜怒哀楽の順に並べ替えます"))
         self.btn_sort.clicked.connect(self.sort_by_emotion)
         buttons.addWidget(self.btn_sort)
         self.lbl_status = QLabel()
         set_label_role(self.lbl_status, LABEL_MUTED)
-        buttons.addWidget(self.lbl_status, stretch=1)
+        buttons.addStretch(1)
         self.btn_publish = QPushButton(tr("📄 公開用の一覧"))
         self.btn_publish.clicked.connect(self.show_publish_dialog)
         buttons.addWidget(self.btn_publish)
@@ -291,6 +297,7 @@ class TagSetBuilderView(QWidget):
         self.btn_save.clicked.connect(self.save)
         buttons.addWidget(self.btn_save)
         sets_layout.addLayout(buttons)
+        sets_layout.addWidget(self.lbl_status)     # ボタンが多いので、状況の文は下の行に出す
         right_layout.addWidget(sets_box, stretch=3)
         splitter.addWidget(right)
 
@@ -484,6 +491,9 @@ class TagSetBuilderView(QWidget):
         if not accepted:
             return
         self._add_under_heading(heading, entries)
+        if entries and not rules:
+            self.lbl_status.setText(tr(
+                "感情の辞書が空のため、行の名前はファイル名です。「名前を自動で付ける」で辞書を読み込めます。"))
         if can_remember and excluded != remembered:
             try:
                 save_excluded_tags(self._folder, excluded)
@@ -517,17 +527,52 @@ class TagSetBuilderView(QWidget):
         self._update_state()
 
     # ================================================================ 喜怒哀楽の並べ替え
-    def _expression_blocks(self) -> List[tuple]:
-        """表情の見出し（親）の下の、子の行の範囲 (開始, 終わり)。子が 2 行以上のものだけ。"""
+    def _expression_blocks(self, minimum: int = 2) -> List[tuple]:
+        """表情の見出し（親）の下の、子の行の範囲 (開始, 終わり)。子が minimum 行以上のものだけ。"""
         blocks, start, wanted = [], 0, False
         for index, entry in enumerate(self.entries() + [TagSetEntry()]):    # 末尾の番兵で、最後の範囲を閉じる
             if entry.is_child:
                 continue
-            if wanted and index - start >= 2:
+            if wanted and index - start >= minimum:
                 blocks.append((start, index))
             start = index + 1
             wanted = any(word in entry.name.lower() for word in EXPRESSION_HEADING_WORDS)
         return blocks
+
+    def assign_emotion_names(self) -> None:
+        """表情の見出しの下の行のうち、タグが感情の辞書に当てはまる行の名前を、辞書の名前にする。"""
+        rules = self.config_mgr.emotion_rules if self.config_mgr else []
+        if not rules:
+            rules = self._offer_emotion_dictionary()
+        if not rules:
+            return
+        rows = [row for start, end in self._expression_blocks(1) for row in self.rows[start:end]]
+        unmatched = 0
+        for row in rows:
+            name = find_emotion_name(parse_tags(row.entry().tags), rules)
+            if name is None:
+                unmatched += 1
+            else:
+                row.edit_name.setText(name)
+                row.edit_name.setCursorPosition(0)
+        self._update_state()
+        self.lbl_status.setText(tr("{count} 行に名前を付けました（辞書に当てはまらない行: {unmatched}）。",
+                                   count=len(rows) - unmatched, unmatched=unmatched))
+
+    def _offer_emotion_dictionary(self) -> list:
+        """辞書が空のとき、その場で登録してもらう。登録した内容を返す。"""
+        if self.config_mgr is None:
+            return []
+        answer = QMessageBox.question(
+            self, tr("感情の辞書が空です"),
+            tr("名前を付けるには、感情の辞書の登録が必要です。今、登録しますか？\n"
+               "（［ファイルから読み込む...］で expression.txt を取り込めます）"))
+        if answer != QMessageBox.Yes:
+            return []
+        dialog = TagSetDictionaryDialog(self.config_mgr, self)
+        dialog.exec()
+        dialog.deleteLater()
+        return self.config_mgr.emotion_rules
 
     def sort_by_emotion(self) -> None:
         blocks = self._expression_blocks()
@@ -565,6 +610,7 @@ class TagSetBuilderView(QWidget):
         self.btn_save.setEnabled(loaded and self._can_save and modified)
         self.btn_publish.setEnabled(bool(normalize_entries(self.entries())))
         self.btn_sort.setEnabled(bool(self._expression_blocks()))
+        self.btn_name.setEnabled(bool(self._expression_blocks(1)))
         names = Counter(row.edit_name.text().strip() for row in self.rows)
         for index, row in enumerate(self.rows):
             name = row.edit_name.text().strip()

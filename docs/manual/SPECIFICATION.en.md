@@ -279,6 +279,7 @@ The tab switches between "Tag copy" and "Edit tags" (`ui/views/tag_manager_view.
 - Excluded tags are remembered when rows are added. Remembered tags that are not on the current images are kept.
 - **Sort by emotion** (`core/emotion_sort.py`, `ui/views/tag_set_emotion_sort.py`): orders the child rows of expression headings by group and intensity (1–5). Classification uses the AI of the AI tag completion settings (40 rows per request; names and tags are sent; usage is shared) or words in the tags and names. The app does the sorting; rows missing from the AI response are classified by words.
 - Rows with the same name get a colored name box.
+- "Name rows automatically" overwrites the names of child rows of expression headings whose tags match the emotion dictionary.
 - The **emotion dictionary** (`core/emotion_dictionary.py`) and **frequently used set names** are stored in `config.json` as `emotion_rules` and `tag_set_names`, shared by all datasets. A row is named by the entry whose condition tags are all on the image (compared after normalization; more tags win), otherwise by the file name. The editor is `ui/widgets/tag_set_dictionary_dialog.py` (opened from "Dictionary settings" in tab 7; its Save button writes immediately).
 
 **Image comparison:**

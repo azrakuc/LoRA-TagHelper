@@ -25,7 +25,7 @@ if HAS_QT:
     from core.emotion_dictionary import EmotionRule
     from core.tag_set import TagSetEntry, load_tag_sets, save_tag_sets, tag_sets_path
     from core.tag_set_extract import load_excluded_tags, save_excluded_tags
-    from PySide6.QtWidgets import QDialog
+    from PySide6.QtWidgets import QDialog, QMessageBox
     from ui.dataset_events import Change
     from core.ai_assist.llm.base import LLMError, LLMResult
     from core.ai_assist.models import Usage
@@ -295,6 +295,26 @@ class TagSetBuilderViewTest(TempDirTestCase):
         self.add_expressions()
         self.view.sort_by_emotion()
         self.assertEqual(self.names()[1:4], ["泣き顔", "笑顔", "無表情"])
+
+    def test_assign_names_to_expression_rows_by_their_tags(self):
+        self.config.emotion_rules = [
+            EmotionRule("笑顔 (smile)", ("smile",)), EmotionRule("猫口笑顔 (smile, :3)", ("smile", ":3"))]
+        self.add("表情 (expression)", "")
+        self.add_child("face_01", "smile, blush")
+        self.add_child("face_02", ":3, smile")
+        self.add_child("face_03", "frown")
+        self.add("私服", "smile")
+        self.view.assign_emotion_names()
+        self.assertEqual(self.names(), ["表情 (expression)", "笑顔 (smile)", "猫口笑顔 (smile, :3)", "face_03", "私服"])
+
+    def test_empty_dictionary_is_offered_for_editing(self):
+        self.add("表情 (expression)", "")
+        self.add_child("face_01", "smile")
+        asked = CallRecorder(QMessageBox.No)
+        with mock.patch.object(tag_set_builder_view.QMessageBox, "question", asked):
+            self.view.assign_emotion_names()
+        self.assertTrue(asked.called)
+        self.assertEqual(self.names()[1], "face_01")
 
     def test_rows_with_the_same_name_are_colored(self):
         self.add("笑顔", "smile")

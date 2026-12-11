@@ -71,6 +71,12 @@ class TagSetDictionaryDialogTest(TempDirTestCase):
         self.assertEqual(saved.emotion_rules, [EmotionRule("笑顔", ("smile", ":d"))])
         self.assertEqual(saved.tag_set_names, ["制服", "水着"])
 
+    def test_empty_condition_is_taken_from_the_name(self):
+        self.dialog.add_rule()
+        self.dialog.table.item(0, 0).setText("ドヤ顔 (doyagao)")
+        self.dialog.save()
+        self.assertEqual(self.config.emotion_rules, [EmotionRule("ドヤ顔 (doyagao)", ("doyagao",))])
+
     def test_incomplete_row_is_not_saved(self):
         self.dialog.add_rule()
         self.dialog.table.item(0, 0).setText("笑顔")
