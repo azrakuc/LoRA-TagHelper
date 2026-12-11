@@ -6,20 +6,21 @@ from typing import List, Optional, Sequence
 from PySide6.QtCore import QRect, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
-    QComboBox, QHBoxLayout, QMenu, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QApplication, QComboBox, QHBoxLayout, QMenu, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
 from core.i18n import tr
 from core.tag_set import TagSetEntry
-from ui.style import GROUP_BACKGROUND_COLOR, HIGHLIGHT_BORDER_COLOR, HIGHLIGHT_TEXT_COLOR
+from ui.style import HIGHLIGHT_BORDER_COLOR, HIGHLIGHT_TEXT_COLOR, ROW_BACKGROUND_COLOR
 from ui.widgets.tag_autocomplete_text_edit import TagAutocompleteTextEdit
 
 CHILD_INDENT = 24            # 子の行を右へ寄せる幅（px）
 NAME_COLUMN_WIDTH = 280
 TAGS_EDIT_HEIGHT = 76
-GROUP_PADDING = 6            # まとまりの背景を、行より広げる幅（px）
-GROUP_RADIUS = 6
-ROW_SPACING = 20             # 行の間（まとまりの間は、ここから上下の GROUP_PADDING を引いた幅が空く）
+BACKGROUND_PADDING = 6       # 行の背景を、中身より広げる幅（px）
+BACKGROUND_RADIUS = 6
+ROW_SPACING = 22             # 行の間（背景の間には、ここから上下の BACKGROUND_PADDING を引いた幅が空く）
+GROUP_EXTRA_SPACING = 16     # 親の行の上に足す間（親子のまとまりの区切り）
 DUPLICATE_NAME_STYLE = (f"QComboBox {{ border: 2px solid {HIGHLIGHT_BORDER_COLOR}; }} "
                         f"QComboBox QLineEdit {{ color: {HIGHLIGHT_TEXT_COLOR}; }}")
 
@@ -72,7 +73,7 @@ class TagSetRow(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         name_column = QWidget()
         name_column.setFixedWidth(NAME_COLUMN_WIDTH)
-        name_column.setStyleSheet("QWidget#tagSetNameColumn { background: transparent; }")   # まとまりの背景を隠さない
+        name_column.setStyleSheet("QWidget#tagSetNameColumn { background: transparent; }")   # 行の背景を隠さない
         name_column.setObjectName("tagSetNameColumn")
         left = QVBoxLayout(name_column)
         left.setContentsMargins(0, 0, 0, 0)
@@ -114,7 +115,7 @@ class TagSetRow(QWidget):
             buttons.addWidget(button)
         buttons.addStretch()
         layout.addLayout(buttons)
-        self._apply_indent()
+        self._apply_margins()
         self.combo_kind.currentIndexChanged.connect(self._on_kind_changed)
         self.edit_name.textChanged.connect(self._on_edited)
         self.edit_tags.textChanged.connect(self._on_edited)
@@ -165,12 +166,18 @@ class TagSetRow(QWidget):
     def entry(self) -> TagSetEntry:
         return TagSetEntry(self.edit_name.text(), self.edit_tags.toPlainText(), bool(self.combo_kind.currentData()))
 
-    def _apply_indent(self) -> None:
-        indent = CHILD_INDENT if self.combo_kind.currentData() else 0
-        self.layout().setContentsMargins(indent, 0, 0, 0)
+    def background_rect(self) -> QRect:
+        """この行の背景の範囲（親の位置を基準にする）。字下げと、まとまりの区切りの間は含めない。"""
+        content = self.geometry().marginsRemoved(self.layout().contentsMargins())
+        return content.adjusted(-BACKGROUND_PADDING, -BACKGROUND_PADDING, BACKGROUND_PADDING, BACKGROUND_PADDING)
+
+    def _apply_margins(self) -> None:
+        """子は右へ寄せ、親は上を空ける。"""
+        child = self.is_child()
+        self.layout().setContentsMargins(CHILD_INDENT if child else 0, 0 if child else GROUP_EXTRA_SPACING, 0, 0)
 
     def _on_kind_changed(self, _index: int) -> None:
-        self._apply_indent()
+        self._apply_margins()
         self.changed.emit()
 
     def _on_edited(self, *_args) -> None:
@@ -199,7 +206,10 @@ class TagSetRow(QWidget):
 
 
 class _RowsContainer(QWidget):
-    """行を縦に並べる土台。親の行と、続く子の行を 1 つのまとまりとして、グレーの背景を描く。"""
+    """行を縦に並べる土台。1 行ずつ、グレーの背景を描く。
+
+    親子のまとまりは、子の字下げと、親の上の広い間で分かる。
+    """
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -207,26 +217,18 @@ class _RowsContainer(QWidget):
         layout.setSpacing(ROW_SPACING)
         layout.addStretch()
 
-    def group_rects(self) -> List[QRect]:
-        """まとまりごとの背景の範囲（上から順）。"""
-        rects: List[QRect] = []
-        for index in range(self.layout().count()):
-            row = self.layout().itemAt(index).widget()
-            if not isinstance(row, TagSetRow):      # 末尾の余白
-                continue
-            if rects and row.is_child():
-                rects[-1] = rects[-1].united(row.geometry())
-            else:
-                rects.append(row.geometry())
-        return [r.adjusted(-GROUP_PADDING, -GROUP_PADDING, GROUP_PADDING, GROUP_PADDING) for r in rects]
+    def background_rects(self) -> List[QRect]:
+        """行の背景の範囲（上から順）。"""
+        items = (self.layout().itemAt(index).widget() for index in range(self.layout().count()))
+        return [row.background_rect() for row in items if isinstance(row, TagSetRow)]    # 末尾の余白は除く
 
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(GROUP_BACKGROUND_COLOR))
-        for rect in self.group_rects():
-            painter.drawRoundedRect(rect, GROUP_RADIUS, GROUP_RADIUS)
+        painter.setBrush(QColor(ROW_BACKGROUND_COLOR))
+        for rect in self.background_rects():
+            painter.drawRoundedRect(rect, BACKGROUND_RADIUS, BACKGROUND_RADIUS)
 
 
 class TagSetRowsEditor(QScrollArea):
@@ -295,6 +297,9 @@ class TagSetRowsEditor(QScrollArea):
         return row
 
     def _drop_row(self, row: TagSetRow) -> None:
+        focused = QApplication.focusWidget()
+        if focused is not None and row.isAncestorOf(focused):
+            self.setFocus()     # そのまま消すと、ほかの行の欄へ移り、そこまでスクロールする
         self.rows.remove(row)
         self._layout.removeWidget(row)
         row.hide()
@@ -325,7 +330,7 @@ class TagSetRowsEditor(QScrollArea):
 
     def update_marks(self, entries: Sequence[TagSetEntry]) -> None:
         """entries（今の entries()）に合わせて、重なった名前の色と ↑↓ の有効・無効を付ける。"""
-        self.widget().update()      # 親と子の入れ替えや移動で、まとまりが変わる
+        self.widget().update()      # 親と子の入れ替えや移動で、背景の位置が変わる
         names = Counter(entry.name.strip() for entry in entries)
         for index, (row, entry) in enumerate(zip(self.rows, entries)):
             name = entry.name.strip()

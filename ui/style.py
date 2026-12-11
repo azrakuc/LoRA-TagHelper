@@ -12,8 +12,8 @@ from core.config_manager import TAG_LIST_FONT_SIZE_DEFAULT, TAG_LIST_FONT_SIZE_M
 HIGHLIGHT_BORDER_COLOR = "#f59e0b"
 HIGHLIGHT_TEXT_COLOR = "#fbbf24"
 
-# タグセット作成の、親と子のまとまりの背景
-GROUP_BACKGROUND_COLOR = "#303038"
+# タグセット作成の、行（1 セット）の背景
+ROW_BACKGROUND_COLOR = "#303038"
 
 # チェック印の画像（QSS の url() は区切りに / を使う）
 _ICON_DIR = (resource_dir() / "ui" / "icons").as_posix()

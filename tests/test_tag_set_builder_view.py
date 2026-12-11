@@ -104,21 +104,46 @@ class TagSetBuilderViewTest(TempDirTestCase):
         self.view.editor.remove_row(second)
         self.assertEqual([entry.name for entry in self.view.entries()], ["A"])
 
-    def test_parent_and_children_share_one_background(self):
-        self.view._set_rows([
-            TagSetEntry("A"), TagSetEntry("a1", "x", True), TagSetEntry("a2", "y", True), TagSetEntry("B", "z")])
+    def _show_rows(self, entries):
+        self.view._set_rows(entries)
         self.view.resize(1200, 900)
         self.view.show()
         QTest.qWait(50)
+
+    def test_each_row_has_its_own_background(self):
+        self._show_rows([
+            TagSetEntry("A"), TagSetEntry("a1", "x", True), TagSetEntry("a2", "y", True), TagSetEntry("B", "z")])
         container = self.view.editor.widget()
-        first, second = container.group_rects()
-        for row in self.view.rows[:3]:
-            self.assertTrue(first.contains(row.geometry()))
-        self.assertTrue(second.contains(self.view.rows[3].geometry()))
-        self.assertLess(first.bottom(), second.top())       # まとまりの間は空く
-        self.view.rows[3].combo_kind.setCurrentIndex(1)     # 子にすると、上のまとまりに入る
+        a, a1, a2, b = container.background_rects()
+        for rect, row in zip((a, a1, a2, b), self.view.rows):
+            self.assertTrue(rect.contains(row.edit_tags.geometry().translated(row.pos())))
+        inside = a1.top() - a.bottom()
+        self.assertGreater(inside, 1)                       # 親子の間も、背景はつながらない
+        self.assertGreater(a2.top() - a1.bottom(), 1)
+        self.assertGreater(b.top() - a2.bottom(), inside)   # まとまりの間は、より広く空く
+        self.assertGreater(a1.left(), a.left())             # 子の背景は右へ寄る
+        self.view.rows[3].combo_kind.setCurrentIndex(1)     # 子にすると、間が詰まって右へ寄る
         QTest.qWait(50)
-        self.assertEqual(len(container.group_rects()), 1)
+        a2, b = container.background_rects()[2:]
+        self.assertEqual(b.top() - a2.bottom(), inside)
+        self.assertEqual(b.left(), a2.left())
+        self.view.close()
+
+    def test_removing_a_row_does_not_scroll(self):
+        self._show_rows([TagSetEntry(f"set {i}", "x") for i in range(16)])
+        self.view.activateWindow()
+        editor = self.view.editor
+        bar = editor.verticalScrollBar()
+        row = editor.rows[6]
+        bar.setValue(row.y() + row.height() - editor.viewport().height())   # 消す行を、表示の下端にする
+        row.btn_remove.setFocus()
+        self.assertIs(QApplication.focusWidget(), row.btn_remove)
+        before = bar.value()
+        self.assertGreater(before, 0)
+        row.btn_remove.click()
+        QTest.qWait(50)
+        self.assertEqual(len(editor.rows), 15)
+        self.assertEqual(bar.value(), before)
         self.view.close()
 
     def test_publish_dialog_copies_all(self):
