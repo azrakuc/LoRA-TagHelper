@@ -82,6 +82,8 @@ class UpdateController(QObject):
         self._fetch = fetch
         self.app_dir = Path(app_dir)
         self.current_version = current_version
+        # 閉じてよいかを聞く関数（False なら更新しない。MainWindow が設定する）
+        self.confirm_leave: Optional[Callable[[], bool]] = None
         self._check_worker = self._check_thread = None
         self._manual_check = False
         self._download_worker = self._download_thread = None
@@ -183,6 +185,8 @@ class UpdateController(QObject):
         unsaved = self.dataset.total_modified
         if unsaved and not confirm_with_unsaved_changes(
                 self.window, tr("アプリの更新"), unsaved, tr("更新するとアプリを閉じるので、未保存の変更は失われます。更新しますか？")):
+            return False
+        if self.confirm_leave is not None and not self.confirm_leave():
             return False
         self._release = release
         self._work_dir = tempfile.mkdtemp(prefix=WORK_DIR_PREFIX)

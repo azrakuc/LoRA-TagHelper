@@ -92,7 +92,7 @@ The seven tabs along the top are meant to be worked through from left to right.
 | 3. Sort & save | Sort tags by category, review the diff and save to `.txt`. Fix dictionary categories on the spot |
 | 4. Tag manager | Switches between "Tag copy" (pick tags from a source image by category and add them to several images; integrates with an external editor) and "Edit tags" (edit the tags of the selected images together) |
 | 5. Deletion history | Browse and search the deleted-tag history, and restore from a backup |
-| 6. Tag cleansing | Sub-tabs: "Image comparison", "Statistics & checks", "🤖 AI tag completion" |
+| 6. Tag cleansing | Sub-tabs: "Tag set builder", "Image comparison", "Statistics & checks", "🤖 AI tag completion" |
 | 7. Settings | Sub-tabs: "General" (external editor, display language, app updates, thumbnail cache, work records), "Auto-delete / check tags", "Tag sorting & auto-delete", "Dictionaries" (the autocomplete dictionary, the JSON dictionary, strict mode, the category order and the user custom dictionary), "🤖 AI tag completion", "Tag translations". "Save settings" is below the tabs |
 
 ### Menu and shortcuts
@@ -259,6 +259,7 @@ The tab switches between "Tag copy" and "Edit tags" (`ui/views/tag_manager_view.
 
 | Sub-tab | What it does |
 |---|---|
+| Tag set builder | While looking at image captions, build and save named sets of tags, and copy a list for publishing |
 | Image comparison | With one image selected, lists its tags. With several, shows the common tags and differences by category, and which images have each tag |
 | Statistics & checks | Gathers tag frequency, isolated tags, images with few tags, notation variants, contradictions, tags missing from the CSV and tags missing from the dictionary into one review list |
 | 🤖 AI tag completion | The AI suggests missing tags ([4.7](#47-ai-tag-completion-sub-tab-of-tab-6)) |
@@ -267,6 +268,13 @@ The tab switches between "Tag copy" and "Edit tags" (`ui/views/tag_manager_view.
 - A tag classified into a category that is not in the category order is treated as "other", just as sorting puts it last.
 - Subcategories are not shown.
 - The logic lives in `ConfigManager.get_sort_category_classifier()`, which adds the "other" rule above to the result of `ConfigManager.get_tag_group_classifier()`. Tab 3's highlighting, tab 4 and AI tag completion use `get_tag_group_classifier()`. When the JSON dictionary cannot be read, both fall back to the built-in classification (built-in dictionary, then rules; the user custom dictionary is not used). The application still starts in this state and explains at startup how to fix it. Category names and order, translations and statistics are shown as they are without a dictionary. Sorting, the dictionary editor, saving the category order and saving a translation report an error and change nothing, and nothing is sent for automatic translation without being asked.
+
+**Tag set builder:** (`core/tag_set.py`, `ui/views/tag_set_builder_view.py`)
+- There is one list of tag sets per dataset. A row has a name, tags and parent/child (one level). Captions are not changed.
+- Saving removes surrounding spaces, empty tags and duplicates within a row (order kept; line breaks also separate tags). Rows with neither name nor tags are not saved.
+- The list for publishing puts one empty line before each parent; a child follows its parent as `- name` (no indent). Each tag line ends with `,`.
+- With unsaved changes, you are asked before loading another folder, closing, or updating from inside the app. Reloading the same folder keeps the form.
+- A broken file is moved to `.bak`. If the file cannot be read, saving is disabled.
 
 **Image comparison:**
 - You can add tags to all selected images.
@@ -484,6 +492,7 @@ Locations are decided in one place, `core/app_paths.py`. "App folder" in the tab
 | `.lora_taghelper_backups/<timestamp>/` | Each dataset folder | `.txt` backups made before saving, restoring and creating empty files | No |
 | `.lora_taghelper_backups/<name>.<timestamp>.bak` | Next to the JSON dictionary | Dictionary backups made before each update. The newest 30 per dictionary are kept; older ones are deleted at each save | No |
 | `.lora_taghelper_ai/state.json` | Each dataset folder | AI tag completion conversation state | No |
+| `.lora_taghelper_work/tag_sets.json` | Each dataset folder | Tag sets ([4.6](#46-tag-cleansing-tab-6)) | No |
 | `.lora_taghelper_work/state.json` | Each dataset folder | Work records (done and confirmed marks; [4.12](#412-work-records)) | No |
 | `output/` | App folder | Generated dictionaries and CSVs. Default CSV: `output/danbooru-machine-jp.csv`. Recommended dictionary: `output/tag_dictionary_refined.json` | No |
 | `output/thumbnail_cache/` | App folder | Thumbnail cache ([4.11](#411-thumbnail-cache)) | No |

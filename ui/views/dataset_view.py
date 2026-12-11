@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -66,6 +66,8 @@ class DatasetView(QWidget):
         self.config_mgr = config_mgr
         self.backup_mgr = backup_mgr or BackupManager()
         self.last_empty_txt_backup_path: Optional[Path] = None
+        # 別のフォルダを読み込んでよいかを聞く関数（フォルダを受け取り、False ならやめる。MainWindow が設定する）
+        self.confirm_leave: Optional[Callable[[str], bool]] = None
         self._load_thread = None
         self._load_worker = None
         self._loading_folder_path = ""
@@ -258,6 +260,8 @@ class DatasetView(QWidget):
         if not path.is_dir():
             return
         if self._load_thread and self._load_thread.isRunning():
+            return
+        if self.confirm_leave is not None and not self.confirm_leave(str(path)):
             return
 
         self.lbl_stats.setToolTip("")

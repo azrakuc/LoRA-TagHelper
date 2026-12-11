@@ -512,11 +512,35 @@ You can do the same from the menu: Tools → "⏪ Restore from a backup...".
 
 ## 9. Tab 6: Tag cleansing
 
-This tab is for reviewing the tags of the whole dataset. It has three sub-tabs.
+This tab is for reviewing the tags of the whole dataset. It has four sub-tabs.
 
-Every change made here is unsaved, and `Ctrl+Z` undoes it (`Ctrl+Y` redoes it). To write to the files, save from tab 3 or tab 4. The AI tag completion view also has its own save button.
+Apart from the tag set builder (9.1), every change made here is unsaved, and `Ctrl+Z` undoes it (`Ctrl+Y` redoes it). To write to the files, save from tab 3 or tab 4. The AI tag completion view also has its own save button.
 
-### 9.1 🖼️ Image comparison (画像比較)
+### 9.1 🧩 Tag set builder (タグセット作成)
+
+Build sets of tags to put in when generating images (trigger, outfits and so on) and turn them into a list for publishing. This sub-tab does not change image captions.
+
+- Select an image in the list on the left to see its caption at the top right (read only). You can filter by file name.
+- "+ Add" adds a row: the name on the left (for example `Trigger`), the comma-separated tags on the right. Tag suggestions are shown while typing.
+- "+ Add child" adds a variant of the parent above (for example a hairstyle). The box at the top of a row also switches between parent and child.
+- "↑" and "↓" move a row, "✕" deletes it.
+- "💾 Save" writes to `.lora_taghelper_work/tag_sets.json` in the dataset folder. Saving removes surrounding spaces, empty tags and tags repeated within a row.
+  - If there are unsaved changes when you open another folder or close the app, you are asked whether to save.
+  - "Clear work records" does not delete the tag sets.
+  - Saving here is separate from the dataset: `Ctrl+Z` does not apply to tag sets.
+- "📄 List for publishing" shows the list in the format below. "📋 Copy all" copies it.
+
+```
+Trigger
+makoto-itaru, blue eyes, orange hair,
+- hair up
+makoto-itaru, blue eyes, orange hair, hair up,
+
+casual
+casual, blue jacket, denim,
+```
+
+### 9.2 🖼️ Image comparison (画像比較)
 
 Compare the tags of several images side by side, and add or remove tags in bulk.
 
@@ -533,7 +557,7 @@ Compare the tags of several images side by side, and add or remove tags in bulk.
   - With no row selected, all shown tags are included.
 - Double-click a thumbnail to open the same detail view as tab 2.
 
-### 9.2 📊 Statistics & checks (集計・確認)
+### 9.3 📊 Statistics & checks (集計・確認)
 
 Problems across the whole dataset are gathered into one list.
 
@@ -564,7 +588,7 @@ Selecting an entry shows the matching images, the reason and suggested fixes. Yo
 - "Categorize in dictionary editor"
 - "Open selected image"
 
-### 9.3 🤖 AI tag completion (AIタグ補完)
+### 9.4 🤖 AI tag completion (AIタグ補完)
 
 Describe the scene in words, and the AI suggests the Danbooru tags that are missing.
 

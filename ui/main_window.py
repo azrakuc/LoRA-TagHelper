@@ -194,6 +194,10 @@ class MainWindow(QMainWindow):
         # アプリからの更新（v0.14.5）。起動時の確認は、起動ファイル（lora-taghelper.py）から呼ぶ
         self.update_controller = UpdateController(self, self.config_mgr, self.dataset)
         self.tabs.currentChanged.connect(self._on_tab_changed)
+        # 保存していないタグセットがあるときは、データセットの切り替え・更新の前に聞く
+        confirm_tag_sets = self.tag_cleansing_view.builder_tab.confirm_leave
+        self.dataset_view.confirm_leave = confirm_tag_sets
+        self.update_controller.confirm_leave = confirm_tag_sets
 
         main_layout.addWidget(self.tabs)
         self.setCentralWidget(central_widget)
@@ -594,6 +598,9 @@ class MainWindow(QMainWindow):
                     time.sleep(0.01)
             finally:
                 QApplication.restoreOverrideCursor()
+        if not self.tag_cleansing_view.builder_tab.confirm_leave():
+            event.ignore()
+            return
         if self.tag_cleansing_view.ai_view is not None:
             self.tag_cleansing_view.ai_view.shutdown()
         self._save_work_record()

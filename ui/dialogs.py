@@ -9,6 +9,10 @@ from core.i18n import tr
 
 FAILURE_PREVIEW_LIMIT = 5
 
+SAVE_CHOICE_SAVE = "save"
+SAVE_CHOICE_DISCARD = "discard"
+SAVE_CHOICE_CANCEL = "cancel"
+
 
 def inform_dataset_not_loaded(parent: QWidget) -> None:
     QMessageBox.information(parent, tr("情報"), tr("先にデータセットフォルダを読み込んでください。"))
@@ -25,6 +29,20 @@ def confirm_clear_work_record(parent: QWidget, folder_name: str) -> bool:
         QMessageBox.No,
     )
     return answer == QMessageBox.Yes
+
+
+def ask_save_tag_sets(parent: QWidget, folder_name: str) -> str:
+    """保存していないタグセットをどうするかを聞く（SAVE_CHOICE_*。既定は「保存」）。"""
+    answer = QMessageBox.question(
+        parent,
+        tr("タグセット"),
+        tr("データセット「{name}」のタグセットに、保存していない変更があります。保存しますか？", name=folder_name),
+        QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel,
+        QMessageBox.Save,
+    )
+    if answer == QMessageBox.Save:
+        return SAVE_CHOICE_SAVE
+    return SAVE_CHOICE_DISCARD if answer == QMessageBox.Discard else SAVE_CHOICE_CANCEL
 
 
 def confirm_with_unsaved_changes(parent: QWidget, title: str, unsaved_count: int, detail: str) -> bool:
@@ -54,6 +72,10 @@ def warn_failed_txt_creations(parent: QWidget, failures: List[Tuple[Path, str]],
 
 
 __all__ = [
+    "SAVE_CHOICE_CANCEL",
+    "SAVE_CHOICE_DISCARD",
+    "SAVE_CHOICE_SAVE",
+    "ask_save_tag_sets",
     "confirm_clear_work_record",
     "confirm_with_unsaved_changes",
     "inform_dataset_not_loaded",
