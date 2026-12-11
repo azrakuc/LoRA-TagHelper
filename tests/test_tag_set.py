@@ -16,11 +16,11 @@ ENTRIES = [
 
 
 class FormatTest(unittest.TestCase):
-    def test_publish_text_has_no_indent(self):
+    def test_publish_text_has_no_markdown_or_indent(self):
         self.assertEqual(format_publish_text(ENTRIES), "\n".join([
             "トリガー (Trigger)",
             "makoto-itaru, blue eyes,",
-            "- 髪結い (hair up) ※Trigger全文掲載",
+            "髪結い (hair up) ※Trigger全文掲載",
             "makoto-itaru, hair up,",
             "",
             "私服 (casual)",

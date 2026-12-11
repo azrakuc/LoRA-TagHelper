@@ -37,13 +37,16 @@ def normalize_entries(entries: Sequence[TagSetEntry]) -> List[TagSetEntry]:
 
 
 def format_publish_text(entries: Sequence[TagSetEntry]) -> str:
-    """公開用の一覧。親の前に空行を 1 行入れ、子は「- 名前」で親の下に続ける（字下げはしない）。"""
+    """公開用の一覧。名前とタグを 1 行ずつ並べ、親の前に空行を 1 行入れる。
+
+    転載先がマークダウンを反映しなくても同じに見えるように、記号や字下げは付けない。
+    """
     lines: List[str] = []
     for entry in normalize_entries(entries):
         if lines and not entry.is_child:
             lines.append("")
         if entry.name:
-            lines.append(f"- {entry.name}" if entry.is_child else entry.name)
+            lines.append(entry.name)
         if entry.tags:
             lines.append(entry.tags + ",")
     return "\n".join(lines)

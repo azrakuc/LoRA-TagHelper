@@ -272,7 +272,7 @@ The tab switches between "Tag copy" and "Edit tags" (`ui/views/tag_manager_view.
 **Tag set builder:** (`core/tag_set.py`, `ui/views/tag_set_builder_view.py`, `ui/widgets/tag_set_rows.py`)
 - There is one list of tag sets per dataset. A row has a name, tags and parent/child (one level). Captions are not changed.
 - Saving removes surrounding spaces, empty tags and duplicates within a row (order kept; line breaks also separate tags). Rows with neither name nor tags are not saved.
-- The list for publishing puts one empty line before each parent; a child follows its parent as `- name` (no indent). Each tag line ends with `,`.
+- The list for publishing puts one empty line before each parent; parents and children alike are written as a name line and a tag line (no Markdown markers or indents). Each tag line ends with `,`.
 - With unsaved changes, you are asked before loading another folder, closing, or updating from inside the app. Reloading the same folder keeps the form.
 - A broken file is moved to `.bak`. If the file cannot be read, saving is disabled.
 - **Prompt set extraction** (`core/tag_set_extract.py`, `ui/views/tag_set_extract_dialog.py`): from the current tags (including unsaved edits) of the selected images, makes one row per image (named after the file without extension) and adds them as children of the expression heading (a parent whose name contains "expression", 表情 or 感情; the one named like the heading of the current language first, otherwise the first one). Without such a heading, "Expression" is created. Rows with the same set of tags after excluding (order ignored), and sets already under that heading, are not added. Images with no tags left are skipped.

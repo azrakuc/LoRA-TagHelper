@@ -528,12 +528,12 @@ CSV は [booru-japanese-tag](https://github.com/boorutan/booru-japanese-tag) な
   - 保存していない変更があるまま、別のフォルダを開く・アプリを閉じるときは、保存するかを聞きます。
   - 「作業記録を消す」を押しても、タグセットは消えません。
   - 保存と取り消しは、このサブタブだけのものです。`Ctrl+Z`（データセットの Undo）の対象ではありません。
-- ［📄 公開用の一覧］で、次の形の一覧を表示します。［📋 すべてコピー］でまとめてコピーできます。
+- ［📄 公開用の一覧］で、次の形の一覧を表示します。［📋 すべてコピー］でまとめてコピーできます。名前とタグを 1 行ずつ並べ、親の前に空行を入れます。マークダウンを反映しない転載先でも同じに見えるように、箇条書きの記号や字下げは付けません。
 
 ```
 トリガー (Trigger)
 makoto-itaru, blue eyes, orange hair,
-- 髪結い (hair up)
+髪結い (hair up)
 makoto-itaru, blue eyes, orange hair, hair up,
 
 私服 (casual)

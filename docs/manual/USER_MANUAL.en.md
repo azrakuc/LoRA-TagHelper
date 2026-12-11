@@ -531,12 +531,12 @@ Build sets of tags to put in when generating images (trigger, outfits and so on)
   - If there are unsaved changes when you open another folder or close the app, you are asked whether to save.
   - "Clear work records" does not delete the tag sets.
   - Saving here is separate from the dataset: `Ctrl+Z` does not apply to tag sets.
-- "📄 List for publishing" shows the list in the format below. "📋 Copy all" copies it.
+- "📄 List for publishing" shows the list in the format below. "📋 Copy all" copies it. Names and tags go on separate lines, with an empty line before each parent. No list markers or indents are added, so it looks the same on sites that do not render Markdown.
 
 ```
 Trigger
 makoto-itaru, blue eyes, orange hair,
-- hair up
+hair up
 makoto-itaru, blue eyes, orange hair, hair up,
 
 casual

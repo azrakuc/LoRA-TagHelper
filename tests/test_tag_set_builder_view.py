@@ -100,7 +100,7 @@ class TagSetBuilderViewTest(TempDirTestCase):
         self.view.editor.move_row(second, -1)
         self.assertEqual([entry.name for entry in self.view.entries()], ["B", "A"])
         self.view.rows[1].combo_kind.setCurrentIndex(1)
-        self.assertEqual(self.view.publish_text(), "B\nb,\n- A\na,")
+        self.assertEqual(self.view.publish_text(), "B\nb,\nA\na,")
         self.view.editor.remove_row(second)
         self.assertEqual([entry.name for entry in self.view.entries()], ["A"])
 
@@ -347,7 +347,7 @@ class TagSetBuilderViewTest(TempDirTestCase):
         with mock.patch.object(tag_set_emotion_sort, "get_ai_service", lambda: None):
             self.view.sort_by_emotion()
         self.assertEqual(self.names(), ["表情 (expression)", "無表情", "笑顔", "泣き顔", "私服", "上着なし", "靴なし"])
-        self.assertEqual(self.view.publish_text().split("\n")[1], "- 無表情")
+        self.assertEqual(self.view.publish_text().split("\n")[1], "無表情")
 
     def fake_ai(self, generate):
         provider = mock.Mock()
