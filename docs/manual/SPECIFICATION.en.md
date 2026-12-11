@@ -275,6 +275,11 @@ The tab switches between "Tag copy" and "Edit tags" (`ui/views/tag_manager_view.
 - The list for publishing puts one empty line before each parent; a child follows its parent as `- name` (no indent). Each tag line ends with `,`.
 - With unsaved changes, you are asked before loading another folder, closing, or updating from inside the app. Reloading the same folder keeps the form.
 - A broken file is moved to `.bak`. If the file cannot be read, saving is disabled.
+- **Prompt set extraction** (`core/tag_set_extract.py`, `ui/views/tag_set_extract_dialog.py`): from the current tags (including unsaved edits) of the selected images, makes one row per image (named after the file without extension) and adds them as children of the parent row "Expression". Rows with the same set of tags after excluding (order ignored), and sets already under that heading, are not added. Images with no tags left are skipped.
+- Excluded tags are remembered when rows are added. Remembered tags that are not on the current images are kept.
+- **Sort by emotion** (`core/emotion_sort.py`, `ui/views/tag_set_emotion_sort.py`): orders the child rows of expression headings by group and intensity (1–5). Classification uses the AI of the AI tag completion settings (40 rows per request; names and tags are sent; usage is shared) or words in the tags and names. The app does the sorting; rows missing from the AI response are classified by words.
+- Rows with the same name get a colored name box.
+- The **emotion dictionary** (`core/emotion_dictionary.py`) and **frequently used set names** are stored in `config.json` as `emotion_rules` and `tag_set_names`, shared by all datasets. A row is named by the entry whose condition tags are all on the image (compared after normalization; more tags win), otherwise by the file name. The editor is `ui/widgets/tag_set_dictionary_dialog.py` (opened from "Dictionary settings" in tab 7; its Save button writes immediately).
 
 **Image comparison:**
 - You can add tags to all selected images.
@@ -493,6 +498,7 @@ Locations are decided in one place, `core/app_paths.py`. "App folder" in the tab
 | `.lora_taghelper_backups/<name>.<timestamp>.bak` | Next to the JSON dictionary | Dictionary backups made before each update. The newest 30 per dictionary are kept; older ones are deleted at each save | No |
 | `.lora_taghelper_ai/state.json` | Each dataset folder | AI tag completion conversation state | No |
 | `.lora_taghelper_work/tag_sets.json` | Each dataset folder | Tag sets ([4.6](#46-tag-cleansing-tab-6)) | No |
+| `.lora_taghelper_work/tag_set_extract.json` | Each dataset folder | Tags excluded in prompt set extraction | No |
 | `.lora_taghelper_work/state.json` | Each dataset folder | Work records (done and confirmed marks; [4.12](#412-work-records)) | No |
 | `output/` | App folder | Generated dictionaries and CSVs. Default CSV: `output/danbooru-machine-jp.csv`. Recommended dictionary: `output/tag_dictionary_refined.json` | No |
 | `output/thumbnail_cache/` | App folder | Thumbnail cache ([4.11](#411-thumbnail-cache)) | No |

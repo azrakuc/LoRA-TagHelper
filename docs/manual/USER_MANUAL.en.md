@@ -524,6 +524,8 @@ Build sets of tags to put in when generating images (trigger, outfits and so on)
 - "+ Add" adds a row: the name on the left (for example `Trigger`), the comma-separated tags on the right. Tag suggestions are shown while typing.
 - "+ Add child" adds a variant of the parent above (for example a hairstyle). The box at the top of a row also switches between parent and child.
 - "↑" and "↓" move a row, "✕" deletes it.
+- Rows that share a name get a yellow border around the name box.
+- Pick a frequently used set name from "▼" in the name box. "★" registers the current name. To delete or reorder names, use tab 7 → "📚 Dictionary settings" → "🎭 Edit emotion dictionary / set names...".
 - "💾 Save" writes to `.lora_taghelper_work/tag_sets.json` in the dataset folder. Saving removes surrounding spaces, empty tags and tags repeated within a row.
   - If there are unsaved changes when you open another folder or close the app, you are asked whether to save.
   - "Clear work records" does not delete the tag sets.
@@ -539,6 +541,31 @@ makoto-itaru, blue eyes, orange hair, hair up,
 casual
 casual, blue jacket, denim,
 ```
+
+#### 🎭 Extract prompt sets (add expressions and the like in one go)
+
+Turns the captions of several images into the tags you call when generating, one row per image.
+
+1. Select images in the list on the left (`Ctrl` / `Shift` to select several).
+2. Click "🎭 Extract prompt sets".
+3. Click "×" on the tags you do not need. An excluded tag is removed from every row. "↺" restores it.
+   - Tags are listed most frequent first. A yellow border marks tags that are on every selected image (character, outfit and so on).
+4. Check the rows under "Rows to add" and click "Add".
+   - They are added as child rows under the heading row "Expression" (a row gets the name from the emotion dictionary if it matches, otherwise the file name). If the heading exists, they go after its last child.
+   - Images with the same set of tags after excluding become one row; a set already under the heading is not added again. Images with no tags left are skipped.
+5. Rename the rows as you like, then click "💾 Save".
+
+**Emotion dictionary:** in tab 7 → "📚 Dictionary settings" → "🎭 Edit emotion dictionary / set names...", register a name and its condition tags (for example name `cat-mouth smile`, condition `smile, :3`). An image that has all the condition tags gets that name. When several match, the one with more tags is used. Matching uses all tags of the image, including excluded ones. "Import from file..." takes a text file with one `name (tag, tag)` per line (for example `cat-mouth smile (smile, :3)`: the name is the whole line, the condition is in the final parentheses) or a JSON list of `replacement` and `trigger_tags` (`tag_replacement.json`). It is separate from the JSON dictionary used for sorting (tag categories). The emotion dictionary and set names are shared by all datasets.
+
+Excluded tags are remembered per dataset (`.lora_taghelper_work/tag_set_extract.json`) and start out excluded next time. Image captions are not changed.
+
+#### 😊 Sort by emotion
+
+Sorts the child rows under parents whose name contains "expression" (or 表情 / 感情), heading by heading. The order is neutral / thinking → joy → shyness → sadness / tears → anger / discontent / disgust → surprise / agitation / anxiety → other, weaker emotions first within a group.
+
+- If AI is set up (tab 7 → "🤖 AI tag completion"), you are asked whether to use it. Using it sends the row names and tags to the AI (no images). Requests count toward the same record as AI tag completion.
+- Without AI setup, if you choose not to use AI, or if the AI fails, rows are classified by words in their tags and names (`smile`, `crying`, and so on).
+- Adjust with "↑" "↓" if needed, then click "💾 Save".
 
 ### 9.2 🖼️ Image comparison (画像比較)
 

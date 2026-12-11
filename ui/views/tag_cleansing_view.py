@@ -43,7 +43,7 @@ class TagCleansingView(QWidget):
     def _init_ui(self):
         layout = QVBoxLayout(self)
         self.subtabs = QTabWidget()
-        self.builder_tab = TagSetBuilderView(self.dataset, self.suggester)
+        self.builder_tab = TagSetBuilderView(self.dataset, self.suggester, self.config_mgr)
         self.compare_tab = CompareTab(self.dataset, self.undo_stack, self.config_mgr, self.suggester)
         self.stats_tab = FindingsTab(self.dataset, self.undo_stack, self.config_mgr, self.suggester)
         for tab in (self.compare_tab, self.stats_tab):

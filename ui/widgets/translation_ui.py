@@ -224,7 +224,7 @@ class _Run(QObject):
             _active_runs.remove(self)
 
 
-def run_with_progress(parent, label: str, total: int, work):
+def run_with_progress(parent, label: str, total: int, work, title: str = ""):
     """work(cancelled, progress) を QThread（start_worker）で動かし、終わるまで進み具合を表示する（画面は固めない）。
 
     cancelled() は［中止］が押されたら（または request_cancel() が呼ばれたら）True。
@@ -232,7 +232,7 @@ def run_with_progress(parent, label: str, total: int, work):
     待つのは、この関数の中だけで回すイベントループ（busy loop ではない）。
     """
     dialog = QProgressDialog(label, tr("中止"), 0, max(1, total), parent)
-    dialog.setWindowTitle(tr("自動翻訳"))
+    dialog.setWindowTitle(title or tr("自動翻訳"))
     dialog.setWindowModality(Qt.WindowModal)
     dialog.setMinimumDuration(0)
     dialog.setValue(0)

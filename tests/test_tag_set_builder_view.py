@@ -14,17 +14,26 @@ except ImportError:
 
 if HAS_QT:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
 
     APP = QApplication.instance() or QApplication([])
 
     from core.config_manager import ConfigManager
     from core.dataset import DatasetModel
+    from core.emotion_dictionary import EmotionRule
     from core.tag_set import TagSetEntry, load_tag_sets, save_tag_sets, tag_sets_path
+    from core.tag_set_extract import load_excluded_tags, save_excluded_tags
+    from PySide6.QtWidgets import QDialog
     from ui.dataset_events import Change
+    from core.ai_assist.llm.base import LLMError, LLMResult
+    from core.ai_assist.models import Usage
+    from ui.dialogs import SORT_CHOICE_AI, SORT_CHOICE_CANCEL as SORT_CHOICE_CANCEL_SORT
     from ui.dialogs import SAVE_CHOICE_CANCEL, SAVE_CHOICE_DISCARD, SAVE_CHOICE_SAVE
     from ui.thumbnails import get_thumbnail_loader
-    from ui.views import tag_set_builder_view
+    from ui.views import tag_set_builder_view, tag_set_emotion_sort
+    from ui.views.tag_set_extract_dialog import TagSetExtractDialog
     from ui.views.tag_set_builder_view import PublishDialog, TagSetBuilderView
 
 
@@ -35,7 +44,8 @@ class TagSetBuilderViewTest(TempDirTestCase):
         self.folder = self.make_dataset_folder({"a.png": "1girl, red", "b.png": "1boy"})
         self.dataset = DatasetModel()
         self.dataset.load(str(self.folder))
-        self.view = TagSetBuilderView(self.dataset)
+        self.config = ConfigManager(self.tmp / "config.json")
+        self.view = TagSetBuilderView(self.dataset, config_mgr=self.config)
         self.addCleanup(setattr, self, "view", None)
 
     def tearDown(self):
@@ -130,6 +140,169 @@ class TagSetBuilderViewTest(TempDirTestCase):
         self.assertTrue(self.view.confirm_leave())
         self.assertEqual(self.view.rows, [])
         self.assertFalse(tag_sets_path(self.folder).exists())
+
+    def run_extract(self, result, exclude=()):
+        """抽出の画面を出さずに、exclude を × で外して result で閉じたことにする。"""
+        def exec_dialog(dialog):
+            for tag in exclude:
+                dialog.exclude(tag)
+            return result
+
+        with mock.patch.object(TagSetExtractDialog, "exec", exec_dialog):
+            self.view.extract_prompts()
+
+    def test_extract_needs_a_selection(self):
+        self.assertFalse(self.view.btn_extract.isEnabled())
+        self.view.list_images.selectAll()
+        self.assertTrue(self.view.btn_extract.isEnabled())
+
+    def test_extract_adds_rows_under_one_heading_and_remembers_excluded(self):
+        save_excluded_tags(self.folder, {"not here"})
+        self.view.list_images.selectAll()
+        self.run_extract(QDialog.Accepted, exclude=["1girl"])
+        self.assertEqual(self.view.entries(), [
+            TagSetEntry("表情 (expression)"), TagSetEntry("a", "red", True), TagSetEntry("b", "1boy", True)])
+        self.assertEqual(load_excluded_tags(self.folder), {"1girl", "not here"})
+        self.assertTrue(self.view.is_modified())
+        self.add("私服", "casual")
+        self.run_extract(QDialog.Accepted)     # 同じ画像: 覚えた除外が効くので、行は増えない
+        self.assertEqual([entry.name for entry in self.view.entries()], ["表情 (expression)", "a", "b", "私服"])
+
+    def test_new_rows_go_to_the_end_of_the_heading(self):
+        self.select(0)
+        self.run_extract(QDialog.Accepted)
+        self.add("私服", "casual")
+        self.select(1)
+        self.run_extract(QDialog.Accepted)
+        self.assertEqual([entry.name for entry in self.view.entries()], ["表情 (expression)", "a", "b", "私服"])
+
+    def test_cancelled_extract_changes_nothing(self):
+        self.view.list_images.selectAll()
+        self.run_extract(QDialog.Rejected, exclude=["1girl"])
+        self.assertEqual(self.view.entries(), [])
+        self.assertEqual(load_excluded_tags(self.folder), set())
+
+    def test_dialog_chips_exclude_and_restore(self):
+        dialog = TagSetExtractDialog([("a", ["x", "y"]), ("b", ["x"])], set())
+        self.assertEqual([button.tag for button in dialog.chips_active.buttons], ["x", "y"])
+        dialog.chips_active.buttons[0].click()
+        self.assertEqual([button.tag for button in dialog.chips_excluded.buttons], ["x"])
+        self.assertEqual(dialog.table.rowCount(), 1)
+        dialog.chips_excluded.buttons[0].click()
+        self.assertEqual(dialog.excluded_tags(), set())
+        self.assertEqual(dialog.table.rowCount(), 2)
+        dialog = None
+
+    def test_clicking_a_chip_keeps_the_scroll_position(self):
+        tags = [f"tag {i:03}" for i in range(150)]
+        dialog = TagSetExtractDialog([("a", tags), ("b", tags[1:])], set())
+        dialog.show()
+        dialog.activateWindow()
+        QTest.qWait(50)
+        bar = dialog.chips_active.verticalScrollBar()
+        self.assertGreater(bar.maximum(), 100)
+        for _ in range(3):
+            bar.setValue(60)
+            chip = next(b for b in dialog.chips_active.buttons if not b.visibleRegion().isEmpty())
+            QTest.mouseClick(chip, Qt.LeftButton)
+            QTest.qWait(50)
+            self.assertEqual(bar.value(), 60)
+        dialog.close()
+        dialog = None
+
+    def test_register_a_set_name_and_recall_it(self):
+        row = self.add("制服 (uniform)", "x")
+        row.btn_register.click()
+        row.btn_register.click()
+        saved = ConfigManager(self.tmp / "config.json").tag_set_names
+        self.assertEqual(saved, ["トリガー (Trigger)", "私服 (casual)", "制服 (uniform)"])
+        self.view.add_parent_row()
+        combo = self.view.rows[-1].combo_name
+        self.assertEqual(combo.currentText(), "")
+        combo.setCurrentIndex(combo.findText("制服 (uniform)"))
+        self.assertEqual(self.view.entries()[-1].name, "制服 (uniform)")
+
+    def test_extract_names_rows_with_the_emotion_dictionary(self):
+        self.config.emotion_rules = [EmotionRule("赤面", ("red",))]
+        self.view.list_images.selectAll()
+        self.run_extract(QDialog.Accepted)
+        self.assertEqual([entry.name for entry in self.view.entries()], ["表情 (expression)", "赤面", "b"])
+
+    def add_child(self, name, tags):
+        self.view.add_child_row()
+        row = self.view.rows[-1]
+        row.edit_name.setText(name)
+        row.edit_tags.setPlainText(tags)
+
+    def add_expressions(self):
+        self.add("表情 (expression)", "")
+        self.add_child("泣き顔", "crying")
+        self.add_child("笑顔", "smile")
+        self.add_child("無表情", "expressionless")
+        self.add("私服", "casual")
+        self.add_child("上着なし", "smile")
+        self.add_child("靴なし", "expressionless")
+
+    def names(self):
+        return [entry.name for entry in self.view.entries()]
+
+    def test_sort_without_ai_reorders_only_expression_rows(self):
+        self.add_expressions()
+        with mock.patch.object(tag_set_emotion_sort, "get_ai_service", lambda: None):
+            self.view.sort_by_emotion()
+        self.assertEqual(self.names(), ["表情 (expression)", "無表情", "笑顔", "泣き顔", "私服", "上着なし", "靴なし"])
+        self.assertEqual(self.view.publish_text().split("\n")[1], "- 無表情")
+
+    def fake_ai(self, generate):
+        provider = mock.Mock()
+        provider.generate = generate
+        service = mock.Mock()
+        service.settings.model_name, service.settings.rpd_limit = "fake", 0
+        service.tracker.today = lambda: {}
+        patcher = mock.patch.object(tag_set_emotion_sort, "_ai_provider", lambda: (provider, service))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def ask_sort(self, choice):
+        patcher = mock.patch.object(tag_set_emotion_sort, "ask_emotion_sort", CallRecorder(choice))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_sort_with_ai_follows_the_answer(self):
+        def generate(system, user, schema=None):
+            return LLMResult('{"r": [[0, 1, 1], [1, 5, 1], [2, 2, 1]]}', Usage())
+
+        self.fake_ai(generate)
+        self.ask_sort(SORT_CHOICE_AI)
+        self.add_expressions()
+        self.view.sort_by_emotion()
+        self.assertEqual(self.names()[:4], ["表情 (expression)", "泣き顔", "無表情", "笑顔"])
+
+    def test_failed_ai_sorts_by_words(self):
+        def generate(system, user, schema=None):
+            raise LLMError("offline")
+
+        self.fake_ai(generate)
+        self.ask_sort(SORT_CHOICE_AI)
+        self.add_expressions()
+        self.view.sort_by_emotion()
+        self.assertEqual(self.names()[1:4], ["無表情", "笑顔", "泣き顔"])
+        self.assertIn("offline", self.view.lbl_status.text())
+
+    def test_cancelled_sort_keeps_the_order(self):
+        self.fake_ai(None)
+        self.ask_sort(SORT_CHOICE_CANCEL_SORT)
+        self.add_expressions()
+        self.view.sort_by_emotion()
+        self.assertEqual(self.names()[1:4], ["泣き顔", "笑顔", "無表情"])
+
+    def test_rows_with_the_same_name_are_colored(self):
+        self.add("笑顔", "smile")
+        self.add("笑顔 ", ":d")
+        self.add("困り顔", "x")
+        self.assertEqual([bool(row.combo_name.styleSheet()) for row in self.view.rows], [True, True, False])
+        self.view.rows[1].edit_name.setText("満面の笑顔")
+        self.assertEqual([bool(row.combo_name.styleSheet()) for row in self.view.rows], [False, False, False])
 
     def test_no_dataset_disables_buttons(self):
         view = TagSetBuilderView(DatasetModel())

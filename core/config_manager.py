@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Callable, List, Dict, Any, Optional
 
 from .dataset import clamp_scan_depth
+from .emotion_dictionary import EmotionRule
 from .default_tag_dict import DEFAULT_GROUP_ORDER
 from .tag_cleaner import exclude_always_delete_tags
 from .tag_sorter import TagSorter
@@ -26,6 +27,8 @@ from core.i18n import tr
 logger = logging.getLogger(__name__)
 
 DEFAULT_CONFIG_PATH = data_dir() / "config.json"
+# タグセット作成の「よく使うセット名」の、はじめの例（v0.15）
+DEFAULT_TAG_SET_NAMES = ["トリガー (Trigger)", "私服 (casual)"]
 # タブ4「タグマネージャー」の画面（最初のものが、初めて開いたときの画面。v0.15）
 TAG_MANAGER_PAGES = ("copy", "edit")
 # タグを 1 行に 1 つずつ並べる一覧の文字の大きさ（px。設定の「全般」で変える。#8）。標準は、これまでの全体の大きさと同じ
@@ -277,6 +280,30 @@ class ConfigManager:
                 raise
         except Exception as e:
             logger.error("設定保存エラー: %s", e)
+
+    # ---- タグセット作成（v0.15）。どのデータセットでも使う ----
+    @property
+    def tag_set_names(self) -> List[str]:
+        """よく使うセット名。まだ保存していなければ、はじめの例。"""
+        names = self.config.get("tag_set_names", DEFAULT_TAG_SET_NAMES)
+        return [str(name) for name in names] if isinstance(names, list) else []
+
+    @tag_set_names.setter
+    def tag_set_names(self, names: List[str]) -> None:
+        self.config["tag_set_names"] = list(dict.fromkeys(n.strip() for n in names if n.strip()))
+
+    @property
+    def emotion_rules(self) -> List[EmotionRule]:
+        """感情の辞書。形の違う項目（手で直したときなど）は飛ばす。"""
+        rules = self.config.get("emotion_rules")
+        if not isinstance(rules, list):
+            return []
+        return [EmotionRule(str(r["name"]), tuple(str(t) for t in r["tags"])) for r in rules
+                if isinstance(r, dict) and r.get("name") and isinstance(r.get("tags"), list)]
+
+    @emotion_rules.setter
+    def emotion_rules(self, rules: List[EmotionRule]) -> None:
+        self.config["emotion_rules"] = [{"name": r.name, "tags": list(r.tags)} for r in rules]
 
     @property
     def always_delete_tags(self) -> List[str]:

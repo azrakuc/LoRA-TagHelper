@@ -86,7 +86,12 @@ def save_tag_sets(folder: Union[str, Path], entries: Sequence[TagSetEntry]) -> N
         path.unlink(missing_ok=True)
         return
     sets = [{"name": e.name, "tags": e.tags, "child": e.is_child} for e in entries]
-    data = json.dumps({"version": TAG_SETS_VERSION, "sets": sets}, ensure_ascii=False, indent=1)
+    write_json(path, {"version": TAG_SETS_VERSION, "sets": sets})
+
+
+def write_json(path: Path, content: dict) -> None:
+    """一時ファイルに書いてから置き換える。書けなければ OSError（前のファイルは残る）。"""
+    data = json.dumps(content, ensure_ascii=False, indent=1)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
     try:
@@ -98,5 +103,5 @@ def save_tag_sets(folder: Union[str, Path], entries: Sequence[TagSetEntry]) -> N
 
 __all__ = [
     "TAG_SETS_FILE_NAME", "TagSetEntry", "format_publish_text", "load_tag_sets", "normalize_entries",
-    "normalize_tags", "save_tag_sets", "tag_sets_path",
+    "normalize_tags", "save_tag_sets", "tag_sets_path", "write_json",
 ]

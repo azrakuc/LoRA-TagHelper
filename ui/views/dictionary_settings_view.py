@@ -33,6 +33,7 @@ from ui.widgets.category_order_list import category_order, fill_category_order, 
 from ui.widgets.dictionary_category_dialog import DictionaryCategoryDialog
 from ui.widgets.dictionary_merge_dialog import DictionaryMergeDialog
 from ui.widgets.tag_list_editor import TagListEditor
+from ui.widgets.tag_set_dictionary_dialog import TagSetDictionaryDialog
 
 
 def _dictionary_file_filter() -> str:
@@ -127,6 +128,17 @@ class DictionarySettingsWidget(QWidget):
         set_label_role(self.lbl_dictionary_status, LABEL_HINT)
         dictionary_layout.addWidget(self.lbl_dictionary_status)
         layout.addWidget(dictionary_box)
+
+        # ---- タグセット作成（タブ6）の辞書: 感情の辞書とよく使うセット名 ----
+        tag_set_box = QGroupBox(tr("タグセット作成の辞書"))
+        tag_set_layout = QHBoxLayout(tag_set_box)
+        tag_set_help = QLabel(tr("タブ6の「タグセット作成」で使う、感情の辞書とよく使うセット名を登録します。"))
+        tag_set_help.setWordWrap(True)
+        tag_set_layout.addWidget(tag_set_help, 1)
+        self.btn_edit_tag_set_dictionary = QPushButton(tr("🎭 感情の辞書・セット名を編集..."))
+        self.btn_edit_tag_set_dictionary.clicked.connect(self._edit_tag_set_dictionary)
+        tag_set_layout.addWidget(self.btn_edit_tag_set_dictionary)
+        layout.addWidget(tag_set_box)
 
         # ---- 厳密モード（JSON辞書を設定しているときだけ有効） ----
         self.chk_strict_mode = QCheckBox(
@@ -339,6 +351,12 @@ class DictionarySettingsWidget(QWidget):
     def _clear_dictionary(self):
         legacy_order = self.config_mgr.config.get("tag_group_order", DEFAULT_GROUP_ORDER)
         self._select("", legacy_order)
+
+    def _edit_tag_set_dictionary(self):
+        """保存は画面の［保存］ですぐに行う（［設定を保存］は要らない）。"""
+        dialog = TagSetDictionaryDialog(self.config_mgr, self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def _edit_categories(self):
         path = self.dictionary_path()

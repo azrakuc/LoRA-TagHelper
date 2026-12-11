@@ -13,6 +13,10 @@ SAVE_CHOICE_SAVE = "save"
 SAVE_CHOICE_DISCARD = "discard"
 SAVE_CHOICE_CANCEL = "cancel"
 
+SORT_CHOICE_AI = "ai"
+SORT_CHOICE_WORDS = "words"
+SORT_CHOICE_CANCEL = "cancel"
+
 
 def inform_dataset_not_loaded(parent: QWidget) -> None:
     QMessageBox.information(parent, tr("情報"), tr("先にデータセットフォルダを読み込んでください。"))
@@ -43,6 +47,26 @@ def ask_save_tag_sets(parent: QWidget, folder_name: str) -> str:
     if answer == QMessageBox.Save:
         return SAVE_CHOICE_SAVE
     return SAVE_CHOICE_DISCARD if answer == QMessageBox.Discard else SAVE_CHOICE_CANCEL
+
+
+def ask_emotion_sort(parent: QWidget, count: int, model: str, requests: int, used: int, daily_limit: int) -> str:
+    """表情の並べ替えに AI を使うかを聞く（SORT_CHOICE_*）。送る内容と使用回数を見せる。"""
+    message = tr("{count} 行の名前とタグを AI（{model}）に送って分類します（リクエスト {requests} 回）。",
+                 count=count, model=model, requests=requests)
+    if daily_limit:
+        message += "\n" + tr("今日の使用回数: {used} / {limit} 回", used=used, limit=daily_limit)
+    else:
+        message += "\n" + tr("今日の使用回数: {used} 回（1日あたりの上限は未設定）", used=used)
+    box = QMessageBox(QMessageBox.Question, tr("喜怒哀楽で並べ替え"), message, QMessageBox.NoButton, parent)
+    use_ai = box.addButton(tr("AI を使う"), QMessageBox.AcceptRole)
+    use_words = box.addButton(tr("AI を使わない"), QMessageBox.ActionRole)
+    box.addButton(QMessageBox.Cancel)
+    box.setDefaultButton(use_ai)
+    box.exec()
+    clicked = box.clickedButton()
+    choice = SORT_CHOICE_AI if clicked is use_ai else SORT_CHOICE_WORDS if clicked is use_words else SORT_CHOICE_CANCEL
+    box.deleteLater()
+    return choice
 
 
 def confirm_with_unsaved_changes(parent: QWidget, title: str, unsaved_count: int, detail: str) -> bool:
@@ -76,6 +100,10 @@ __all__ = [
     "SAVE_CHOICE_DISCARD",
     "SAVE_CHOICE_SAVE",
     "ask_save_tag_sets",
+    "SORT_CHOICE_AI",
+    "SORT_CHOICE_CANCEL",
+    "SORT_CHOICE_WORDS",
+    "ask_emotion_sort",
     "confirm_clear_work_record",
     "confirm_with_unsaved_changes",
     "inform_dataset_not_loaded",

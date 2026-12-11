@@ -111,7 +111,7 @@ class SettingsView(QWidget):
         self.dictionary_settings_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.dictionary_settings_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.dictionary_settings_tab.setMinimumWidth(0)
-        self.dictionary_settings_tab.setMinimumHeight(820)
+        self.dictionary_settings_tab.setMinimumHeight(900)
         self.dictionary_settings_scroll.setWidget(self.dictionary_settings_tab)
         tabs.addTab(self.dictionary_settings_scroll, tr("📚 辞書設定"))
 
