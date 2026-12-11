@@ -5,7 +5,7 @@ from typing import List, Optional, Sequence
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QComboBox, QHBoxLayout, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QComboBox, QHBoxLayout, QMenu, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
 from core.i18n import tr
@@ -57,9 +57,13 @@ class TagSetRow(QWidget):
     move_requested = Signal(object, int)     # (行, -1 で上へ・+1 で下へ)
     remove_requested = Signal(object)
     register_requested = Signal(str)
+    rename_requested = Signal(object)        # (行) の名前の登録を直す
+    unregister_requested = Signal(str)
+    manage_requested = Signal()              # 登録した名前をまとめて編集する
 
     def __init__(self, entry: TagSetEntry, suggester=None, config_mgr=None, parent=None):
         super().__init__(parent)
+        self.config_mgr = config_mgr
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         name_column = QWidget()
@@ -78,9 +82,9 @@ class TagSetRow(QWidget):
         self.edit_name.setPlaceholderText(tr("例: トリガー (Trigger)"))
         name_row.addWidget(self.combo_name, stretch=1)
         self.btn_register = QPushButton("★")
-        self.btn_register.setToolTip(tr("この名前を「よく使うセット名」に登録します"))
+        self.btn_register.setToolTip(tr("よく使うセット名の登録・修正・削除"))
         self.btn_register.setEnabled(config_mgr is not None)
-        self.btn_register.clicked.connect(self._request_register)
+        self._build_name_menu()
         name_row.addWidget(self.btn_register)
         left.addLayout(name_row)
         left.addStretch()
@@ -112,6 +116,32 @@ class TagSetRow(QWidget):
         self.btn_down.clicked.connect(self._request_down)
         self.btn_remove.clicked.connect(self._request_remove)
 
+    def _build_name_menu(self) -> None:
+        menu = QMenu(self.btn_register)
+        self.action_register = menu.addAction("")
+        self.action_register.triggered.connect(self._request_register)
+        self.action_rename = menu.addAction("")
+        self.action_rename.triggered.connect(self._request_rename)
+        self.action_unregister = menu.addAction("")
+        self.action_unregister.triggered.connect(self._request_unregister)
+        menu.addSeparator()
+        self.action_manage = menu.addAction(tr("登録した名前をまとめて編集..."))
+        self.action_manage.triggered.connect(self._request_manage)
+        menu.aboutToShow.connect(self.update_name_menu)
+        self.btn_register.setMenu(menu)
+
+    def update_name_menu(self) -> None:
+        """今の名前に合わせて、★のメニューの文と、選べる項目を決める。"""
+        name = self.edit_name.text().strip()
+        registered = self.config_mgr is not None and name in self.config_mgr.tag_set_names
+        shown = name.replace("&", "&&")     # 名前の & は、ショートカットの印にしない
+        self.action_register.setText(tr("「{name}」を登録する", name=shown))
+        self.action_register.setEnabled(bool(name) and not registered)
+        self.action_rename.setText(tr("「{name}」の登録を修正...", name=shown))
+        self.action_rename.setEnabled(registered)
+        self.action_unregister.setText(tr("「{name}」を登録から削除", name=shown))
+        self.action_unregister.setEnabled(registered)
+
     def set_duplicate(self, duplicate: bool) -> None:
         """同じ名前の行があれば、名前の欄に色を付ける。"""
         style = DUPLICATE_NAME_STYLE if duplicate else ""
@@ -140,6 +170,15 @@ class TagSetRow(QWidget):
     def _request_register(self) -> None:
         self.register_requested.emit(self.edit_name.text())
 
+    def _request_rename(self) -> None:
+        self.rename_requested.emit(self)
+
+    def _request_unregister(self) -> None:
+        self.unregister_requested.emit(self.edit_name.text())
+
+    def _request_manage(self) -> None:
+        self.manage_requested.emit()
+
     def _request_up(self) -> None:
         self.move_requested.emit(self, -1)
 
@@ -158,6 +197,9 @@ class TagSetRowsEditor(QScrollArea):
 
     changed = Signal()
     register_requested = Signal(str)     # 行の名前を「よく使うセット名」に登録する
+    rename_requested = Signal(object)
+    unregister_requested = Signal(str)
+    manage_requested = Signal()
 
     def __init__(self, suggester=None, config_mgr=None, parent=None):
         super().__init__(parent)
@@ -203,6 +245,9 @@ class TagSetRowsEditor(QScrollArea):
         index = len(self.rows) if index is None else index
         row = TagSetRow(entry, self.suggester, self.config_mgr)
         row.register_requested.connect(self.register_requested)
+        row.rename_requested.connect(self.rename_requested)
+        row.unregister_requested.connect(self.unregister_requested)
+        row.manage_requested.connect(self.manage_requested)
         row.changed.connect(self.changed)
         row.move_requested.connect(self.move_row)
         row.remove_requested.connect(self.remove_row)

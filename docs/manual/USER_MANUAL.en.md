@@ -525,7 +525,7 @@ Build sets of tags to put in when generating images (trigger, outfits and so on)
 - "+ Add child" adds a variant of the parent above (for example a hairstyle). The box at the top of a row also switches between parent and child.
 - "↑" and "↓" move a row, "✕" deletes it.
 - Rows that share a name get a yellow border around the name box.
-- Pick a frequently used set name from "▼" in the name box. "★" registers the current name. To delete or reorder names, use tab 7 → "📚 Dictionary settings" → "🎭 Edit emotion dictionary / set names...".
+- Pick a frequently used set name from "▼" in the name box. "★" opens a menu to register the current name, rename a registered name (the row is renamed too) or delete it from the list. "Edit the registered names..." (the same window as tab 7 → "📚 Dictionary settings" → "🎭 Edit emotion dictionary / set names...") also lets you reorder them. The name of a row itself can be edited by typing in the box.
 - "💾 Save" writes to `.lora_taghelper_work/tag_sets.json` in the dataset folder. Saving removes surrounding spaces, empty tags and tags repeated within a row.
   - If there are unsaved changes when you open another folder or close the app, you are asked whether to save.
   - "Clear work records" does not delete the tag sets.

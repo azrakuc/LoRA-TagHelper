@@ -1,9 +1,9 @@
 """Message boxes shared by several views."""
 
 from pathlib import Path
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
-from PySide6.QtWidgets import QMessageBox, QWidget
+from PySide6.QtWidgets import QInputDialog, QLineEdit, QMessageBox, QWidget
 
 from core.i18n import tr
 
@@ -47,6 +47,13 @@ def ask_save_tag_sets(parent: QWidget, folder_name: str) -> str:
     if answer == QMessageBox.Save:
         return SAVE_CHOICE_SAVE
     return SAVE_CHOICE_DISCARD if answer == QMessageBox.Discard else SAVE_CHOICE_CANCEL
+
+
+def ask_set_name(parent: QWidget, current: str) -> Optional[str]:
+    """登録してある「よく使うセット名」の直し先を聞く。やめたら None。"""
+    name, accepted = QInputDialog.getText(
+        parent, tr("よく使うセット名"), tr("「{name}」を次の名前に直します:", name=current), QLineEdit.Normal, current)
+    return name.strip() if accepted else None
 
 
 def ask_emotion_sort(parent: QWidget, count: int, model: str, requests: int, used: int, daily_limit: int) -> str:

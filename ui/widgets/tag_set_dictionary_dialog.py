@@ -24,7 +24,7 @@ class TagSetDictionaryDialog(QDialog):
         self.setWindowTitle(tr("タグセット作成の辞書"))
         self.resize(*DIALOG_SIZE)
         layout = QVBoxLayout(self)
-        tabs = QTabWidget()
+        tabs = self.tabs = QTabWidget()
         tabs.addTab(self._build_emotion_tab(), tr("感情の辞書"))
         tabs.addTab(self._build_names_tab(), tr("よく使うセット名"))
         layout.addWidget(tabs)
@@ -76,6 +76,9 @@ class TagSetDictionaryDialog(QDialog):
         self.edit_names = QPlainTextEdit("\n".join(self.config_mgr.tag_set_names))
         layout.addWidget(self.edit_names)
         return page
+
+    def show_names_tab(self) -> None:
+        self.tabs.setCurrentIndex(1)
 
     # ---------------------------------------------------------------- 感情の辞書
     def _append_row(self, name: str, tags: str) -> None:

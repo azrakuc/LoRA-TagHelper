@@ -236,8 +236,8 @@ class TagSetBuilderViewTest(TempDirTestCase):
 
     def test_register_a_set_name_and_recall_it(self):
         row = self.add("制服 (uniform)", "x")
-        row.btn_register.click()
-        row.btn_register.click()
+        row.action_register.trigger()
+        row.action_register.trigger()
         saved = ConfigManager(self.tmp / "config.json").tag_set_names
         self.assertEqual(saved, ["トリガー (Trigger)", "私服 (casual)", "制服 (uniform)"])
         self.view.editor.add_parent_row()
@@ -245,6 +245,36 @@ class TagSetBuilderViewTest(TempDirTestCase):
         self.assertEqual(combo.currentText(), "")
         combo.setCurrentIndex(combo.findText("制服 (uniform)"))
         self.assertEqual(self.view.entries()[-1].name, "制服 (uniform)")
+
+    def test_rename_and_delete_a_registered_name(self):
+        row = self.add("私服 (casual)", "x")
+        row.update_name_menu()
+        self.assertFalse(row.action_register.isEnabled())
+        self.assertTrue(row.action_rename.isEnabled() and row.action_unregister.isEnabled())
+        with mock.patch.object(tag_set_builder_view, "ask_set_name", CallRecorder("普段着")):
+            row.action_rename.trigger()
+        self.assertEqual(row.entry().name, "普段着")
+        saved = ConfigManager(self.tmp / "config.json").tag_set_names
+        self.assertEqual(saved, ["トリガー (Trigger)", "普段着"])
+        row.action_unregister.trigger()
+        self.assertEqual(ConfigManager(self.tmp / "config.json").tag_set_names, ["トリガー (Trigger)"])
+        self.assertEqual(row.entry().name, "普段着")        # 行の名前は残る
+        row.update_name_menu()
+        self.assertTrue(row.action_register.isEnabled())
+        self.assertFalse(row.action_rename.isEnabled() or row.action_unregister.isEnabled())
+
+    def test_cancelled_rename_changes_nothing(self):
+        row = self.add("私服 (casual)", "x")
+        with mock.patch.object(tag_set_builder_view, "ask_set_name", CallRecorder(None)):
+            row.action_rename.trigger()
+        self.assertEqual(row.entry().name, "私服 (casual)")
+        self.assertEqual(self.config.tag_set_names, ["トリガー (Trigger)", "私服 (casual)"])
+
+    def test_the_name_of_a_row_can_be_retyped(self):
+        row = self.add("私服 (casual)", "x")
+        row.edit_name.selectAll()
+        QTest.keyClicks(row.edit_name, "new name")
+        self.assertEqual(row.entry().name, "new name")
 
     def test_extract_names_rows_with_the_emotion_dictionary(self):
         self.config.emotion_rules = [EmotionRule("赤面", ("red",))]

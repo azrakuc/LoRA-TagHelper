@@ -60,6 +60,10 @@ QMenu::item:selected {
     background-color: #3b82f6;
     color: #ffffff;
 }
+QMenu::item:disabled {
+    background-color: transparent;
+    color: #63636b;
+}
 QMenu::separator {
     height: 1px;
     background-color: #3f3f46;

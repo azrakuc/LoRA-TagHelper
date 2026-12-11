@@ -24,7 +24,7 @@ from core.tag_set import (
 )
 from core.tag_parser import parse_tags
 from core.tag_set_extract import load_excluded_tags, save_excluded_tags
-from ui.dialogs import SAVE_CHOICE_CANCEL, SAVE_CHOICE_SAVE, ask_save_tag_sets
+from ui.dialogs import SAVE_CHOICE_CANCEL, SAVE_CHOICE_SAVE, ask_save_tag_sets, ask_set_name
 from ui.style import LABEL_HINT, LABEL_MUTED, set_label_role
 from ui.thumbnails import ThumbnailIconCache
 from ui.views.tag_editor_models import ImageListModel, Index
@@ -133,6 +133,9 @@ class TagSetBuilderView(QWidget):
         self.editor = TagSetRowsEditor(suggester, self.config_mgr)
         self.editor.changed.connect(self._update_state)
         self.editor.register_requested.connect(self.register_name)
+        self.editor.rename_requested.connect(self.rename_set_name)
+        self.editor.unregister_requested.connect(self.unregister_name)
+        self.editor.manage_requested.connect(self.manage_set_names)
         sets_layout.addWidget(self.editor)
         buttons = QHBoxLayout()
         self.btn_add = QPushButton(tr("＋ 追加"))
@@ -286,6 +289,36 @@ class TagSetBuilderView(QWidget):
         self.config_mgr.tag_set_names = names + [name]
         self.config_mgr.save()
         self.lbl_status.setText(tr("「{name}」をよく使うセット名に登録しました。", name=name))
+
+    def rename_set_name(self, row: TagSetRow) -> None:
+        """行の名前の登録を直す（登録の順は変えない）。その行の名前も直す。ほかの行は変えない。"""
+        old = row.entry().name.strip()
+        if self.config_mgr is None or old not in self.config_mgr.tag_set_names:
+            return
+        new = ask_set_name(self, old)
+        if not new or new == old:
+            return
+        self.config_mgr.tag_set_names = [new if name == old else name for name in self.config_mgr.tag_set_names]
+        self.config_mgr.save()
+        row.set_name(new)
+        self.lbl_status.setText(tr("登録した名前を「{name}」に直しました。", name=new))
+
+    def unregister_name(self, name: str) -> None:
+        """名前を「よく使うセット名」から消す。行の名前は変えない。"""
+        name = name.strip()
+        if self.config_mgr is None or name not in self.config_mgr.tag_set_names:
+            return
+        self.config_mgr.tag_set_names = [other for other in self.config_mgr.tag_set_names if other != name]
+        self.config_mgr.save()
+        self.lbl_status.setText(tr("「{name}」を登録から削除しました（行の名前はそのままです）。", name=name))
+
+    def manage_set_names(self) -> None:
+        if self.config_mgr is None:
+            return
+        dialog = TagSetDictionaryDialog(self.config_mgr, self)
+        dialog.show_names_tab()
+        dialog.exec()
+        dialog.deleteLater()
 
     # ================================================================ プロンプトセット抽出
     def _update_extract_button(self, *_args) -> None:
