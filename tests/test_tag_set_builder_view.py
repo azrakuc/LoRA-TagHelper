@@ -104,6 +104,23 @@ class TagSetBuilderViewTest(TempDirTestCase):
         self.view.editor.remove_row(second)
         self.assertEqual([entry.name for entry in self.view.entries()], ["A"])
 
+    def test_parent_and_children_share_one_background(self):
+        self.view._set_rows([
+            TagSetEntry("A"), TagSetEntry("a1", "x", True), TagSetEntry("a2", "y", True), TagSetEntry("B", "z")])
+        self.view.resize(1200, 900)
+        self.view.show()
+        QTest.qWait(50)
+        container = self.view.editor.widget()
+        first, second = container.group_rects()
+        for row in self.view.rows[:3]:
+            self.assertTrue(first.contains(row.geometry()))
+        self.assertTrue(second.contains(self.view.rows[3].geometry()))
+        self.assertLess(first.bottom(), second.top())       # まとまりの間は空く
+        self.view.rows[3].combo_kind.setCurrentIndex(1)     # 子にすると、上のまとまりに入る
+        QTest.qWait(50)
+        self.assertEqual(len(container.group_rects()), 1)
+        self.view.close()
+
     def test_publish_dialog_copies_all(self):
         dialog = PublishDialog("A\na,")
         dialog.copy_all()

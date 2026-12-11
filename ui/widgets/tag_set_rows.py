@@ -3,19 +3,23 @@
 from collections import Counter
 from typing import List, Optional, Sequence
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QRect, Qt, Signal
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QComboBox, QHBoxLayout, QMenu, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
 from core.i18n import tr
 from core.tag_set import TagSetEntry
-from ui.style import HIGHLIGHT_BORDER_COLOR, HIGHLIGHT_TEXT_COLOR
+from ui.style import GROUP_BACKGROUND_COLOR, HIGHLIGHT_BORDER_COLOR, HIGHLIGHT_TEXT_COLOR
 from ui.widgets.tag_autocomplete_text_edit import TagAutocompleteTextEdit
 
 CHILD_INDENT = 24            # 子の行を右へ寄せる幅（px）
 NAME_COLUMN_WIDTH = 280
 TAGS_EDIT_HEIGHT = 76
+GROUP_PADDING = 6            # まとまりの背景を、行より広げる幅（px）
+GROUP_RADIUS = 6
+ROW_SPACING = 20             # 行の間（まとまりの間は、ここから上下の GROUP_PADDING を引いた幅が空く）
 DUPLICATE_NAME_STYLE = (f"QComboBox {{ border: 2px solid {HIGHLIGHT_BORDER_COLOR}; }} "
                         f"QComboBox QLineEdit {{ color: {HIGHLIGHT_TEXT_COLOR}; }}")
 
@@ -68,6 +72,8 @@ class TagSetRow(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         name_column = QWidget()
         name_column.setFixedWidth(NAME_COLUMN_WIDTH)
+        name_column.setStyleSheet("QWidget#tagSetNameColumn { background: transparent; }")   # まとまりの背景を隠さない
+        name_column.setObjectName("tagSetNameColumn")
         left = QVBoxLayout(name_column)
         left.setContentsMargins(0, 0, 0, 0)
         self.combo_kind = QComboBox()
@@ -153,6 +159,9 @@ class TagSetRow(QWidget):
         self.edit_name.setText(name)
         self.edit_name.setCursorPosition(0)
 
+    def is_child(self) -> bool:
+        return bool(self.combo_kind.currentData())
+
     def entry(self) -> TagSetEntry:
         return TagSetEntry(self.edit_name.text(), self.edit_tags.toPlainText(), bool(self.combo_kind.currentData()))
 
@@ -189,6 +198,37 @@ class TagSetRow(QWidget):
         self.remove_requested.emit(self)
 
 
+class _RowsContainer(QWidget):
+    """行を縦に並べる土台。親の行と、続く子の行を 1 つのまとまりとして、グレーの背景を描く。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setSpacing(ROW_SPACING)
+        layout.addStretch()
+
+    def group_rects(self) -> List[QRect]:
+        """まとまりごとの背景の範囲（上から順）。"""
+        rects: List[QRect] = []
+        for index in range(self.layout().count()):
+            row = self.layout().itemAt(index).widget()
+            if not isinstance(row, TagSetRow):      # 末尾の余白
+                continue
+            if rects and row.is_child():
+                rects[-1] = rects[-1].united(row.geometry())
+            else:
+                rects.append(row.geometry())
+        return [r.adjusted(-GROUP_PADDING, -GROUP_PADDING, GROUP_PADDING, GROUP_PADDING) for r in rects]
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(GROUP_BACKGROUND_COLOR))
+        for rect in self.group_rects():
+            painter.drawRoundedRect(rect, GROUP_RADIUS, GROUP_RADIUS)
+
+
 class TagSetRowsEditor(QScrollArea):
     """行の一覧: 追加・移動・削除・並べ替えと、行の印（重なった名前の色、↑↓の有効・無効）。
 
@@ -206,9 +246,8 @@ class TagSetRowsEditor(QScrollArea):
         self.suggester = suggester
         self.config_mgr = config_mgr
         self.rows: List[TagSetRow] = []
-        container = QWidget()
-        self._layout = QVBoxLayout(container)
-        self._layout.addStretch()
+        container = _RowsContainer()
+        self._layout = container.layout()
         self.setWidgetResizable(True)
         self.setWidget(container)
 
@@ -286,6 +325,7 @@ class TagSetRowsEditor(QScrollArea):
 
     def update_marks(self, entries: Sequence[TagSetEntry]) -> None:
         """entries（今の entries()）に合わせて、重なった名前の色と ↑↓ の有効・無効を付ける。"""
+        self.widget().update()      # 親と子の入れ替えや移動で、まとまりが変わる
         names = Counter(entry.name.strip() for entry in entries)
         for index, (row, entry) in enumerate(zip(self.rows, entries)):
             name = entry.name.strip()
